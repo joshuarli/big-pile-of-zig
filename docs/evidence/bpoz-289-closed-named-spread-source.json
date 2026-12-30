@@ -1,0 +1,1099 @@
+{
+  "schema": 1,
+  "ticket": "BPOZ-289",
+  "disposition": "SOURCE_STAGED_AWAITING_EXACT_PRODUCT_GATE",
+  "scope": "Qualified typed Error payloads and checked Str/Bytes starts_with/ends_with/find, error.fail/failure. No generic, dynamic module, arbitrary native overload, default planner, target-typed or fieldless constructor changes.",
+  "source": {
+    "base": "532c86a676f61c8716cbf2425205efec6081db63",
+    "base_tree": "96f6195767d9b0112e8b53b10da75167eb3a10db",
+    "commit": "e71d5b04bacec9d0e875aef620fe13a2eb9a630d",
+    "tree": "222dceb584d1aedb8d0bfb77223b96afa218dc05",
+    "files": {
+      "check": {
+        "before": "f27afb8369aad6ec51a3e564b49ba666fd6abcc0",
+        "after": "b910e795c315e698b4e78e30565d076dce443629",
+        "sha256": "cc721b0a0f6e951fd8a99a92b6b42bedff76489dbeb17965926e7df2cf493450"
+      },
+      "lower": {
+        "before": "fc51530730f3212d52d7801aca779b9dc65744be",
+        "after": "ae098ca1e2c746642a01ae7ca5c677876d085bf5",
+        "sha256": "5e4929827e10ce65f338eaab578213c7a8b5c2ae474e596d64f6d706c382db06"
+      },
+      "tests": {
+        "before": "d1ff7fbd91bbd25eeca2cc1e477fda6129e7d231",
+        "after": "456a91efa57febf639874ceb31937e08b4fc9314",
+        "sha256": "19e86adc45680ca958cf0d718206a6c7757a7ff4d3112e723059492b484d03a3"
+      }
+    },
+    "pinned_zig": {
+      "version": "0.17.1",
+      "compiler_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+      "actual_ast_checks": {
+        "check": 0,
+        "lower": 0,
+        "tests": 0
+      },
+      "full_product_linked": false
+    },
+    "push_workflows": 0
+  },
+  "reference": {
+    "xsh_revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "fixture": {
+      "path": "tests/xsh/named-argument-spreading.xsh",
+      "blob": "8ec6d44596ec89ae1d55866fcf1886dddc859881",
+      "sha256": "284ec3ba10dfd12ffe4722daa5583242757117a61f71db64b277c9979a2f7380"
+    },
+    "execution": "Actual pinned Rust XSH native process, ordinary memfd source files. Only exact source path replaced by <script> in diagnostics; runtime executable path replaced by <reference-product>. No output redirection used to hide diagnostics."
+  },
+  "native_frontier": {
+    "inventory_sha256": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d",
+    "original": {
+      "tests/xsh/named-argument-spreading.xsh::test_named_argument_spread_handles_sixteen_thousand_fields_with_a_wall_guard": "passed",
+      "tests/xsh/named-argument-spreading.xsh::test_named_argument_spread_into_an_overloaded_method": "passed",
+      "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_bind_checked_loaded_module_contracts": "passed",
+      "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_evaluate_entries_once_in_source_order": "passed",
+      "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_evaluate_receiver_first_and_stop_on_failure": "passed",
+      "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_keep_defaults_in_the_declaration_environment": "passed",
+      "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_native_method_signatures": "passed",
+      "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_preserve_native_omitted_slots": "passed",
+      "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_project_before_later_mutation": "passed",
+      "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_reject_unknown_duplicate_and_dynamic_shapes": "passed",
+      "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_support_modules_methods_and_rest": "passed",
+      "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_support_static_error_payloads": "passed",
+      "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_use_visible_fields_and_constructor_defaults": "passed",
+      "tests/xsh/named-argument-spreading.xsh::test_positional_splices_of_unknown_length_fill_only_the_rest_parameter": "passed"
+    },
+    "reports": [
+      {
+        "run": "20261229T155554Z-native-67",
+        "zip_sha256": "bf166652a36d429f3e2e9ab61cb279541f7e9983fa01f40139c342a4f1925e7c",
+        "raw_report_sha256": "0f19490180c4b6c296aec07c0339dd70e5c29f6519eb5e3d2ace2aff34554d82",
+        "source": {
+          "revision": "6004364f498fcf6badcc3744778751944e47bbf5",
+          "tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
+          "dirty": false,
+          "changes": []
+        },
+        "reference_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+        "candidate_sha256": "ec88bab108bdf55d2219c72e808e776266e9867e0e57b3247a35a9a5cdcd4b44",
+        "outcomes": {
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spread_handles_sixteen_thousand_fields_with_a_wall_guard": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spread_into_an_overloaded_method": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_bind_checked_loaded_module_contracts": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_evaluate_entries_once_in_source_order": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_evaluate_receiver_first_and_stop_on_failure": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_keep_defaults_in_the_declaration_environment": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_native_method_signatures": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_preserve_native_omitted_slots": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_project_before_later_mutation": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_reject_unknown_duplicate_and_dynamic_shapes": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_support_modules_methods_and_rest": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_support_static_error_payloads": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_use_visible_fields_and_constructor_defaults": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_positional_splices_of_unknown_length_fill_only_the_rest_parameter": "unsupported"
+        }
+      },
+      {
+        "run": "20261229T155536Z-native-55",
+        "zip_sha256": "68aaacd8333ab7024928b084ec30f19357a9562b4136bb913ce5f0923e8948f9",
+        "raw_report_sha256": "31abccd3ff5450743b3773f097b6bdac9bd61f56760eff963c5c929745d130da",
+        "source": {
+          "revision": "6004364f498fcf6badcc3744778751944e47bbf5",
+          "tree": "bcc5016a0c6bcd3673d0d98bfb4f53ae90160354",
+          "dirty": false,
+          "changes": []
+        },
+        "reference_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+        "candidate_sha256": "ec88bab108bdf55d2219c72e808e776266e9867e0e57b3247a35a9a5cdcd4b44",
+        "outcomes": {
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spread_handles_sixteen_thousand_fields_with_a_wall_guard": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spread_into_an_overloaded_method": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_bind_checked_loaded_module_contracts": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_evaluate_entries_once_in_source_order": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_evaluate_receiver_first_and_stop_on_failure": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_keep_defaults_in_the_declaration_environment": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_native_method_signatures": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_preserve_native_omitted_slots": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_project_before_later_mutation": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_reject_unknown_duplicate_and_dynamic_shapes": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_support_modules_methods_and_rest": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_support_static_error_payloads": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_use_visible_fields_and_constructor_defaults": "unsupported",
+          "tests/xsh/named-argument-spreading.xsh::test_positional_splices_of_unknown_length_fill_only_the_rest_parameter": "unsupported"
+        }
+      }
+    ]
+  },
+  "required_next_original_ids": [
+    "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_native_method_signatures",
+    "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_support_static_error_payloads"
+  ],
+  "original_suite_hold": "All 14 original IDs stay required in the eventual suite closure; other 12 are not claimed repaired here. The file includes loaded module signatures, unknown positional lengths, rest, wide scaling, overloaded and native omission cases, so inability to execute either selected original must be recorded rather than called a pass.",
+  "positive_controls": [
+    {
+      "id": "qualified",
+      "source": "error SpreadPayload = Bad(message: Str, code: Int)\nlet failure = SpreadPayload.Bad(...{code: 3, message: \"supplied\"})\nif let .Bad {code: code, message: message} = failure { print $code $message }\n",
+      "sha256": "92271c965e68f059b07bf34d624b3ff22ddb1679323d5a183df32d21e5760542",
+      "status": 0,
+      "stdout": "3 supplied\n",
+      "stderr": ""
+    },
+    {
+      "id": "mixed",
+      "source": "error SpreadPayload = Bad(message: Str, code: Int)\nlet failure = SpreadPayload.Bad(\"supplied\", ...{code: 3})\nif let .Bad {code, message} = failure { print $code $message }\n",
+      "sha256": "8796d43503df7ea9439ca281c5750000c357fbfb66efd906970de7f82e266ab9",
+      "status": 0,
+      "stdout": "3 supplied\n",
+      "stderr": ""
+    },
+    {
+      "id": "order",
+      "source": "error SpreadPayload = Bad(message: Str, code: Int)\ntype Fields = {message: Str}\nproc mark(code: Int) [io] -> Int { print $code; code }\nproc fields() [io] -> Fields { print spread; {message:\"supplied\"} }\nlet failure = SpreadPayload.Bad(code: mark(7), ...fields())\nif let .Bad {code, message} = failure { print $code $message }\n",
+      "sha256": "e510d67742d7c87c71968af474b0171ce8fc5d6d23bac0e15450b88d2103a58f",
+      "status": 0,
+      "stdout": "7\nspread\n7 supplied\n",
+      "stderr": ""
+    },
+    {
+      "id": "projection-snapshot",
+      "source": "error SpreadPayload = Bad(message: Str, code: Int)\nvar payload = {message:\"first\"}\nlet failure = SpreadPayload.Bad(...payload, code: if true { payload.message = \"later\"; 3 } else { 0 })\nif let .Bad {code, message} = failure { print $code $message }\nprint $payload.message\n",
+      "sha256": "2a233d422d19f8854e9702fc7adcbc8bb44dac9dc3b020c69ff98034be3b968e",
+      "status": 0,
+      "stdout": "3 first\nlater\n",
+      "stderr": ""
+    },
+    {
+      "id": "uint",
+      "source": "error E = Bad(code: UInt)\nlet code = 7\nlet failure = E.Bad(...{code})\nif let .Bad {code} = failure { print $code }\n",
+      "sha256": "be25446467d69cf0d2b9bff35a36f0f1adbe2f31bcf1f293d3729869aeacc93f",
+      "status": 0,
+      "stdout": "7\n",
+      "stderr": ""
+    },
+    {
+      "id": "native-prefix-order",
+      "source": "proc receiver() [io] -> Str { print receiver; \"alphabet\" }\ntype Args = {prefix: Str}\nproc options() [io] -> Args { print options; {prefix: \"alpha\"} }\nprint ${receiver().starts_with(...options())}\n",
+      "sha256": "f0816a61aed47566682902d550cdf4fb32bae1f59e20f11399d7745dc7124dc8",
+      "status": 0,
+      "stdout": "receiver\noptions\ntrue\n",
+      "stderr": ""
+    },
+    {
+      "id": "native-error",
+      "source": "let failure = error.fail(...{message: \"spread failure\"})\nprint ${failure is Err(_)}\n",
+      "sha256": "c5b327f5a1b110d532fdec752be72e75f7179bb0b2d464ff3a251ff8f05b770f",
+      "status": 0,
+      "stdout": "true\n",
+      "stderr": ""
+    },
+    {
+      "id": "native-error-failure",
+      "source": "let f = error.failure(...{message:\"one\"})\nprint ${f.message}\n",
+      "sha256": "8afa89861f854e2aad68e137e79599356dd8bd4429a64c52804b20054e183c84",
+      "status": 0,
+      "stdout": "one\n",
+      "stderr": ""
+    },
+    {
+      "id": "native-receiver-mutation",
+      "source": "var subject = \"alphabet\"\nlet answer = subject.starts_with(...{prefix: if true { subject = \"zzz\"; \"alpha\" } else { \"z\" }})\nprint $answer $subject\n",
+      "sha256": "e2cbac3d8886b8ce58171107e65682acaae9298995065720f3841be028d389f9",
+      "status": 0,
+      "stdout": "true zzz\n",
+      "stderr": ""
+    },
+    {
+      "id": "native-byte-prefix",
+      "source": "assert b\"alphabet\".starts_with(...{prefix: b\"alpha\"})\nassert b\"alphabet\".ends_with(...{suffix:b\"bet\"})\nprint success\n",
+      "sha256": "9cbf23f1772a52a92d8f92063c558cc9f1a45cdaf696c8ce18e36ff68c5302b5",
+      "status": 0,
+      "stdout": "success\n",
+      "stderr": ""
+    },
+    {
+      "id": "native-find-other",
+      "source": "assert \"alphabet\".find(...{needle:\"zzz\"}) == null\nassert \"alphabet\".find(...{needle:\"a\", start:1}) == 4\nprint success\n",
+      "sha256": "410fcec934255b01017ca33fc3d0ddcf66065957d06276f372a7058d6d2acdbe",
+      "status": 0,
+      "stdout": "success\n",
+      "stderr": ""
+    },
+    {
+      "id": "native-prefix-direct",
+      "source": "print ${\"alphabet\".starts_with(...{prefix: \"alpha\"})}\nprint ${\"alphabet\".ends_with(...{suffix: \"bet\"})}\nif let found = \"alphabet\".find(...{needle: \"pha\"}) { print $found }\nlet failure = error.fail(...{message: \"spread failure\"})\nprint ${failure is Err(_)}\n",
+      "sha256": "a2046d7930a854200d2d8e8935eb10f742874162d9f3100ddb3da3ab256daeda",
+      "status": 0,
+      "stdout": "true\ntrue\n2\ntrue\n",
+      "stderr": ""
+    },
+    {
+      "id": "typed-spread-finite-visible",
+      "source": "error E = Bad(first: Int)\ntype R = {first: Int}\nlet original = {first:3, second:\"ignored\"}\nlet v: R = original\nlet failure = E.Bad(...v)\nif let .Bad {first} = failure { print $first }\n",
+      "sha256": "a30ae9d629e2bbebce3330ac9d969471e74ebc2e49b36fd15a4cbbe7cb0e34d7",
+      "status": 0,
+      "stdout": "3\n",
+      "stderr": ""
+    },
+    {
+      "id": "typed-two-spreads",
+      "source": "error E = Bad(first: Int, second: Str)\nlet failure = E.Bad(...{first:3}, ...{second:\"ok\"})\nif let .Bad {first, second} = failure { print $first $second }\n",
+      "sha256": "11a27f9ca8440d522126812c5497f4de7df5116f15cd54a26051a8834d7696bd",
+      "status": 0,
+      "stdout": "3 ok\n",
+      "stderr": ""
+    },
+    {
+      "id": "find-receiver-mutation",
+      "source": "var subject = \"alphabet\"\nlet result = subject.find(...{needle: if true { subject = \"zzz\"; \"alpha\" } else { \"z\" }})\nif let found = result { print $found $subject }\n",
+      "status": 0,
+      "stdout": "0 zzz\n",
+      "stderr": ""
+    },
+    {
+      "id": "find-start-snapshot",
+      "source": "var start = 1\nlet result = \"alphabet\".find(start:, ...{needle: if true { start = 7; \"a\" } else { \"z\" }})\nif let found = result { print $found $start }\n",
+      "status": 0,
+      "stdout": "4 7\n",
+      "stderr": ""
+    },
+    {
+      "id": "find-start-default",
+      "source": "if let found = \"alphabet\".find(...{needle:\"a\"}) { print $found }\nif let found = \"alphabet\".find(...{needle:\"a\", start:1}) { print $found }\n",
+      "status": 0,
+      "stdout": "0\n4\n",
+      "stderr": ""
+    },
+    {
+      "id": "typed-named-snapshot",
+      "source": "error E = Bad(message: Str, code: Int)\nvar text = \"before\"\nlet e = E.Bad(message: text, ...{code: if true { text = \"after\"; 3 } else { 0 }})\nif let .Bad {code, message} = e { print $code $message $text }\n",
+      "status": 0,
+      "stdout": "3 before after\n",
+      "stderr": "",
+      "sha256": "8631b7b17bb0037cab723efd230b55359f3ea8c37ef359ba4b4224d77f52da1e"
+    },
+    {
+      "id": "typed-positional-snapshot",
+      "source": "error E = Bad(message: Str, code: Int)\nvar text = \"before\"\nlet e = E.Bad(text, ...{code: if true { text = \"after\"; 3 } else { 0 }})\nif let .Bad {code, message} = e { print $code $message $text }\n",
+      "status": 0,
+      "stdout": "3 before after\n",
+      "stderr": "",
+      "sha256": "4672346d25c8fcfa37eb0e580d50298536808230c7c151231484680b006280ce"
+    }
+  ],
+  "negative_controls": [
+    {
+      "id": "missing",
+      "source": "error SpreadPayload = Bad(message: Str, code: Int)\nlet failure = SpreadPayload.Bad(...{code: 3})\n",
+      "sha256": "ffc5616dd83b43052a23139b110f18a1d280b3ce28eac8f23dabeed7c75aad36",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.error-constructor]: missing error payload field\n  <script>:2:15\n  let failure = SpreadPayload.Bad(...{code: 3})\n                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ missing error payload field\n",
+      "diagnostics": [
+        [
+          "check.error-constructor",
+          "SpreadPayload.Bad(...{code: 3})",
+          "missing error payload field"
+        ]
+      ]
+    },
+    {
+      "id": "unknown",
+      "source": "error SpreadPayload = Bad(message: Str, code: Int)\nlet failure = SpreadPayload.Bad(...{code: 3, message: \"supplied\", unknown: 1})\n",
+      "sha256": "6ab5b48db996b7ca8194b64094d047a10e7207f6cdf72471b6e2689fb3975557",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.error-constructor]: unknown error payload field\n  <script>:2:33\n  let failure = SpreadPayload.Bad(...{code: 3, message: \"supplied\", unknown: 1})\n                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unknown error payload field\n",
+      "diagnostics": [
+        [
+          "check.error-constructor",
+          "...{code: 3, message: \"supplied\", unknown: 1}",
+          "unknown error payload field"
+        ]
+      ]
+    },
+    {
+      "id": "duplicate",
+      "source": "error SpreadPayload = Bad(message: Str, code: Int)\nlet failure = SpreadPayload.Bad(message: \"a\", ...{code: 3, message: \"supplied\"})\n",
+      "sha256": "2b9210eac774ea759d61edf1a6de55a2f0036a7c75751c2c4013f771005bb2d8",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-arg]: parameter `message` supplied more than once\n  <script>:2:47\n  let failure = SpreadPayload.Bad(message: \"a\", ...{code: 3, message: \"supplied\"})\n                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ parameter `message` supplied more than once\n\nerr[check.error-constructor]: duplicate error payload field\n  <script>:2:47\n  let failure = SpreadPayload.Bad(message: \"a\", ...{code: 3, message: \"supplied\"})\n                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ duplicate error payload field\n",
+      "diagnostics": [
+        [
+          "check.named-arg",
+          "...{code: 3, message: \"supplied\"}",
+          "parameter `message` supplied more than once"
+        ],
+        [
+          "check.error-constructor",
+          "...{code: 3, message: \"supplied\"}",
+          "duplicate error payload field"
+        ]
+      ]
+    },
+    {
+      "id": "wrong",
+      "source": "error SpreadPayload = Bad(message: Str, code: Int)\nlet failure = SpreadPayload.Bad(...{code: \"three\", message: \"supplied\"})\n",
+      "sha256": "2c6f81ba5eb5f62a0499a24af64dcd647fe577f6ee2db145482b6454f00c1512",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.type-mismatch]: type mismatch\n  <script>:2:33\n  let failure = SpreadPayload.Bad(...{code: \"three\", message: \"supplied\"})\n                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Int, found Str\n",
+      "diagnostics": [
+        [
+          "check.type-mismatch",
+          "...{code: \"three\", message: \"supplied\"}",
+          "expected Int, found Str"
+        ]
+      ]
+    },
+    {
+      "id": "erased",
+      "source": "error SpreadPayload = Bad(message: Str, code: Int)\nlet v: Any = {code: 3, message: \"supplied\"}\nlet failure = SpreadPayload.Bad(...v)\n",
+      "sha256": "47e30fcc03fa3c2873295f82e2daa00999954225930203712481f93f39398f7f",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-spread]: named argument spread requires a checked finite Record\n  <script>:3:33\n  let failure = SpreadPayload.Bad(...v)\n                                  ^^^^ named argument spread requires a checked finite Record\n",
+      "diagnostics": [
+        [
+          "check.named-spread",
+          "...v",
+          "named argument spread requires a checked finite Record"
+        ]
+      ]
+    },
+    {
+      "id": "optional",
+      "source": "error SpreadPayload = Bad(message: Str, code: Int)\ntype Fields = {message: Str, code: Int}\nlet v: Fields? = {code: 3, message: \"supplied\"}\nlet failure = SpreadPayload.Bad(...v)\n",
+      "sha256": "f6ecb5ee96866c83abad563a98ea8a5316d648cfa611bc004e2a72ed1280b873",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-spread]: named argument spread requires a checked finite Record\n  <script>:4:33\n  let failure = SpreadPayload.Bad(...v)\n                                  ^^^^ named argument spread requires a checked finite Record\n",
+      "diagnostics": [
+        [
+          "check.named-spread",
+          "...v",
+          "named argument spread requires a checked finite Record"
+        ]
+      ]
+    },
+    {
+      "id": "map",
+      "source": "error SpreadPayload = Bad(message: Str, code: Int)\nlet v: Map[Int] = {code: 3}\nlet failure = SpreadPayload.Bad(...v)\n",
+      "sha256": "656471976ddbb5e1badec206be5035eb25e521bdb28e37090e591863eec766a5",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-spread]: named argument spread requires a checked finite Record\n  <script>:3:33\n  let failure = SpreadPayload.Bad(...v)\n                                  ^^^^ named argument spread requires a checked finite Record\n",
+      "diagnostics": [
+        [
+          "check.named-spread",
+          "...v",
+          "named argument spread requires a checked finite Record"
+        ]
+      ]
+    },
+    {
+      "id": "duplicate-spreads",
+      "source": "error SpreadPayload = Bad(message: Str, code: Int)\nlet failure = SpreadPayload.Bad(...{code: 3}, ...{code: 4, message: \"supplied\"})\n",
+      "sha256": "fe52cc8e8722b9cebfc9c21793eb7c9de6bc18ba6b31f2ecd3ace735504cde44",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-arg]: parameter `code` supplied more than once\n  <script>:2:47\n  let failure = SpreadPayload.Bad(...{code: 3}, ...{code: 4, message: \"supplied\"})\n                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ parameter `code` supplied more than once\n\nerr[check.error-constructor]: duplicate error payload field\n  <script>:2:47\n  let failure = SpreadPayload.Bad(...{code: 3}, ...{code: 4, message: \"supplied\"})\n                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ duplicate error payload field\n",
+      "diagnostics": [
+        [
+          "check.named-arg",
+          "...{code: 4, message: \"supplied\"}",
+          "parameter `code` supplied more than once"
+        ],
+        [
+          "check.error-constructor",
+          "...{code: 4, message: \"supplied\"}",
+          "duplicate error payload field"
+        ]
+      ]
+    },
+    {
+      "id": "after-spread-positional",
+      "source": "error SpreadPayload = Bad(message: Str, code: Int)\nlet failure = SpreadPayload.Bad(...{message: \"supplied\"}, 3)\nif let .Bad {code, message} = failure { print $code $message }\n",
+      "sha256": "ee2f8ba8e5c507e247e9a71cb0fb7694df70003fa83dbd68f38b88c90213ab76",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.error-constructor]: duplicate error payload field\n  <script>:2:59\n  let failure = SpreadPayload.Bad(...{message: \"supplied\"}, 3)\n                                                            ^ duplicate error payload field\n\nerr[check.type-mismatch]: type mismatch\n  <script>:2:59\n  let failure = SpreadPayload.Bad(...{message: \"supplied\"}, 3)\n                                                            ^ expected Str, found Int\n\nerr[check.positional-error-arguments]: positional error constructor arguments must come before named ones\n  <script>:2:59\n  let failure = SpreadPayload.Bad(...{message: \"supplied\"}, 3)\n                                                            ^ this fills `message`\nhelp: pass `message` by name -> message: \n\nerr[check.error-constructor]: missing error payload field\n  <script>:2:15\n  let failure = SpreadPayload.Bad(...{message: \"supplied\"}, 3)\n                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ missing error payload field\n",
+      "diagnostics": [
+        [
+          "check.error-constructor",
+          "3",
+          "duplicate error payload field"
+        ],
+        [
+          "check.type-mismatch",
+          "3",
+          "expected Str, found Int"
+        ],
+        [
+          "check.positional-error-arguments",
+          "3",
+          "this fills `message`"
+        ],
+        [
+          "check.error-constructor",
+          "SpreadPayload.Bad(...{message: \"supplied\"}, 3)",
+          "missing error payload field"
+        ]
+      ]
+    },
+    {
+      "id": "native-error-unknown",
+      "source": "let failure = error.fail(...{other: \"wrong label\"})\n",
+      "sha256": "3cd612f5a3841e566fdd6d63662d486835bcb9a50463a884bcb9a53c6e11338b",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-arg]: unknown named parameter `other`\n  <script>:1:26\n  let failure = error.fail(...{other: \"wrong label\"})\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^ unknown named parameter `other`\n",
+      "diagnostics": [
+        [
+          "check.named-arg",
+          "...{other: \"wrong label\"}",
+          "unknown named parameter `other`"
+        ]
+      ]
+    },
+    {
+      "id": "native-prefix-bad",
+      "source": "print ${\"alphabet\".starts_with(...{prefix: 1})}\n",
+      "sha256": "d0b062ca3b74d1f40b9b6d33ec9428995674de7e2ad2c5cffac4df168b517585",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.type-mismatch]: type mismatch\n  <script>:1:32\n  print ${\"alphabet\".starts_with(...{prefix: 1})}\n                                 ^^^^^^^^^^^^^^ expected Str, found Int\n",
+      "diagnostics": [
+        [
+          "check.type-mismatch",
+          "...{prefix: 1}",
+          "expected Str, found Int"
+        ]
+      ]
+    },
+    {
+      "id": "native-prefix-erased",
+      "source": "let v: Any = {prefix: \"alpha\"}\nprint ${\"alphabet\".starts_with(...v)}\n",
+      "sha256": "68d57e1274e43774e9367f55a364863d5b8fa1bf427f6bbda02a2192fb0beba3",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-spread]: named argument spread requires a checked finite Record\n  <script>:2:32\n  print ${\"alphabet\".starts_with(...v)}\n                                 ^^^^ named argument spread requires a checked finite Record\n",
+      "diagnostics": [
+        [
+          "check.named-spread",
+          "...v",
+          "named argument spread requires a checked finite Record"
+        ]
+      ]
+    },
+    {
+      "id": "native-prefix-optional",
+      "source": "type Args = {prefix: Str}\nlet v: Args? = {prefix: \"alpha\"}\nprint ${\"alphabet\".starts_with(...v)}\n",
+      "sha256": "003d27eca802f466a0f7d72c37ddd90fd9394417fe67f2aef3c080dac3265815",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-spread]: named argument spread requires a checked finite Record\n  <script>:3:32\n  print ${\"alphabet\".starts_with(...v)}\n                                 ^^^^ named argument spread requires a checked finite Record\n",
+      "diagnostics": [
+        [
+          "check.named-spread",
+          "...v",
+          "named argument spread requires a checked finite Record"
+        ]
+      ]
+    },
+    {
+      "id": "ordinary-positional-overlap",
+      "source": "error E = Bad(first: Int, second: Int, message: Str)\nlet e = E.Bad(1, 2, ...{message: \"ok\"})\n",
+      "sha256": "c8a22aeeb138fe8ca5814e867deaf46059bc399de8d8f38813d6e3749d98736b",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.positional-error-arguments]: fields `first` and `second` can hold the same value, so they must be passed by name\n  <script>:2:9\n  let e = E.Bad(1, 2, ...{message: \"ok\"})\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ positional arguments could be swapped unnoticed\nnote: write `first: ...` and `second: ...`; positional payload fields must have types no single value fits both of\nhelp: pass `first` by name -> first: \nhelp: pass `second` by name -> second: \n",
+      "diagnostics": [
+        [
+          "check.positional-error-arguments",
+          "E.Bad(1, 2, ...{message: \"ok\"})",
+          "positional arguments could be swapped unnoticed"
+        ]
+      ]
+    },
+    {
+      "id": "native-err-duplicate",
+      "source": "let failure = error.fail(message: \"one\", ...{message: \"two\"})\n",
+      "sha256": "6bcc0b3e9ce78281806e26e7738ab90ed9041a9cf3d7b67a9a7689be9fc24792",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-arg]: parameter `message` supplied more than once\n  <script>:1:42\n  let failure = error.fail(message: \"one\", ...{message: \"two\"})\n                                           ^^^^^^^^^^^^^^^^^^^ parameter `message` supplied more than once\n",
+      "diagnostics": [
+        [
+          "check.named-arg",
+          "...{message: \"two\"}",
+          "parameter `message` supplied more than once"
+        ]
+      ]
+    },
+    {
+      "id": "native-err-missing",
+      "source": "let failure = error.fail(...{})\n",
+      "sha256": "600cdb8c7098b73a9516286bf7e76812291aaad8e9e1f54e4982a91790858f74",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-spread]: open Record has no statically visible fields to spread\n  <script>:1:26\n  let failure = error.fail(...{})\n                           ^^^^^ open Record has no statically visible fields to spread\n",
+      "diagnostics": [
+        [
+          "check.named-spread",
+          "...{}",
+          "open Record has no statically visible fields to spread"
+        ]
+      ]
+    },
+    {
+      "id": "typed-after-spread-first-other",
+      "source": "error E = Bad(first: Int, second: Str)\nlet failure = E.Bad(...{second:\"ok\"}, 3)\nif let .Bad {first, second} = failure { print $first $second }\n",
+      "sha256": "45f4bccc5ed9728f9b751d7f2d668a4c371f648058684282b92d3ff939726857",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.positional-error-arguments]: positional error constructor arguments must come before named ones\n  <script>:2:39\n  let failure = E.Bad(...{second:\"ok\"}, 3)\n                                        ^ this fills `first`\nhelp: pass `first` by name -> first: \n",
+      "diagnostics": [
+        [
+          "check.positional-error-arguments",
+          "3",
+          "this fills `first`"
+        ]
+      ]
+    },
+    {
+      "id": "typed-after-spread-payload-conflict",
+      "source": "error E = Bad(first: Int, second: Str)\nlet failure = E.Bad(...{first:3}, \"ok\")\n",
+      "sha256": "66ccc67ec9a3fb0072345efda96a98561ef86fbf5b2c7649c0edb25fad2fe21a",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.error-constructor]: duplicate error payload field\n  <script>:2:35\n  let failure = E.Bad(...{first:3}, \"ok\")\n                                    ^^^^ duplicate error payload field\n\nerr[check.type-mismatch]: type mismatch\n  <script>:2:35\n  let failure = E.Bad(...{first:3}, \"ok\")\n                                    ^^^^ expected Int, found Str\n\nerr[check.positional-error-arguments]: positional error constructor arguments must come before named ones\n  <script>:2:35\n  let failure = E.Bad(...{first:3}, \"ok\")\n                                    ^^^^ this fills `first`\nhelp: pass `first` by name -> first: \n\nerr[check.error-constructor]: missing error payload field\n  <script>:2:15\n  let failure = E.Bad(...{first:3}, \"ok\")\n                ^^^^^^^^^^^^^^^^^^^^^^^^^ missing error payload field\n",
+      "diagnostics": [
+        [
+          "check.error-constructor",
+          "\"ok\"",
+          "duplicate error payload field"
+        ],
+        [
+          "check.type-mismatch",
+          "\"ok\"",
+          "expected Int, found Str"
+        ],
+        [
+          "check.positional-error-arguments",
+          "\"ok\"",
+          "this fills `first`"
+        ],
+        [
+          "check.error-constructor",
+          "E.Bad(...{first:3}, \"ok\")",
+          "missing error payload field"
+        ]
+      ]
+    },
+    {
+      "id": "typed-spread-open-record",
+      "source": "error E = Bad(first: Int)\nlet v: Record = {first:3}\nlet failure = E.Bad(...v)\n",
+      "sha256": "3adf460dee01b5ca53c620537fc66d1fcceef76ed4b0861870db55e1d2100c81",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-spread]: named argument spread requires a checked finite Record\n  <script>:3:21\n  let failure = E.Bad(...v)\n                      ^^^^ named argument spread requires a checked finite Record\n",
+      "diagnostics": [
+        [
+          "check.named-spread",
+          "...v",
+          "named argument spread requires a checked finite Record"
+        ]
+      ]
+    },
+    {
+      "id": "typed-spread-empty",
+      "source": "error E = Bad(first: Int)\nlet failure = E.Bad(...{})\n",
+      "sha256": "1f83e638ce7b8b8f5f5fa78839797ef0883b5bf957869e2d656d513742ae485f",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-spread]: open Record has no statically visible fields to spread\n  <script>:2:21\n  let failure = E.Bad(...{})\n                      ^^^^^ open Record has no statically visible fields to spread\n",
+      "diagnostics": [
+        [
+          "check.named-spread",
+          "...{}",
+          "open Record has no statically visible fields to spread"
+        ]
+      ]
+    },
+    {
+      "id": "unknown-plus-missing",
+      "source": "error E = Bad(first: Int, second: Str)\nlet e = E.Bad(...{other:3})\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.error-constructor]: unknown error payload field\n  <script>:2:15\n  let e = E.Bad(...{other:3})\n                ^^^^^^^^^^^^ unknown error payload field\n\nerr[check.error-constructor]: missing error payload field\n  <script>:2:9\n  let e = E.Bad(...{other:3})\n          ^^^^^^^^^^^^^^^^^^^ missing error payload field\n",
+      "diagnostics": [
+        [
+          "check.error-constructor",
+          "...{other:3}",
+          "unknown error payload field"
+        ],
+        [
+          "check.error-constructor",
+          "E.Bad(...{other:3})",
+          "missing error payload field"
+        ]
+      ]
+    },
+    {
+      "id": "duplicate-plus-missing",
+      "source": "error E = Bad(first: Int, second: Str)\nlet e = E.Bad(...{first:3}, ...{first:4})\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-arg]: parameter `first` supplied more than once\n  <script>:2:29\n  let e = E.Bad(...{first:3}, ...{first:4})\n                              ^^^^^^^^^^^^ parameter `first` supplied more than once\n\nerr[check.error-constructor]: duplicate error payload field\n  <script>:2:29\n  let e = E.Bad(...{first:3}, ...{first:4})\n                              ^^^^^^^^^^^^ duplicate error payload field\n\nerr[check.error-constructor]: missing error payload field\n  <script>:2:9\n  let e = E.Bad(...{first:3}, ...{first:4})\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ missing error payload field\n",
+      "diagnostics": [
+        [
+          "check.named-arg",
+          "...{first:4}",
+          "parameter `first` supplied more than once"
+        ],
+        [
+          "check.error-constructor",
+          "...{first:4}",
+          "duplicate error payload field"
+        ],
+        [
+          "check.error-constructor",
+          "E.Bad(...{first:3}, ...{first:4})",
+          "missing error payload field"
+        ]
+      ]
+    },
+    {
+      "id": "unknown-after-valid",
+      "source": "error E = Bad(first: Int, second: Str)\nlet e = E.Bad(...{first:3, other:4}, second:\"ok\")\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.error-constructor]: unknown error payload field\n  <script>:2:15\n  let e = E.Bad(...{first:3, other:4}, second:\"ok\")\n                ^^^^^^^^^^^^^^^^^^^^^ unknown error payload field\n",
+      "diagnostics": [
+        [
+          "check.error-constructor",
+          "...{first:3, other:4}",
+          "unknown error payload field"
+        ]
+      ]
+    },
+    {
+      "id": "named-after-spread-dup",
+      "source": "error E = Bad(first: Int, second: Str)\nlet e = E.Bad(...{first:3, second:\"ok\"}, first:4)\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-arg]: parameter `first` supplied more than once\n  <script>:2:42\n  let e = E.Bad(...{first:3, second:\"ok\"}, first:4)\n                                           ^^^^^^^ parameter `first` supplied more than once\n\nerr[check.error-constructor]: duplicate error payload field\n  <script>:2:42\n  let e = E.Bad(...{first:3, second:\"ok\"}, first:4)\n                                           ^^^^^^^ duplicate error payload field\n",
+      "diagnostics": [
+        [
+          "check.named-arg",
+          "first:4",
+          "parameter `first` supplied more than once"
+        ],
+        [
+          "check.error-constructor",
+          "first:4",
+          "duplicate error payload field"
+        ]
+      ]
+    },
+    {
+      "id": "unknown-explicit",
+      "source": "error E = Bad(first: Int, second: Str)\nlet e = E.Bad(...{first:3}, other:\"ok\")\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.error-constructor]: unknown error payload field\n  <script>:2:29\n  let e = E.Bad(...{first:3}, other:\"ok\")\n                              ^^^^^^^^^^ unknown error payload field\n\nerr[check.error-constructor]: missing error payload field\n  <script>:2:9\n  let e = E.Bad(...{first:3}, other:\"ok\")\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ missing error payload field\n",
+      "diagnostics": [
+        [
+          "check.error-constructor",
+          "other:\"ok\"",
+          "unknown error payload field"
+        ],
+        [
+          "check.error-constructor",
+          "E.Bad(...{first:3}, other:\"ok\")",
+          "missing error payload field"
+        ]
+      ]
+    },
+    {
+      "id": "mixed-plain-splice",
+      "source": "error E = Bad(first: Int, second: Str)\nlet e = E.Bad(@[3], ...{second:\"ok\"})\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.splice-target]: error constructors do not accept argument splices\n  <script>:2:15\n  let e = E.Bad(@[3], ...{second:\"ok\"})\n                ^^^^ error constructors do not accept argument splices\n\nerr[check.call-splice]: `@` splice is not valid here\n  <script>:2:15\n  let e = E.Bad(@[3], ...{second:\"ok\"})\n                ^^^^ `@` splice is not valid here\n\nerr[check.error-constructor]: missing error payload field\n  <script>:2:9\n  let e = E.Bad(@[3], ...{second:\"ok\"})\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ missing error payload field\n",
+      "diagnostics": [
+        [
+          "check.splice-target",
+          "@[3]",
+          "error constructors do not accept argument splices"
+        ],
+        [
+          "check.call-splice",
+          "@[3]",
+          "`@` splice is not valid here"
+        ],
+        [
+          "check.error-constructor",
+          "E.Bad(@[3], ...{second:\"ok\"})",
+          "missing error payload field"
+        ]
+      ]
+    },
+    {
+      "id": "wrong-any-field",
+      "source": "error E = Bad(first: Int, second: Str)\nlet raw: Any = 3\nlet e = E.Bad(...{first:raw, second:\"ok\"})\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.dynamic-boundary]: unchecked Any cannot establish Int; validate with `.require(Type)` or use a checked type pattern\n  <script>:3:15\n  let e = E.Bad(...{first:raw, second:\"ok\"})\n                ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unchecked Any cannot establish Int; validate with `.require(Type)` or use a checked type pattern\nhelp: validate the dynamic value as Int -> .require(Int)?\n",
+      "diagnostics": [
+        [
+          "check.dynamic-boundary",
+          "...{first:raw, second:\"ok\"}",
+          "unchecked Any cannot establish Int; validate with `.require(Type)` or use a checked type pattern"
+        ]
+      ]
+    },
+    {
+      "id": "native-pos-after-spread",
+      "source": "let e = error.fail(...{message:\"ok\"}, \"x\")\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-arg]: too many positional arguments\n  <script>:1:39\n  let e = error.fail(...{message:\"ok\"}, \"x\")\n                                        ^^^ too many positional arguments\n",
+      "diagnostics": [
+        [
+          "check.named-arg",
+          "\"x\"",
+          "too many positional arguments"
+        ]
+      ]
+    },
+    {
+      "id": "native-unknown-plus-known",
+      "source": "let e = error.fail(...{foo:\"x\", message:\"ok\"})\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-arg]: unknown named parameter `foo`\n  <script>:1:20\n  let e = error.fail(...{foo:\"x\", message:\"ok\"})\n                     ^^^^^^^^^^^^^^^^^^^^^^^^^^ unknown named parameter `foo`\n",
+      "diagnostics": [
+        [
+          "check.named-arg",
+          "...{foo:\"x\", message:\"ok\"}",
+          "unknown named parameter `foo`"
+        ]
+      ]
+    },
+    {
+      "id": "native-unknown-explicit",
+      "source": "let e = error.fail(...{message:\"ok\"}, foo:\"x\")\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-arg]: unknown named parameter `foo`\n  <script>:1:39\n  let e = error.fail(...{message:\"ok\"}, foo:\"x\")\n                                        ^^^^^^^ unknown named parameter `foo`\n",
+      "diagnostics": [
+        [
+          "check.named-arg",
+          "foo:\"x\"",
+          "unknown named parameter `foo`"
+        ]
+      ]
+    },
+    {
+      "id": "find-missing",
+      "source": "let r = \"abc\".find(...{start:1})\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-arg]: missing required parameter `needle`\n  <script>:1:20\n  let r = \"abc\".find(...{start:1})\n                     ^^^^^^^^^^^^ missing required parameter `needle`\n",
+      "diagnostics": [
+        [
+          "check.named-arg",
+          "...{start:1}",
+          "missing required parameter `needle`"
+        ]
+      ]
+    },
+    {
+      "id": "find-wrong-start",
+      "source": "let r = \"abc\".find(...{needle:\"a\", start:\"bad\"})\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.type-mismatch]: type mismatch\n  <script>:1:20\n  let r = \"abc\".find(...{needle:\"a\", start:\"bad\"})\n                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Int, found Str\n",
+      "diagnostics": [
+        [
+          "check.type-mismatch",
+          "...{needle:\"a\", start:\"bad\"}",
+          "expected Int, found Str"
+        ]
+      ]
+    },
+    {
+      "id": "find-optional",
+      "source": "type R = {needle:Str}\nlet r: R? = null\nlet found = \"abc\".find(...r)\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-spread]: named argument spread requires a checked finite Record\n  <script>:3:24\n  let found = \"abc\".find(...r)\n                         ^^^^ named argument spread requires a checked finite Record\n",
+      "diagnostics": [
+        [
+          "check.named-spread",
+          "...r",
+          "named argument spread requires a checked finite Record"
+        ]
+      ]
+    },
+    {
+      "id": "find-unknown",
+      "source": "let r = \"abc\".find(...{needle:\"a\", end:1})\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-arg]: unknown named parameter `end`\n  <script>:1:20\n  let r = \"abc\".find(...{needle:\"a\", end:1})\n                     ^^^^^^^^^^^^^^^^^^^^^^ unknown named parameter `end`\n",
+      "diagnostics": [
+        [
+          "check.named-arg",
+          "...{needle:\"a\", end:1}",
+          "unknown named parameter `end`"
+        ]
+      ]
+    },
+    {
+      "id": "prefix-duplicate",
+      "source": "let r = \"abc\".starts_with(prefix:\"a\", ...{prefix:\"b\"})\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-arg]: parameter `prefix` supplied more than once\n  <script>:1:39\n  let r = \"abc\".starts_with(prefix:\"a\", ...{prefix:\"b\"})\n                                        ^^^^^^^^^^^^^^^ parameter `prefix` supplied more than once\n\nerr[check.arity]: parameter `prefix` supplied more than once\n  <script>:1:39\n  let r = \"abc\".starts_with(prefix:\"a\", ...{prefix:\"b\"})\n                                        ^^^^^^^^^^^^^^^ parameter `prefix` supplied more than once\n",
+      "diagnostics": [
+        [
+          "check.named-arg",
+          "...{prefix:\"b\"}",
+          "parameter `prefix` supplied more than once"
+        ],
+        [
+          "check.arity",
+          "...{prefix:\"b\"}",
+          "parameter `prefix` supplied more than once"
+        ]
+      ]
+    },
+    {
+      "id": "find-duplicate",
+      "source": "let r = \"abc\".find(needle:\"a\", ...{needle:\"b\"})\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-arg]: parameter `needle` supplied more than once\n  <script>:1:32\n  let r = \"abc\".find(needle:\"a\", ...{needle:\"b\"})\n                                 ^^^^^^^^^^^^^^^ parameter `needle` supplied more than once\n",
+      "diagnostics": [
+        [
+          "check.named-arg",
+          "...{needle:\"b\"}",
+          "parameter `needle` supplied more than once"
+        ]
+      ]
+    },
+    {
+      "id": "prefix-explicit-unknown",
+      "source": "let r = \"abc\".starts_with(...{prefix:\"a\"}, unknown:\"b\")\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.arity]: unknown named parameter `unknown`\n  <script>:1:44\n  let r = \"abc\".starts_with(...{prefix:\"a\"}, unknown:\"b\")\n                                             ^^^^^^^^^^^ unknown named parameter `unknown`\n",
+      "diagnostics": [
+        [
+          "check.arity",
+          "unknown:\"b\"",
+          "unknown named parameter `unknown`"
+        ]
+      ]
+    },
+    {
+      "id": "prefix-pos-after-spread",
+      "source": "let r = \"abc\".starts_with(...{prefix:\"a\"}, \"b\")\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.arity]: too many positional arguments\n  <script>:1:44\n  let r = \"abc\".starts_with(...{prefix:\"a\"}, \"b\")\n                                             ^^^ too many positional arguments\n",
+      "diagnostics": [
+        [
+          "check.arity",
+          "\"b\"",
+          "too many positional arguments"
+        ]
+      ]
+    },
+    {
+      "id": "prefix-duplicate-spreads",
+      "source": "let r = \"abc\".starts_with(...{prefix:\"a\"}, ...{prefix:\"b\"})\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-arg]: parameter `prefix` supplied more than once\n  <script>:1:44\n  let r = \"abc\".starts_with(...{prefix:\"a\"}, ...{prefix:\"b\"})\n                                             ^^^^^^^^^^^^^^^ parameter `prefix` supplied more than once\n\nerr[check.arity]: parameter `prefix` supplied more than once\n  <script>:1:44\n  let r = \"abc\".starts_with(...{prefix:\"a\"}, ...{prefix:\"b\"})\n                                             ^^^^^^^^^^^^^^^ parameter `prefix` supplied more than once\n",
+      "diagnostics": [
+        [
+          "check.named-arg",
+          "...{prefix:\"b\"}",
+          "parameter `prefix` supplied more than once"
+        ],
+        [
+          "check.arity",
+          "...{prefix:\"b\"}",
+          "parameter `prefix` supplied more than once"
+        ]
+      ]
+    },
+    {
+      "id": "prefix-duplicate-explicit-after",
+      "source": "let r = \"abc\".starts_with(...{prefix:\"a\"}, prefix:\"b\")\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-arg]: parameter `prefix` supplied more than once\n  <script>:1:44\n  let r = \"abc\".starts_with(...{prefix:\"a\"}, prefix:\"b\")\n                                             ^^^^^^^^^^ parameter `prefix` supplied more than once\n\nerr[check.arity]: parameter `prefix` supplied more than once\n  <script>:1:44\n  let r = \"abc\".starts_with(...{prefix:\"a\"}, prefix:\"b\")\n                                             ^^^^^^^^^^ parameter `prefix` supplied more than once\n",
+      "diagnostics": [
+        [
+          "check.named-arg",
+          "prefix:\"b\"",
+          "parameter `prefix` supplied more than once"
+        ],
+        [
+          "check.arity",
+          "prefix:\"b\"",
+          "parameter `prefix` supplied more than once"
+        ]
+      ]
+    },
+    {
+      "id": "prefix-wrong-before",
+      "source": "let r = \"abc\".starts_with(...{suffix:\"x\"}, prefix:\"a\")\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.arity]: unknown named parameter `suffix`\n  <script>:1:27\n  let r = \"abc\".starts_with(...{suffix:\"x\"}, prefix:\"a\")\n                            ^^^^^^^^^^^^^^^ unknown named parameter `suffix`\n",
+      "diagnostics": [
+        [
+          "check.arity",
+          "...{suffix:\"x\"}",
+          "unknown named parameter `suffix`"
+        ]
+      ]
+    },
+    {
+      "id": "find-explicit-unknown",
+      "source": "let r = \"abc\".find(...{needle:\"a\"}, unknown:\"b\")\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-arg]: unknown named parameter `unknown`\n  <script>:1:37\n  let r = \"abc\".find(...{needle:\"a\"}, unknown:\"b\")\n                                      ^^^^^^^^^^^ unknown named parameter `unknown`\n",
+      "diagnostics": [
+        [
+          "check.named-arg",
+          "unknown:\"b\"",
+          "unknown named parameter `unknown`"
+        ]
+      ]
+    },
+    {
+      "id": "prefix-wide-unknown",
+      "source": "let r = \"abc\".starts_with(...{prefix:\"a\", unknown:\"b\"})\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.arity]: unknown named parameter `unknown`\n  <script>:1:27\n  let r = \"abc\".starts_with(...{prefix:\"a\", unknown:\"b\"})\n                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unknown named parameter `unknown`\n",
+      "diagnostics": [
+        [
+          "check.arity",
+          "...{prefix:\"a\", unknown:\"b\"}",
+          "unknown named parameter `unknown`"
+        ]
+      ]
+    },
+    {
+      "id": "find-pos-after-spread",
+      "source": "let r = \"abc\".find(...{needle:\"a\", start:0}, 2)\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.arity]: too many positional arguments\n  <script>:1:46\n  let r = \"abc\".find(...{needle:\"a\", start:0}, 2)\n                                               ^ too many positional arguments\n",
+      "diagnostics": [
+        [
+          "check.arity",
+          "2",
+          "too many positional arguments"
+        ]
+      ]
+    },
+    {
+      "id": "native-prefix-unknown",
+      "source": "print ${\"alphabet\".starts_with(...{suffix: \"alpha\"})}\n",
+      "sha256": "ae5ba83f8df110a3051d4ffb91f10381a93c132bb64b956846c5bb49fde9a522",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.named-arg]: unknown named parameter `suffix`\n  <script>:1:32\n  print ${\"alphabet\".starts_with(...{suffix: \"alpha\"})}\n                                 ^^^^^^^^^^^^^^^^^^^^ unknown named parameter `suffix`\n",
+      "diagnostics": [
+        [
+          "check.named-arg",
+          "...{suffix: \"alpha\"}",
+          "unknown named parameter `suffix`"
+        ]
+      ]
+    }
+  ],
+  "runtime_controls": [
+    {
+      "id": "uint-negative",
+      "source": "error E = Bad(code: UInt)\nlet code = -1\nlet failure = E.Bad(...{code})\nif let .Bad {code} = failure { print $code }\n",
+      "sha256": "780865b469277b65f2b578041b10107666decb6d386265b78592c821ad3d5743",
+      "status": 3,
+      "stdout": "",
+      "stderr": "err[runtime.error]: value violates UInt constraint in UInt\n  <script>:3:21\n  let failure = E.Bad(...{code})\n                      ^^^^^^^^^\nerr: type-error: value violates UInt constraint in UInt\nexecutable: <reference-product>\nat <script>:3:21-3:30\n"
+    },
+    {
+      "id": "typed-invalid-failure-order",
+      "source": "error E = Bad(first: Int, second: Str)\ntype R = {first: Int}\nproc fields() [io,error] -> Result[R] { print stop; Err(error.failure(\"stopped\")) }\nproc later() [io] -> Str { print forbidden; \"ok\" }\nlet failure = E.Bad(...fields()?, second: later())\n",
+      "sha256": "7fa35eca272e09cf13b7da9eeee84a227d12f8dac2567e0814039e98cec3a222",
+      "status": 3,
+      "stdout": "stop\n",
+      "stderr": "err: validation: stopped\nexecutable: <reference-product>\nat <script>:5:24-5:33\n"
+    }
+  ],
+  "preserved_refusal_only_holds": [
+    {
+      "id": "target",
+      "source": "error SpreadPayload = Bad(message: Str, code: Int)\nlet failure: SpreadPayload = .Bad(...{code: 3, message: \"supplied\"})\nif let .Bad {code: code, message: message} = failure { print $code $message }\n",
+      "sha256": "895a77bcbdfb022a20f86bc78868ee93d232c0784ade82765e575aaa5129ac7b",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.splice-target]: error constructors do not accept argument splices\n  <script>:2:35\n  let failure: SpreadPayload = .Bad(...{code: 3, message: \"supplied\"})\n                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ error constructors do not accept argument splices\n\nerr[check.call-splice]: `@` splice is not valid here\n  <script>:2:35\n  let failure: SpreadPayload = .Bad(...{code: 3, message: \"supplied\"})\n                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `@` splice is not valid here\n\nerr[check.error-constructor]: missing error payload field\n  <script>:2:30\n  let failure: SpreadPayload = .Bad(...{code: 3, message: \"supplied\"})\n                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ missing error payload field\n"
+    },
+    {
+      "id": "implicit",
+      "source": "error E = Bad\nlet failure = E.Bad(...{message: \"custom\"})\nif let .Bad {message} = failure { print $message }\n",
+      "sha256": "31af685a28067f91bcb22aa59ca7c8bf91387020b0c4472866486a4d73eb9dd5",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.error-constructor]: variant `Bad` declares no payload; pass its message positionally: `Bad(\"...\")`\n  <script>:2:21\n  let failure = E.Bad(...{message: \"custom\"})\n                      ^^^^^^^^^^^^^^^^^^^^^^ variant `Bad` declares no payload; pass its message positionally: `Bad(\"...\")`\n"
+    },
+    {
+      "id": "too-many-positional",
+      "source": "error E = Bad(first: Int, second: Str)\nlet e = E.Bad(3, \"ok\", 4, ...{first:3})\n",
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.arity]: too many error constructor arguments\n  <script>:2:24\n  let e = E.Bad(3, \"ok\", 4, ...{first:3})\n                         ^ too many error constructor arguments\n\nerr[check.error-constructor]: duplicate error payload field\n  <script>:2:27\n  let e = E.Bad(3, \"ok\", 4, ...{first:3})\n                            ^^^^^^^^^^^^ duplicate error payload field\n"
+    }
+  ],
+  "allocation_control": {
+    "status": 0,
+    "stdout": "",
+    "stderr": "",
+    "sha256": "82b818b2613b3912973caaafeec0d0cdb297e9afc092f636cf1ce38cb259fb36",
+    "source": "error E = Bad(message: Str, code: Int)\nvar payload = {message:\"first\"}\nlet failure = E.Bad(...payload, code: if true { payload.message = \"later\"; 3 } else { 0 })\nif let .Bad {code, message} = failure { assert code == 3; assert message == \"first\" }\nassert payload.message == \"later\"\nassert \"alphabet\".starts_with(...{prefix: \"alpha\"}) == true\n",
+    "candidate_all_allocation_failures": "not executed"
+  },
+  "product_acceptance": {
+    "named_tests": [
+      "closed named spreads preserve original payload and native scalar execution",
+      "closed named spreads preserve reference diagnostics without lowering invalid plans",
+      "closed named spreads stop after propagation and check UInt publication",
+      "closed named spreads keep excluded constructor forms rejected",
+      "closed named spread snapshots release projected references on every allocation failure"
+    ],
+    "same_product_shared_graph": true,
+    "require_exact_reference_diagnostics": "All required negative code/span/label unit rows plus raw full reference diagnostics in direct product replay; holds are refusal only, no false parity.",
+    "require_exact_runtime": "UInt negative fails status3, no stdout; failed spread expression stops before later side effect; no broad exception swallowing.",
+    "no_weakening": "No current manifest/ratchet/pin/canonical/default or workflow changes. No release or closure. No source edits to target-typed/implicit message variants or guarded receiver routes. Existing generic named-spread planner remains unchanged. Wide 16k search and loaded-module contract remain held.",
+    "reference_only_controls": {
+      "success": 19,
+      "rejected": 45,
+      "rejection_diagnostic_rows": 63,
+      "runtime_failure": 2,
+      "refusal_only": 3
+    }
+  }
+}
