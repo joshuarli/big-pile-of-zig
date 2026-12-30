@@ -295,7 +295,9 @@ jobs:
           test "$(stat -c %u:%g "$evidence")" = "$(id -u):$(id -g)"
           test -w "$evidence"
           test "$(stat -c %u:%g /srv/bpoz-q)" = 1000:1000
-          docker exec --user 1000:1000 bpoz-linux-fixtures sh -ec 'test "$(id -u):$(id -g)" = 1000:1000; test -r /srv/bpoz-q/evidence/products.sha256'
+          stat -c "%a %u:%g %n" /srv/bpoz-q "$evidence" "$evidence/products.sha256"
+          printf 'host uid:gid=%s umask=%s\n' "$(id -u):$(id -g)" "$(umask)"
+          docker exec --user 1000:1000 bpoz-linux-fixtures sh -ec 'test "$(id -u):$(id -g)" = 1000:1000; test -x /srv/bpoz-q/evidence; test -r /srv/bpoz-q/evidence/products.sha256'
           test "$(cat "$evidence/gates.tsv")" = $'build\t0'
           checkout=/srv/bpoz-q/bpoz
           printf '%s  %s\n' 269c4b6c478813e8b63596c63586a498f5380fb34a23c501d9277ffa3877d4fa "$evidence/base-build.zig" 0e4045220cb452dc05905adc9a69efa16c22f94c3b405361919665c2fa6b9eeb "$evidence/proof-build.zig" 54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35 "$checkout/.work/toolchain/linux-x86_64-ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335/bin/zig" > "$evidence/proof-toolchain-and-build.sha256"
@@ -312,8 +314,9 @@ jobs:
           test "$(cat "$evidence/product-abi.log")" = 'static Linux x86-64; zxsh and zxsht musl verified'
           (cd "$evidence/products"; sha256sum -c ../products.sha256)
           printf '%s\n' 'GRAPH BUILD: exact corrected core, one graph-built product for named focused checks only; no broad qualification.' >"$evidence/build-only.txt"
-          mkdir "$evidence/core-ledgers"
-          cp core-driver/.github/proof/core-ledgers/*.json "$evidence/core-ledgers/"
+          install -d -m 0755 "$evidence/core-ledgers"
+          install -m 0644 core-driver/.github/proof/core-ledgers/*.json "$evidence/core-ledgers/"
+          docker exec --user 1000:1000 bpoz-linux-fixtures sh -ec 'for file in /srv/bpoz-q/evidence/core-ledgers/*.json; do test -f "$file"; test -r "$file"; done'
       - name: Retain actual immutable graph-built product and source receipt
         uses: actions/upload-artifact@v7.0.2
         with:
@@ -712,6 +715,7 @@ jobs:
           test "$id" = tests/xsh/coverage-decisions.xsh::test_nested_coverage_counted_wire_requires_reader_opt_in
           jq '.native.counted_original' "$manifest" > "$receipt/ids.json"
           chmod 0644 "$receipt/ids.json"
+          docker exec --user 1000:1000 "$fixture" test -r "$receipt/ids.json"
           for arm in rust zig; do
             armwork="$work/$arm"
             pair="$armwork/bin"
@@ -800,6 +804,7 @@ jobs:
           test "$(git -c "safe.directory=$oracle" -C "$oracle" hash-object tests/xsh/basic.xsh)" = 72b28f3cb6b1816b36d83bf02843ef17d7237e34
           jq '.native.scratch_original' "$manifest" > "$receipt/ids.json"
           chmod 0644 "$receipt/ids.json"
+          docker exec --user 1000:1000 "$fixture" test -r "$receipt/ids.json"
           jq -e 'length==2 and (unique|length)==2 and index("tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections")!=null and index("tests/xsh/tooling-test.xsh::test_runner_cov_list_does_not_execute_tests")!=null' "$receipt/ids.json"
           for arm in rust zig; do
             armwork="$work/$arm"
@@ -890,6 +895,8 @@ jobs:
           test "$(docker inspect --format '{{.Id}}' "$fixture")" = "$fixture_id"
           (cd "$bin"; sha256sum -c "$evidence/products.sha256")
           install -m 0644 driver/scripts/proof/bpoz291-counted-child-replay.xsh "$evidence/counted-child-replay.xsh"
+          docker exec --user 1000:1000 "$fixture" test -r "$evidence/counted-child-replay.xsh"
+          docker exec --user 1000:1000 "$fixture" test -x "$b293"
           work="$root/counted-direct-work"
           test ! -e "$work" && test ! -L "$work"
           sudo install -d -m 0700 -o 1000 -g 1000 "$work"
@@ -934,11 +941,16 @@ jobs:
           xsht=$(sed -n 's/^XSHT=//p' "$evidence/current-rust.env")
           test -x "$xsh" && test -x "$xsht"
           printf '%s  %s\n' d1f1127e573f18a03a74adcb113183d681f888260be65e16df3b9751e38e9b65 "$xsh" 35bcf804651ef11dc349eb30c8fa6714114c7055e80d8184e0312b8e3ed43231 "$xsht" | sha256sum -c -
-          cp "$xsh" "$root/current-rust/xsh"
-          cp "$xsht" "$root/current-rust/xsht"
+          # Buildlib cache products are deliberately mode0700; copy only the
+          # exact admitted bytes to both-user executable, host-owned fixtures.
+          install -m 0755 "$xsh" "$root/current-rust/xsh"
+          install -m 0755 "$xsht" "$root/current-rust/xsht"
+          printf '%s  %s\n' d1f1127e573f18a03a74adcb113183d681f888260be65e16df3b9751e38e9b65 "$root/current-rust/xsh" 35bcf804651ef11dc349eb30c8fa6714114c7055e80d8184e0312b8e3ed43231 "$root/current-rust/xsht" | sha256sum -c -
           test "$("$root/current-rust/xsh" --version)" = 'xsh 0.0.1 (1e120b4f4ded33c6279bcdfa881cb00241e5298c)'
           test "$(stat -c %u:%g "$root/current-rust")" = "$(id -u):$(id -g)"
           test -x "$root/current-rust/xsh" && test -x "$root/current-rust/xsht"
+          stat -c "%a %u:%g %n" "$root/current-rust/"{xsh,xsht}
+          docker exec --user 1000:1000 bpoz-linux-fixtures sh -ec 'test -x /srv/bpoz-q/current-rust/xsh && test -x /srv/bpoz-q/current-rust/xsht'
           test "$(git -C current-buildlib status --porcelain --untracked-files=all)" = ""
 
       - name: Run frozen module graph25 against the actual current Buildlib checkout
@@ -1022,6 +1034,9 @@ jobs:
           (cd "$bin"; sha256sum -c "$evidence/products.sha256")
           install -m 0644 driver/scripts/proof/bpoz339-product-replay.xsh "$evidence/module-product-replay.xsh"
           install -m 0644 driver/docs/evidence/bpoz-339-product-inputs.json "$evidence/module-product-inputs.json"
+          docker exec --user 1000:1000 "$fixture" test -r "$evidence/module-product-replay.xsh"
+          docker exec --user 1000:1000 "$fixture" test -r "$evidence/module-product-inputs.json"
+          docker exec --user 1000:1000 "$fixture" test -x "$b293"
           work="$root/module-product-work"
           test ! -e "$work" && test ! -L "$work"
           sudo install -d -m 0700 -o 1000 -g 1000 "$work"

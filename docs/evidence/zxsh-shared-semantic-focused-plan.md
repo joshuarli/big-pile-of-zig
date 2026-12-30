@@ -177,3 +177,20 @@ stay host-owned and executable by the fixture. No blanket ownership
 or permission change to evidence is performed by any focused gate,
 and no test body, selection, oracle, assertion, or acceptance rule
 is changed.
+
+The exact pinned Buildlib bootstrap keeps cached products private:
+`bootstrap/buildlib-tasks` at Buildlib 03db65ffba87e79d87d8baa8cd0d95d4f1dc4bbc
+sets umask077 and chmod700 when acquiring a runtime. Do not transfer those
+0700 modes to the shared current-reference copies. Install only the two
+already digest-admitted binaries mode0755 into the host-owned read-only
+reference directory, then reverify both bytes and executable accessibility
+from host and actual container uid1000. The b293 oracle products are already
+explicitly chmod755 by the original prepare helper. Baseline graph copies
+likewise have explicit mode0755. For only proof inputs needed by the fixture,
+install the host-owned core ledger directory mode0755 and exact JSON files
+mode0644 and set selector files mode0644; test their real fixture readability.
+The two direct scripts and input manifest have explicit mode0644 and
+readability preflights; no private output modes or fixture authority changed.
+The host and fixture evidence-parent traversability and host umask/modes are
+logged before executing gates. These are preconditions, never substitutes
+for the original native behaviors or product identities.
