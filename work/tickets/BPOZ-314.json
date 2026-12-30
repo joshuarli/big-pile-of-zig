@@ -1,0 +1,13 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/big-pile-of-zig",
+    "id": "BPOZ-314"
+  },
+  "title": "test-uu-tee warn-nopipe test intermittently differs in the native run",
+  "priority": "P2",
+  "state": "open",
+  "problem": "On 2026-12-13 one native run at 218553f8 recorded this test as different, and the integrator measured 1 failure in 20 runs. The test pipes 100,000 numbered lines through tee into a FIFO whose reader has already closed, with a 10 s process timeout. It has not been reproduced since: 80 of 80 loaded paired runs passed on each runtime (the slowest zxsh run took 18.1 s with 40 workers beside 30 CPU hogs on four CPUs, Rust 4.5 s), and all native runs of 2026-12-22 passed it. The cause was never found, and a timeout under heavier load is not ruled out. Where: core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_pipe_error_warn_nopipe_3 under zxsht.",
+  "recommendation": "Reproduce with the loaded parity-runner loop (40 parallel runs beside 30 CPU hogs, as used for the bpoz192 cases in baffb583 and 19734d8e) on zxsht and on pinned xsht, capture the failing run's evidence, then fix the side that is wrong or report a timing-dependent test upstream. Do not mask it in the runner."
+}

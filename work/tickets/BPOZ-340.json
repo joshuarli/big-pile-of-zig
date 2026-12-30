@@ -1,0 +1,21 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/big-pile-of-zig",
+    "id": "BPOZ-340"
+  },
+  "title": "Resolve pinned Dropbear immediate-cancellation fork/exec race",
+  "priority": "P2",
+  "state": "open",
+  "problem": "BPOZ-337 repaired the native pinned key-only authentication fixture and all four rekey cases; the integrated run 52537021661 retains the original nine peer rows (8 passed, 1 immediate-cancellation skip, 0 failed). Pinned Dropbear 2026.91-r0 can ignore the single TERM immediately after exec acknowledgement, while the distinct post-RxData readiness witness passes. The inherited server TERM-handler fork/exec race is a strong source-level hypothesis, not traced delivery proof; see docs/evidence/dropbear-immediate-cancel-followup.md and docs/evidence/bpoz-337-dropbear-second-proof.md. Where: libs/ssh/test; scripts/verify-ssh-peers.sh; tests/peers/ssh/Dockerfile.dropbear; Dropbear src/dbutil.c, src/svr-main.c and src/svr-chansession.c.",
+  "recommendation": "Establish an actual deterministic disposable native peer witness of pre-exec TERM delivery, then qualify a reviewed donor correction without changing host accounts, enabling password authentication, or silently replacing the pinned package. Keep the original immediate-on-exec-ack case and independent post-RxData witness distinct; do not submit upstream changes without authorization.",
+  "done_when": [
+    "The original immediate-on-exec-ack case passes on the approved native pinned/corrected peer without readiness wait, extra TERM, longer deadlines, altered bounded-close semantics or skip-as-pass; the separate post-RxData witness passes and all nine preserved peer cases and four original rekey cases pass with key-only admission and wrong-key refusal. Retain exact source, package, image, execution and raw signal-delivery identities, timeout/status evidence and the prior skip; do not claim process-group cleanup without separate proof."
+  ],
+  "scope": [
+    "libs/ssh/test",
+    "scripts/verify-ssh-peers.sh",
+    "tests/peers/ssh/Dockerfile.dropbear"
+  ]
+}

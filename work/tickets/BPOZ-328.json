@@ -1,0 +1,13 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/big-pile-of-zig",
+    "id": "BPOZ-328"
+  },
+  "title": "One Linux reference test needs a host that allows user namespaces",
+  "priority": "P2",
+  "state": "open",
+  "problem": "The 6aa5a740 Rust reference has one failure among 17,829 tests: bwrap cannot create a namespace in the fixture. The native gate reports the case as not measured. The profile deadline difference seen at 065c8f98 did not recur at this pin. Where: formal/tests/scripts/test-check-fresh.xsh::test_real_sandbox_preserves_read_only_sources_and_hides_home.",
+  "recommendation": "Restore the qualified binaries with scripts/zxsh-inventory.py --restore-linux-reference and recheck this case on an authorized namespace-capable host. Keep the retained outcome intact."
+}

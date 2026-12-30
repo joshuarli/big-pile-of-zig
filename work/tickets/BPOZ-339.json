@@ -1,0 +1,27 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/big-pile-of-zig",
+    "id": "BPOZ-339"
+  },
+  "title": "Implement zxsht module-graph for Buildlib's nested package trial",
+  "priority": "P1",
+  "state": "open",
+  "problem": "Exact current Buildlib 03db65ff against its pinned Rust XSH 1e120b4f and the f95 experimental package matched 577/588 native cases and 10/10 commands: 16 old difference IDs GONE but 11 NEW (seven nested package and four nested consumer bootstrap cases). Artifact 18151398676 in run 52539828907 proves direct Rust module-graph returns schema 1 and a seven-module tool_install.xsh closure, while zxsht exits 2 with unknown command. All seven direct failing package tests report that missing command; the four failed bootstrap cases share the nested packaging prerequisite. This blocks the current experimental trial, not the canonical b293 ratchet. Where: apps/zxsh/src/main_xsht.zig, apps/zxsh/src/loader.zig, docs/buildlib-current-f95-trial.md, Buildlib docs/module-graph.md, scripts/package_xsh.xsh.",
+  "recommendation": "Implement the native zxsht module-graph command through the existing loader with an explicit hermetic root (no ambient module path or project config), importer-near and root lookup, self-shadow exception, standard and embedded imports, deterministic sorted closure and edges, actual running runtime_revision, and accurate exit-2 diagnostics for invalid arguments, missing and unreadable imports, cycles, shadowed libraries, entry conflicts and outside-root paths. Preserve existing loader defaults; do not add a second resolver to Buildlib or waive consumer assertions.",
+  "done_when": [
+    "Use the separate post-pin oracle 1e120b4f tests/xsh/module-graph.xsh (9 cases, blob 5f5d45c39507ed0e223c0321f1ef7fd92d6f378e); prove the current actual tool_install.xsh graph including seven modules, matching schema and candidate revision identity, all 11 NEW nested package/bootstrap tests, and the unchanged Buildlib comparison at 588/588 native cases and 10/10 commands with no NEW, reconciling the observed GONE list only from actual results. Recheck and bind any newer consumer source; retain b293 canonical protection and production Rust. Experimental trial lock moves only after exact artifact publication and current consumer qualification."
+  ],
+  "scope": [
+    "apps/zxsh/src/main_xsht.zig",
+    "apps/zxsh/src/loader.zig",
+    "docs/buildlib-current-f95-trial.md"
+  ],
+  "depends_on": [
+    {
+      "repo": "joshuarli/big-pile-of-zig",
+      "id": "BPOZ-342"
+    }
+  ]
+}

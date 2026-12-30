@@ -44,7 +44,7 @@ print "end"
 - **Coverage.** `xsht test --cov` handles test files made of simple functions only, so Buildlib's `make coverage` needs Rust. The order would be: all statements and modules with the text report, then child scripts, then branches in the JSON.
 - **Speed.** Stuff's `deps report` took 252 seconds against 135 for Rust on 2026-12-25. The cause is unknown.
 
-**Checks.** `./zig build zxsh-endings` compares how scripts end and is part of a release check ([its text](zxsh-endings.md)). The suite, the parity cases and the native gate are in [commands](commands.md). Known differences in how scripts end are in `scripts/zxsh_endings/known.txt`, and most others are tickets in `TODO.md`.
+**Checks.** `./zig build zxsh-endings` compares how scripts end and is part of a release check ([its text](zxsh-endings.md)). The suite, the parity cases and the native gate are in [commands](commands.md). Known differences in how scripts end are in `scripts/zxsh_endings/known.txt`, and most others are tickets in `work/tickets/`.
 
 **Small differences without a ticket:**
 
@@ -512,7 +512,7 @@ runs of `verify`; BPOZ-98 records the first one for the `zxsh` campaign.
    apply, choose a ticket that advances them before taking unrelated feature work.
    Independent tickets may run in parallel
    lanes, each in its own `.work/wt/<ticket>` worktree, under the `orchestrate`
-   skill. Only the integrator edits `TODO.md`. When a `zxsh` milestone has no
+   skill. Only the integrator edits `work/tickets/`. When a `zxsh` milestone has no
    such ticket but its closing set is not yet met, file the next slice by the
    rule in [Closing sets](#closing-sets) and work it.
 3. Write the cases first, then implement until they pass. A library ticket
@@ -533,7 +533,7 @@ runs of `verify`; BPOZ-98 records the first one for the `zxsh` campaign.
 7. Repeat.
 
 Work outside the sequence is out of scope except for the separately sequenced
-[Zig ownership consumer lane](#zig-ownership-consumer-lane). Other `TODO.md`
+[Zig ownership consumer lane](#zig-ownership-consumer-lane). Other `work/tickets/`
 tickets are done only when they block a campaign ticket.
 
 ### Lanes and integration

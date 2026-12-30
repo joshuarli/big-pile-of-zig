@@ -1,0 +1,13 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/big-pile-of-zig",
+    "id": "BPOZ-325"
+  },
+  "title": "Exercise real Linux mounts, namespaces and devices",
+  "priority": "P2",
+  "state": "open",
+  "problem": "The Linux selection now matches Rust in 49 of the 50 bpoz300 cases; the last, `bpoz300-kernel-calls-unsupported`, needs macOS. These cases use emulated metadata and unprivileged calls. No run has exercised real mounts, namespaces or devices. Where: local/bpoz300-* selection cases; tests/xsh/stdlib/linux_*.xsh.",
+  "recommendation": "Run the privileged operations against disposable devices on an authorized Linux host, and record which outcomes that host covers. Emulated cases do not count as device coverage."
+}

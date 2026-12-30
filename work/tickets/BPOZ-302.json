@@ -1,0 +1,16 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/big-pile-of-zig",
+    "id": "BPOZ-302"
+  },
+  "title": "zxsht check, lint and test still differ from Rust in a few tooling cases",
+  "priority": "P2",
+  "state": "open",
+  "problem": "`--annotate`, directory arguments, project discovery, lint rules and `lint --fix` now work, and all of tooling-lint.xsh and tooling-config.xsh matches. Compared by hand at a181c6c5 against the pinned Rust xsht, these remain. `check --compare-with` refuses two tests of `tests/xsh/tooling-check.xsh` and most of `tests/xsh/check-compare.xsh`. A test or a function that shares its name with an error type, and a function that shares its name with a type alias (`type foo = Str`), are accepted where Rust reports `check.duplicate-name`. A record type that shares its name with an error type is reported with another message and span. Statement `f.a.b (1)` is a parse error where Rust treats it as a command. `parse.set-literal` puts its caret at a different column, and an entry that is a call or an operator expression (`{x, f(2)}`) is refused as unsupported instead. `xsht test` prints results in declaration order where Rust prints them as they finish. After a timeout Rust lets a body that did not propagate the command's failure (`try run.text`, `run.status`) continue, where zxsht stops it and prints \"canceled: process work was canceled by signal 15\". A test that times out in a loop in its own body prints \"test timed out\" where Rust prints a `runtime.error` with a source span. Where: apps/zxsh/src/main_xsht.zig, apps/zxsh/src/.",
+  "recommendation": "Pair each case against Rust first (the runner's xsht modes), then implement it. An option not yet implemented is refused by name as zxsh.unsupported, never run as something else. Close when the listed cases match.",
+  "scope": [
+    "apps/zxsh/src"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/big-pile-of-zig",
+    "id": "BPOZ-305"
+  },
+  "title": "zxsh spends 1.2 to 1.6 times Rust XSH's CPU on list comprehensions and byte loops",
+  "priority": "P3",
+  "state": "open",
+  "problem": "docs/roadmap.md defers broad runtime optimization. Measured 2026-12-22 with the ReleaseSafe zxsh of b59c8892 against the pinned verification-profile Rust xsh, median CPU of three runs on a shared four-core host: `bytes.concat([b\"a\" for _ in range(262143)])` 0.31 s against 0.19 s; core/cut.xsh on one 256 KiB line 1.7 s against 1.4 s with `-d é -f2` and 3.5 s against 2.5 s with `-c4`. The larger gaps first recorded came from a Debug zxsh. Growth is linear, and 4aa8581f bounds it with a test.",
+  "recommendation": "When runtime work resumes, profile the comprehension loop in lower.zig and the byte-indexing path on these three inputs.",
+  "scope": [
+    "apps/zxsh/src/eval.zig",
+    "apps/zxsh/src/lower.zig"
+  ]
+}

@@ -36,11 +36,11 @@ expect() {
   [ "$(printf '%s\n' "$got" | head -n 1)" = "code=$want" ] || fail "$label: want code=$want, got $got"
 }
 
-expect 'a ticket edit' false TODO.md
+expect 'a ticket edit' false work/tickets/BPOZ-1.json
 expect 'agent instructions and the readme' false AGENTS.md README.md CLAUDE.md
 expect 'the roadmap' false docs/roadmap.md
 expect 'every top-level document' false docs/architecture.md docs/bun-supplement.md docs/commands.md docs/consumer-export.md docs/lint.md docs/linux-qualification.md docs/provenance.md docs/qualification.md docs/testing.md docs/toolchain.md
-expect 'several prose files' false TODO.md docs/roadmap.md README.md
+expect 'several prose files' false work/tickets/BPOZ-1.json docs/roadmap.md README.md
 expect 'no paths' false
 expect 'a library source file' true libs/stdx/src/root.zig
 expect 'a library readme' true libs/toml/README.md
@@ -68,7 +68,7 @@ expect 'the tool lock' true .github/tools.lock.json
 expect 'the filter table' true scripts/ci/changed-paths.txt
 expect 'the gitignore' true .gitignore
 expect 'a path no rule names' true brand-new-file.xyz
-expect 'prose with one source file' true TODO.md libs/stdx/src/root.zig
+expect 'prose with one source file' true work/tickets/BPOZ-1.json libs/stdx/src/root.zig
 expect 'a path with a space' true 'tests/fixtures/sp ace/a b.bin'
 
 [ "$failures" -eq 0 ] || exit 1

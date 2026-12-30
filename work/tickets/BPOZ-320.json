@@ -1,0 +1,13 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/big-pile-of-zig",
+    "id": "BPOZ-320"
+  },
+  "title": "Qualify Linux cgroup CPU limit enforcement on a delegated cgroup",
+  "priority": "P2",
+  "state": "open",
+  "problem": "Option validation and scope cleanup now match Rust: all 11 paired cases and both native tests pass. They point `XSH_CGROUP_ROOT` at an ordinary directory, so no run has shown that zxsh really limits CPU through a cgroup. Where: local/bpoz171-cpumax-*, local/bpoz222-cpumax-* and tests/xsh/run-cpumax.xsh.",
+  "recommendation": "On a host with a writable delegated cgroup, compare the limits Rust and zxsh write and their effect on a busy child."
+}

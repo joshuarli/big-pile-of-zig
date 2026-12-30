@@ -1,0 +1,16 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/big-pile-of-zig",
+    "id": "BPOZ-288"
+  },
+  "title": "Types, methods and match forms the corpus uses are refused",
+  "priority": "P2",
+  "state": "open",
+  "problem": "In the Linux frontier at f08f543d, about 42 files carry these labels: this match subject (13 files), this type (8), `match` (7), this method (6), this FsRoot method (4), this match pattern (3), `Err` with or without a payload (5), list pattern elements and bindings (2), and one or two files each for `is`, `if let`, text, type and structural-alternation patterns, an operator on a typed error, a record field of this type, the error constructor and `range`. The five `match` refusals in lscpu, lspci, lsusb, rfkill and sensors come with a failed module load. Where: apps/zxsh/src/check.zig, lower.zig, eval.zig, host.zig.",
+  "recommendation": "Break \"this match subject\", \"this type\" and \"this method\" down by receiver and type with `zxsht check` over the files, and take them in order of tests unblocked, one commit per slice. Prove paired cases against Rust first. Close when no file in `apps/zxsh/compat/progress/linux-x86-64-musl/6aa5a740…/frontier.tsv` carries these labels and the tests they hid match Rust or are refused under a label another ticket owns.",
+  "scope": [
+    "apps/zxsh/src/check.zig"
+  ]
+}
