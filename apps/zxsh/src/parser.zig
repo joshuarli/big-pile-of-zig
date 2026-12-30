@@ -10178,7 +10178,7 @@ test "committed match groups report their written comma without unsupported fall
         try std.testing.expect(diagnostics.has());
         try std.testing.expectEqual(@as(usize, 1), program.stmts.len);
         try std.testing.expect(program.stmts[0].kind == .let);
-        try std.testing.expectEqualStrings("following", program.stmts[0].kind.let.name);
+        try std.testing.expectEqualStrings("following", program.stmts[0].kind.let.name orelse return error.TestExpectedEqual);
     }
     const valid = [_][]const u8{
         "let result = match 1 { (1) => 1, else => 0 }\n",
