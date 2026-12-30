@@ -1,0 +1,141 @@
+name: ZXSH retained product private capture mapper proof
+# Inert proof-only source. Coordinator alone may register this exact file.
+on:
+  push:
+    branches: [proof/zxsh-781-retained-private-capture-mapper-a99d7495]
+concurrency:
+  group: zxsh-781-retained-private-capture-mapper-a99d7495
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+jobs:
+  replay:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - name: Exact inert proof checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: driver
+          persist-credentials: false
+          sparse-checkout: .github/proof/private-capture-mapper
+      - name: Exact existing 781 product source checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: candidate
+          ref: 781550737e2086ba01a4cb55d1d56ea2b270770e
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Exact separately corrected mapper source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: mapper
+          ref: a99d749508520f62d72d8cebfd0be0602f303d28
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/zxsh-parity.py
+            /scripts/zxsh_native.py
+      - name: Exact original focused proof controls
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: prior
+          ref: 08b36ee8cc97c77429677f7a426a3ffab59e08b8
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/proof/shared-focus/core-runtime.py
+            /.github/proof/shared-focus/selection.json
+      - name: Exact pinned Rust reference source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: laputa-systems/xsh
+          path: reference
+          ref: b29303014216eda9e3ec3625f37d1b89d9003c34
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Authenticate reviewed driver and existing original artifact metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        timeout-minutes: 5
+        run: |
+          proof=driver/.github/proof/private-capture-mapper
+          test "$GITHUB_REF" = refs/heads/proof/zxsh-781-retained-private-capture-mapper-a99d7495
+          test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C driver rev-parse HEAD:.github/workflows/zxsh-781-retained-private-capture-mapper.yml)" = "$(git -C driver rev-parse HEAD:.github/proof/private-capture-mapper/workflow.yml)"
+          for checkout in driver candidate mapper prior reference; do
+            test -z "$(git -C "$checkout" status --porcelain --untracked-files=all)"
+          done
+          for row in \
+            'admit.py 24f6da2daee4335db5d3caa5a44124d8f36dad64' \
+            'replay.py f17ad0df662f1f283b1a272c58b992bcd711d1a6' \
+            'selection.json e10bd57201013bd2764d2166e1a3648faea9f85b' \
+            'prepare.sh 5fb9203b6d64393d4991ea36fd93a1d1d8cff4a3' \
+            'run-scope.sh 77f250aca8b8cb853d2485117f0d4729e799dce4'; do
+            read -r name sha <<< "$row"
+            test "$(git -C driver hash-object ".github/proof/private-capture-mapper/$name")" = "$sha"
+          done
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18212781263" > "$RUNNER_TEMP/product-artifact.json"
+          jq -e '.id==18212781263 and .size_in_bytes==55176408 and .digest=="sha256:519d770536056e527efaac031487ee079364a729adfecd989cb56cbda4a0f2ac" and .expired==false and .workflow_run.id==52679531269 and .workflow_run.head_sha=="08b36ee8cc97c77429677f7a426a3ffab59e08b8"' "$RUNNER_TEMP/product-artifact.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897" > "$RUNNER_TEMP/reference-artifact.json"
+          jq -e '.id==17962940897 and .size_in_bytes==48601123 and .digest=="sha256:5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5" and .expired==false and .workflow_run.id==52070968462' "$RUNNER_TEMP/reference-artifact.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18212781263/zip" > "$RUNNER_TEMP/product.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897/zip" > "$RUNNER_TEMP/reference.zip"
+      - name: Admit same original product and verification reference, without build
+        id: admit
+        timeout-minutes: 10
+        run: |
+          bash driver/.github/proof/private-capture-mapper/prepare.sh \
+            "$PWD/candidate" "$PWD/reference" "$PWD/mapper" "$PWD/prior" \
+            "$PWD/driver/.github/proof/private-capture-mapper" "$RUNNER_TEMP/product.zip" "$RUNNER_TEMP/reference.zip"
+          install -m0644 "$RUNNER_TEMP/product-artifact.json" /srv/bpoz-q/evidence/product-artifact.json
+          install -m0644 "$RUNNER_TEMP/reference-artifact.json" /srv/bpoz-q/evidence/reference-artifact.json
+      - name: Original module7, corrected capture identity only
+        if: always() && steps.admit.outcome == 'success'
+        timeout-minutes: 18
+        run: bash driver/.github/proof/private-capture-mapper/run-scope.sh module
+      - name: Original default, in-place and structural native51
+        if: always() && steps.admit.outcome == 'success'
+        timeout-minutes: 15
+        run: bash driver/.github/proof/private-capture-mapper/run-scope.sh structural
+      - name: Original lint-command native28
+        if: always() && steps.admit.outcome == 'success'
+        timeout-minutes: 12
+        run: bash driver/.github/proof/private-capture-mapper/run-scope.sh applet
+      - name: Record explicit holds, confirm all three scopes once
+        if: always() && steps.admit.outcome == 'success'
+        run: |
+          root=/srv/bpoz-q
+          printf '%s\n' 'artifact-only focused proof; supplied actual 781 binaries; no build, promotion, canonical pin or source mutation.' \
+            'Scratch coverage real red held; graph version/current buildlib, new source and BPOZ342 signal/deadline diagnostics not executed.' > "$root/evidence/scope.txt"
+          for scope in module structural applet; do
+            test "$(cat "$root/evidence/$scope.status")" = 0
+            jq -e --arg scope "$scope" '.scope==$scope and .status==0 and .passed_contract and .product_hashes_unchanged' "$root/evidence/$scope/result.json"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: zxsh-781-retained-private-capture-mapper
+          path: |
+            /srv/bpoz-q/evidence/
+            ${{ runner.temp }}/product-artifact.json
+            ${{ runner.temp }}/reference-artifact.json
+          if-no-files-found: error
+      - name: Remove only this proof's disposable fixture
+        if: always()
+        run: |
+          path=/srv/bpoz-q/evidence/fixture.id
+          if test -s "$path"; then
+            id=$(cat "$path")
+            [[ "$id" =~ ^[0-9a-f]{64}$ ]]
+            label="${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}.mapper"
+            if docker inspect "$id" >/dev/null 2>&1; then
+              test "$(docker inspect --format '{{.Id}} {{.Name}} {{index .Config.Labels "org.laputa.zxsh-proof"}}' "$id")" = "$id /bpoz-linux-fixtures $label"
+              docker rm -f "$id" >/dev/null
+            fi
+          fi
