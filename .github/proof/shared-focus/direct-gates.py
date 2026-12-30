@@ -155,7 +155,7 @@ def main():
                 for arm,base,xsh,xsht in arms:
                     case=work/arm/(str(len(results))+"-case")
                     case.mkdir()
-                    obs=run(base/xsht,["check","--json","/dev/stdin"],case,env_for(case,base),data)
+                    obs=run(base/xsht,["check","--format","json","/dev/stdin"],case,env_for(case,base),data)
                     try: diag=[json.loads(line) for line in obs["stdout"].splitlines() if line]
                     except ValueError: diag=None
                     observations[arm]={"raw":obs,"diagnostics":diag}

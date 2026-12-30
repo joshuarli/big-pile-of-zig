@@ -170,7 +170,7 @@ jobs:
           test "$(git -C driver hash-object .github/proof/shared-focus/core-runtime.py)" = b840718d7b804c514fc8d1940d4af82ee6a8c203
           test "$(git -C driver hash-object .github/proof/shared-focus/mapper-native.py)" = 9020c9a63872c451ef34f7771669c872b0108508
           test "$(git -C driver hash-object .github/proof/shared-focus/native-extra.py)" = 76415c6b156202150fd552d753edfb8908ccb3b4
-          test "$(git -C driver hash-object .github/proof/shared-focus/direct-gates.py)" = cf776b19eda5d4e10598e9e2e97995e15c9a4e67
+          test "$(git -C driver hash-object .github/proof/shared-focus/direct-gates.py)" = b583af4dea6405a97d3541b55ed63a581d8cace0
           test "$(git -C driver hash-object .github/proof/shared-focus/spread-receipt.json)" = 8474d85afded194f63374471ec861194e1db4001
           test "$(git -C driver hash-object .github/proof/shared-focus/structural-receipt.json)" = 4845c8af6a38c83670c7288b0691d503b020b4b6
           test "$(git -C driver hash-object .github/proof/shared-focus/grouped-receipt.json)" = e80454a9740221d64eb290deaef57d8b9eaf13c9
