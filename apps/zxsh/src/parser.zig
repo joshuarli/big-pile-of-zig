@@ -4638,21 +4638,49 @@ const Parser = struct {
         }
     }
 
+    fn stripRepeatCountParens(written: []const u8) []const u8 {
+        const whitespace = " \t\r\n\x0b\x0c";
+        if (written.len < 2 or written[0] != '(' or written[written.len - 1] != ')') return written;
+        const inner = written[1 .. written.len - 1];
+        // Match the reference migration note's byte-level balancing even
+        // inside string tokens; never use this for syntax recognition.
+        var depth: usize = 0;
+        for (inner) |byte| switch (byte) {
+            '(' => depth += 1,
+            ')' => {
+                if (depth == 0) return written;
+                depth -= 1;
+            },
+            else => {},
+        };
+        return if (depth == 0) std.mem.trim(u8, inner, whitespace) else written;
+    }
+
     fn parseRepeat(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
-        var probe = self.lex;
-        const count = probe.next();
-        const times = probe.next();
-        if (count.tag != .int or times.tag != .ident or !std.mem.eql(u8, self.text(times.span), "times")) {
-            return self.unsupported(start, "`repeat`");
+        self.advance();
+        const count = blk: {
+            const previous = self.field_before_block;
+            self.field_before_block = true;
+            defer self.field_before_block = previous;
+            break :blk try self.parseExpr();
+        };
+        if (!self.isIdent("times")) {
+            return self.fail("parse.expected-keyword", "expected `times` after the repeat count", self.tok.span, "expected `times`");
         }
-        const span = start.join(times.span);
+        const times = self.tok.span;
+        self.advance();
+        const span = start.join(times);
         const line_index = self.source.lineIndex(start.start);
-        const line = self.source.lineText(line_index);
         const line_start = self.source.line_starts[line_index];
-        const before = line[0 .. start.start - line_start];
-        const after = line[times.span.end - line_start ..];
-        const note = try self.diags.fmt("write `{s}for _ in range({s}){s}`", .{ before, self.text(count.span), after });
+        const before = self.source.text[line_start..start.start];
+        // A raw multiline string can be one lexer token in the count.
+        // Use the line containing `times`, not the opening physical line.
+        const tail = self.source.text[times.end..self.lex.limit];
+        const after = tail[0 .. std.mem.indexOfScalar(u8, tail, '\n') orelse tail.len];
+        const written = std.mem.trim(u8, self.source.text[start.end..times.start], " \t\r\n\x0b\x0c");
+        const rewritten = try self.diags.fmt("{s}for _ in range({s}){s}", .{ before, stripRepeatCountParens(written), after });
+        const note = try self.diags.fmt("write `{s}`", .{std.mem.trim(u8, rewritten, " \t\r\n\x0b\x0c")});
         try self.diags.add(.{
             .code = "parse.repeat-statement",
             .message = "`repeat N times` is written `for _ in range(N)`",
@@ -4660,7 +4688,22 @@ const Parser = struct {
             .label = "write `for _ in range(N)`",
             .note = note,
         });
-        return error.Reported;
+
+        // Parse through the rejected construct to keep subsequent diagnostics
+        // independent. The recorded parse error still prevents execution.
+        // The recovery tree is the ordinary range loop, not a repeat feature.
+        const body = (try self.parseLoopBody()).body;
+        const args = try self.arena.dupe(*ast.Expr, &.{count});
+        const iterable = try self.newExpr(span, .{ .call = .{
+            .callee = "range",
+            .callee_span = start,
+            .args = args,
+        } });
+        return self.newStmt(start.join(body.span), .{ .@"for" = .{
+            .binding = .{ .name = "_" },
+            .iterable = iterable,
+            .body = body,
+        } });
     }
 
     // Commands -------------------------------------------------------------
@@ -5016,7 +5059,7 @@ const Parser = struct {
                 }
                 const named = !missing_value and value_at + 1 < text_all.len and (std.ascii.isAlphabetic(text_all[value_at + 1]) or text_all[value_at + 1] == '_');
                 if (missing_value or (text_all[value_at] == '$' and !plain_accept and !named) or
-                    (mode != .spawn and text_all[value_at] == '('))
+                    (mode != .spawn and option_kind != .accept and text_all[value_at] == '('))
                 {
                     return self.unsupported(option, what);
                 }
@@ -9710,6 +9753,68 @@ fn isEqualityExpr(e: *ast.Expr) bool {
     };
 }
 
+test "removed repeat reports both exact migration notes and recovers a range tree" {
+    var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const text = "var total = 0\nrepeat 2 times {\n  total += 1\n}\n  repeat (total + 1) times { total += 1 }\nprint $total\n";
+    const source = try Source.init(arena, "repeat.xsh", text);
+    var diagnostics: diag.List = .{ .arena = arena };
+    const program = try parse(arena, source, &diagnostics);
+    try std.testing.expectEqual(@as(usize, 2), diagnostics.items.items.len);
+    const expected_notes = [_][]const u8{
+        "write `for _ in range(2) {`",
+        "write `for _ in range(total + 1) { total += 1 }`",
+    };
+    const expected_heads = [_][]const u8{ "repeat 2 times", "repeat (total + 1) times" };
+    for (diagnostics.items.items, expected_notes, expected_heads) |finding, note, head| {
+        try std.testing.expectEqualStrings("parse.repeat-statement", finding.code);
+        try std.testing.expectEqualStrings("`repeat N times` is written `for _ in range(N)`", finding.message);
+        try std.testing.expectEqualStrings("write `for _ in range(N)`", finding.label);
+        try std.testing.expectEqualStrings(note, finding.note.?);
+        try std.testing.expectEqualStrings(head, text[finding.span.start..finding.span.end]);
+    }
+    try std.testing.expectEqual(@as(usize, 4), program.stmts.len);
+    for (program.stmts[1..3]) |stmt| {
+        try std.testing.expect(stmt.kind == .@"for");
+        const loop = stmt.kind.@"for";
+        try std.testing.expectEqualStrings("_", loop.binding.name);
+        try std.testing.expect(loop.iterable.kind == .call);
+        try std.testing.expectEqualStrings("range", loop.iterable.kind.call.callee);
+        try std.testing.expectEqual(@as(usize, 1), loop.iterable.kind.call.args.len);
+        try std.testing.expectEqual(@as(usize, 1), loop.body.stmts.len);
+    }
+}
+
+test "repeat migration trims only one enclosing count pair" {
+    const cases = [_]struct { written: []const u8, want: []const u8 }{
+        .{ .written = "1 + 2", .want = "1 + 2" },
+        .{ .written = "( 1 + 2 )", .want = "1 + 2" },
+        .{ .written = "((1 + 2))", .want = "(1 + 2)" },
+        .{ .written = "(1) + (2)", .want = "(1) + (2)" },
+        .{ .written = "(\"(\")", .want = "(\"(\")" },
+        .{ .written = "(\")\")", .want = "(\")\")" },
+        .{ .written = "(\"()\")", .want = "\"()\"" },
+    };
+    for (cases) |case| try std.testing.expectEqualStrings(case.want, Parser.stripRepeatCountParens(case.written));
+}
+
+test "removed repeat migration spans a raw multiline count token" {
+    var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const text = "repeat r\"\"\"left(\nright)\"\"\" times {}\nrepeat 2 times {}\n";
+    const source = try Source.init(arena, "repeat_multiline.xsh", text);
+    var diagnostics: diag.List = .{ .arena = arena };
+    const program = try parse(arena, source, &diagnostics);
+    try std.testing.expectEqual(@as(usize, 2), diagnostics.items.items.len);
+    for (diagnostics.items.items) |finding| try std.testing.expectEqualStrings("parse.repeat-statement", finding.code);
+    try std.testing.expectEqualStrings("write `for _ in range(r\"\"\"left(\nright)\"\"\") {}`", diagnostics.items.items[0].note.?);
+    try std.testing.expectEqualStrings("write `for _ in range(2) {}`", diagnostics.items.items[1].note.?);
+    try std.testing.expectEqual(@as(usize, 2), program.stmts.len);
+    for (program.stmts) |stmt| try std.testing.expect(stmt.kind == .@"for");
+}
+
 test "unsupported generic schema arguments remain unsupported syntax" {
     var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer state.deinit();
@@ -9764,4 +9869,78 @@ test "statement match arms may end at their block but value arms still need sepa
         _ = try parse(arena, source, &diagnostics);
         try std.testing.expect(diagnostics.has());
     }
+}
+
+test "grouped accept expressions retain authored options and command boundaries" {
+    const cases = [_]struct { text: []const u8, accept: []const u8, target: []const u8, tail: ?[]const u8 }{
+        .{ .text = "let codes = [0,1]\nrun.status --accept=(codes) sh --accept=[9]\n", .accept = "(codes)", .target = "sh", .tail = "--accept=[9]" },
+        .{ .text = "run.status --accept=([0,1]) sh\n", .accept = "([0,1])", .target = "sh", .tail = null },
+        .{ .text = "pure policy() -> List[Int] { [0,1] }\nrun.status --accept=(policy()) sh\n", .accept = "(policy())", .target = "sh", .tail = null },
+        .{ .text = "let codes = [0,1]\nrun --accept=(codes) true ?\n", .accept = "(codes)", .target = "true", .tail = null },
+        .{ .text = "let codes = [0,1]\nlet status = run.status --accept=(codes) sh\n", .accept = "(codes)", .target = "sh", .tail = null },
+        .{ .text = "run.status --accept=(if true { [0] } else { [1] }) sh\n", .accept = "(if true { [0] } else { [1] })", .target = "sh", .tail = null },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer state.deinit();
+        const arena = state.allocator();
+        const source = try Source.init(arena, "accept.xsh", case.text);
+        var diagnostics: diag.List = .{ .arena = arena };
+        const program = try parse(arena, source, &diagnostics);
+        try std.testing.expect(!diagnostics.has());
+        try std.testing.expect(program.stmts.len != 0);
+        const command: ast.Command = switch (program.stmts[program.stmts.len - 1].kind) {
+            .command => |command| command,
+            .expr => |expression| blk: {
+                try std.testing.expect(expression.kind == .run_capture);
+                break :blk expression.kind.run_capture.command;
+            },
+            .let => |binding| blk: {
+                try std.testing.expect(binding.value.kind == .run_capture);
+                break :blk binding.value.kind.run_capture.command;
+            },
+            else => return error.TestUnexpectedResult,
+        };
+        try std.testing.expectEqual(ast.CommandKind.run, command.kind);
+        const accept = command.accept orelse return error.TestUnexpectedResult;
+        try std.testing.expect(accept.kind == .paren);
+        try std.testing.expectEqualStrings(case.accept, case.text[accept.span.start..accept.span.end]);
+        try std.testing.expect(command.timeout == null and command.cpumax == null);
+        try std.testing.expectEqual(@as(usize, if (case.tail != null) 2 else 1), command.words.len);
+        const target = command.words[0].span;
+        try std.testing.expectEqualStrings(case.target, case.text[target.start..target.end]);
+        if (case.tail) |tail| {
+            const word = command.words[1].span;
+            try std.testing.expectEqualStrings(tail, case.text[word.start..word.end]);
+        }
+    }
+    const bad = [_][]const u8{
+        "let codes = [0,1]\nrun.status --accept=(codes)sh\n",
+        "let codes = [0,1]\nrun.status --accept=(codes sh\n",
+        "run.status --timeout=(1s) sh\n",
+        "run.status --cpumax=(80) sh\n",
+    };
+    for (bad) |text| {
+        var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer state.deinit();
+        const arena = state.allocator();
+        const source = try Source.init(arena, "accept.xsh", text);
+        var diagnostics: diag.List = .{ .arena = arena };
+        _ = try parse(arena, source, &diagnostics);
+        try std.testing.expect(diagnostics.has());
+    }
+    var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const duplicate = "let codes = [0,1]\nrun.status --accept=(codes) --accept=[0] sh\n";
+    const source = try Source.init(arena, "accept.xsh", duplicate);
+    var diagnostics: diag.List = .{ .arena = arena };
+    _ = try parse(arena, source, &diagnostics);
+    for (diagnostics.items.items) |finding| {
+        if (std.mem.eql(u8, finding.code, "parse.run-option")) {
+            try std.testing.expectEqualStrings("duplicate `--accept` option", finding.label);
+            return;
+        }
+    }
+    return error.TestUnexpectedResult;
 }
