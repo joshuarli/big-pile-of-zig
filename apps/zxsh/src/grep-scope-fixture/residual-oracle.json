@@ -1,0 +1,135 @@
+{
+  "cases": [
+    {
+      "after": "let values = [\"build\", \"kernel\"]\nlet exact = values is [\"build\", _]\nlet prefix = values is [\"build\", _, ..]\nlet other = values is [\"clean\", _]\nlet nested = [[1], [2]] is [[_], [_]]\nlet selected = match values {\n  [\"build\", # Keep the selected command explanation.\n    target, ..] => target\n  else => \"other\"\n}\n",
+      "command": "grep",
+      "name": "list-exact",
+      "path": "list-exact.xsh",
+      "query": "SUBJECT is [\"build\", _]",
+      "source": "let values = [\"build\", \"kernel\"]\nlet exact = values is [\"build\", _]\nlet prefix = values is [\"build\", _, ..]\nlet other = values is [\"clean\", _]\nlet nested = [[1], [2]] is [[_], [_]]\nlet selected = match values {\n  [\"build\", # Keep the selected command explanation.\n    target, ..] => target\n  else => \"other\"\n}\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "list-exact.xsh:2:let exact = values is [\"build\", _]\n1 match\n"
+    },
+    {
+      "after": "let values = [\"build\", \"kernel\"]\nlet exact = values is [\"build\", _]\nlet prefix = values is [\"build\", _, ..]\nlet other = values is [\"clean\", _]\nlet nested = [[1], [2]] is [[_], [_]]\nlet selected = match values {\n  [\"build\", # Keep the selected command explanation.\n    target, ..] => target\n  else => \"other\"\n}\n",
+      "command": "grep",
+      "name": "list-prefix",
+      "path": "list-prefix.xsh",
+      "query": "SUBJECT is [\"build\", _, ..]",
+      "source": "let values = [\"build\", \"kernel\"]\nlet exact = values is [\"build\", _]\nlet prefix = values is [\"build\", _, ..]\nlet other = values is [\"clean\", _]\nlet nested = [[1], [2]] is [[_], [_]]\nlet selected = match values {\n  [\"build\", # Keep the selected command explanation.\n    target, ..] => target\n  else => \"other\"\n}\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "list-prefix.xsh:3:let prefix = values is [\"build\", _, ..]\n1 match\n"
+    },
+    {
+      "after": "let values = [\"build\", \"kernel\"]\nlet exact = values is [\"build\", _]\nlet prefix = values is [\"build\", _, ..]\nlet other = values is [\"clean\", _]\nlet nested = [[1], [2]] is [[_], [_]]\nlet selected = match values {\n  [\"build\", # Keep the selected command explanation.\n    target, ..] => target\n  else => \"other\"\n}\n",
+      "command": "grep",
+      "name": "list-nested",
+      "path": "list-nested.xsh",
+      "query": "SUBJECT is [[_], [_]]",
+      "source": "let values = [\"build\", \"kernel\"]\nlet exact = values is [\"build\", _]\nlet prefix = values is [\"build\", _, ..]\nlet other = values is [\"clean\", _]\nlet nested = [[1], [2]] is [[_], [_]]\nlet selected = match values {\n  [\"build\", # Keep the selected command explanation.\n    target, ..] => target\n  else => \"other\"\n}\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "list-nested.xsh:5:let nested = [[1], [2]] is [[_], [_]]\n1 match\n"
+    },
+    {
+      "after": "let whole = match 1 { (1 | 2) as original => original, else => 0 }\nlet separate = match 1 { 1 as original | 2 as original => original, else => 0 }\n",
+      "command": "grep",
+      "name": "alias-whole",
+      "path": "alias-whole.xsh",
+      "query": "match SUBJECT { (1 | 2) as original => BODY, else => 0 }",
+      "source": "let whole = match 1 { (1 | 2) as original => original, else => 0 }\nlet separate = match 1 { 1 as original | 2 as original => original, else => 0 }\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "alias-whole.xsh:1:let whole = match 1 { (1 | 2) as original => original, else => 0 }\n1 match\n"
+    },
+    {
+      "after": "let whole = match 1 { (1 | 2) as original => original, else => 0 }\nlet separate = match 1 { 1 as original | 2 as original => original, else => 0 }\n",
+      "command": "grep",
+      "name": "alias-separate",
+      "path": "alias-separate.xsh",
+      "query": "match SUBJECT { 1 as original | 2 as original => BODY, else => 0 }",
+      "source": "let whole = match 1 { (1 | 2) as original => original, else => 0 }\nlet separate = match 1 { 1 as original | 2 as original => original, else => 0 }\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "alias-separate.xsh:2:let separate = match 1 { 1 as original | 2 as original => original, else => 0 }\n1 match\n"
+    },
+    {
+      "after": "let text = \"é\" |> render(\"[\", value: _)\n",
+      "command": "grep",
+      "name": "hole-named",
+      "path": "hole-named.xsh",
+      "query": "INPUT |> render(PREFIX, value: _)",
+      "source": "let text = \"é\" |> render(\"[\", value: _)\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "hole-named.xsh:1:let text = \"é\" |> render(\"[\", value: _)\n1 match\n"
+    },
+    {
+      "after": "let text = \"é\" |> render(\"[\", value: _)\n",
+      "command": "grep",
+      "name": "hole-wrong-label",
+      "path": "hole-wrong-label.xsh",
+      "query": "INPUT |> render(PREFIX, alternate: _)",
+      "source": "let text = \"é\" |> render(\"[\", value: _)\n",
+      "status": 1,
+      "stderr": "",
+      "stdout": "0 matches\n"
+    },
+    {
+      "after": "let text = \"é\" |> render(\"[\", value: _)\n",
+      "command": "refactor",
+      "desugar": {
+        "status": 0,
+        "stderr": "",
+        "stdout": "let text = \"é\" |> render(\"[\", value: _)\n"
+      },
+      "name": "hole-same",
+      "path": "hole-same.xsh",
+      "query": "INPUT |> render(PREFIX, value: _)",
+      "replacement": "INPUT |> render(PREFIX, value: _)",
+      "source": "let text = \"é\" |> render(\"[\", value: _)\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "hole-same.xsh:1: let text = \"é\" |> render(\"[\", value: _)\n      -> \"é\" |> render(\"[\", value: _)\n1 change\n"
+    },
+    {
+      "after": "let value = \"3\" |> parse(_, radix: 10)?\n",
+      "command": "refactor",
+      "desugar": {
+        "status": 0,
+        "stderr": "",
+        "stdout": "let value = \"3\" |> parse(_, radix: 10)?\n"
+      },
+      "name": "hole-result",
+      "path": "hole-result.xsh",
+      "query": "INPUT |> parse(_, radix: RADIX)?",
+      "replacement": "INPUT |> parse(_, radix: RADIX)?",
+      "source": "let value = \"3\" |> parse(_, radix: 10)?\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "hole-result.xsh:1: let value = \"3\" |> parse(_, radix: 10)?\n      -> \"3\" |> (parse(_, radix: 10))?\n1 change\n"
+    },
+    {
+      "after": "let value = \"a\" |> maybe?.replace(_, \"b\")\n",
+      "command": "refactor",
+      "desugar": {
+        "status": 0,
+        "stderr": "",
+        "stdout": "let value = \"a\" |> maybe?.replace(_, \"b\")\n"
+      },
+      "name": "hole-optional",
+      "path": "hole-optional.xsh",
+      "query": "INPUT |> RECEIVER?.replace(_, OTHER)",
+      "replacement": "INPUT |> RECEIVER?.replace(_, OTHER)",
+      "source": "let value = \"a\" |> maybe?.replace(_, \"b\")\n",
+      "status": 0,
+      "stderr": "",
+      "stdout": "hole-optional.xsh:1: let value = \"a\" |> maybe?.replace(_, \"b\")\n      -> \"a\" |> (maybe)?.replace(_, \"b\")\n1 change\n"
+    }
+  ],
+  "list_source_blob": "0e78c5cd9163da3e5cc3d50ecd84e06394bd41f6",
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "xsht": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c"
+}
