@@ -2016,5 +2016,17 @@
     "tests/xsh/stdlib/module.xsh::test_module_load_reuses_checked_imports"
   ],
   "source": "9ad594730c90b181fdb5d8577b4d7c68a2dcfd5e",
-  "tree": "3ec92a61ba363d6cfa3023bd344c5071229c0059"
+  "tree": "3ec92a61ba363d6cfa3023bd344c5071229c0059",
+  "diagnostic_partial": {
+    "original_attempted": 86,
+    "expected_intended_matches": 82,
+    "attempted_known_structural_holds": {
+      "tests/xsh/list-pattern.xsh::test_list_pattern_exhaustiveness_is_conservative": "unsupported",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_unsupported_subjects_and_bindings": "unsupported",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns": "unsupported",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_compare_resolved_type_aliases": "unsupported"
+    },
+    "unrun_holds": 31,
+    "full_gate_remains_strict": true
+  }
 }

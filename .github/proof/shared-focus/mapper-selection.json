@@ -162,5 +162,13 @@
     "module graph version contract, not selected",
     "BPOZ342, #212, signal/deadline, release/ratchet holds unchanged",
     "No native_tests=false shipping qualification, no candidate or reference build"
-  ]
+  ],
+  "structural_known_holds": {
+    "tests/xsh/list-pattern.xsh::test_list_pattern_exhaustiveness_is_conservative": "unsupported",
+    "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_unsupported_subjects_and_bindings": "unsupported",
+    "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns": "unsupported",
+    "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_compare_resolved_type_aliases": "unsupported"
+  },
+  "structural_expected_intended_matches": 47,
+  "structural_full_denominator": 51
 }

@@ -165,10 +165,10 @@ jobs:
           test "$(git -C core-driver rev-parse HEAD)" = 6b38596c3ed01c1655c2b1d540ef900cd3190e34
           test "$(git -C driver hash-object .github/proof/shared-focus/app-build.zig)" = 0f7f2d72825b7ba59f6cc14cca52ad34ae4e8a3b
           test "$(git -C driver hash-object .github/proof/shared-focus/prepare.sh)" = 6bf01a328c131ce5b9208c432dae13c4a69a6cc9
-          test "$(git -C driver hash-object .github/proof/shared-focus/selection.json)" = c83691b36dde9dfb589781a5049f93fe6d95b2c5
+          test "$(git -C driver hash-object .github/proof/shared-focus/selection.json)" = cae5dbf5837a72efbfb7f0106c4d9f12f3a547c2
           test "$(git -C driver hash-object .github/proof/shared-focus/core-checker.py)" = 3a42fcb076a47c0eb2117784ed601736fdd9efab
           test "$(git -C driver hash-object .github/proof/shared-focus/core-runtime.py)" = b840718d7b804c514fc8d1940d4af82ee6a8c203
-          test "$(git -C driver hash-object .github/proof/shared-focus/mapper-native.py)" = 9020c9a63872c451ef34f7771669c872b0108508
+          test "$(git -C driver hash-object .github/proof/shared-focus/mapper-native.py)" = 80df6a54286800c7f02109c558b56c84dc9ed8ac
           test "$(git -C driver hash-object .github/proof/shared-focus/native-extra.py)" = 76415c6b156202150fd552d753edfb8908ccb3b4
           test "$(git -C driver hash-object .github/proof/shared-focus/direct-gates.py)" = b583af4dea6405a97d3541b55ed63a581d8cace0
           test "$(git -C driver hash-object .github/proof/shared-focus/spread-receipt.json)" = 8474d85afded194f63374471ec861194e1db4001
@@ -181,7 +181,7 @@ jobs:
           test "$(git -C driver hash-object .github/proof/shared-focus/text-pattern-selection.json)" = 28897b8517657f990f1d473803cf0ac92402ba07
           test "$(git -C driver hash-object .github/proof/shared-focus/text-pattern-replay.xsh)" = 2ce11e1b35736830e39f6fc25c84033ebb0502ad
           test "$(git -C driver hash-object .github/proof/shared-focus/counted-child-replay.xsh)" = bfe761ec4d4af7af854f20e44be53a89ceaad4c7
-          test "$(git -C driver hash-object .github/proof/shared-focus/mapper-selection.json)" = 20d2d1a94dec1ed84cee35e5b1f8f9663422709f
+          test "$(git -C driver hash-object .github/proof/shared-focus/mapper-selection.json)" = 1f1edb9c3e15207b42c6147e9a4bf0090cd3cf8d
           manifest=driver/.github/proof/shared-focus/selection.json
           jq -e '(.units|length)==112 and ([.units[].name]|unique|length)==112 and ([.units[].compiled]|unique|length)==112 and (.anonymous|length)==2 and (.rootfs_names|length)==3 and (.paired.core|length)==11 and (.paired.pattern|length)==31 and (.paired.counted_preservation|length)==3 and (.paired.text_pattern|length)==8 and (.paired.repeat|length)==9 and (.native_exact|length)==117 and ([.native_exact[].id]|unique|length)==117 and ([.native_exact[]|select(.held)]|length)==31 and ([.native_exact[]|select(.protected)]|length)==40 and (.extra_native20|length)==20 and (.native.protected_default|length)==25 and (.native.original_in_place|length)==3 and (.native.pattern_previously_unsupported|length)==23 and (.native.counted_original|length)==1 and (.native.scratch_original|length)==2 and (.scratch.retained_process_names|length)==2' "$manifest"
           git -C candidate grep -H -E '^[[:space:]]*test[[:space:]]+"' -- apps/zxsh/src libs vendor > "$RUNNER_TEMP/unit-declarations"
@@ -815,9 +815,13 @@ jobs:
             cp -a -- "$work/result" "$receipt"
           fi
           (cd "$bin"; sha256sum -c "$evidence/products.sha256")
+          # The diagnostic subset has 47 intended matches and four precise known opens;
+          # keep the raw full 51 gate and its status red when any open remains.
+          jq -e '.diagnostic_partial_accepted==true and .partial.attempted==51 and .partial.intended_required==47 and .partial.intended_passed==47 and (.partial.known_attempted|length)==4 and .partial.surprise_pass_reference.passed==true and .product_hashes_unchanged==true' "$receipt/result.json"
+          jq -e '(.expected|length)==51 and (.actual|length)==51' "$receipt/dispositions.json"
           test "$status" = 0
           jq -e '.status == 0 and .passed_contract == true and .product_hashes_unchanged == true' "$receipt/result.json"
-          jq -e '(.expected|length)==51 and (.actual|length)==51 and all(.actual[];.=="passed") and .accepted==true' "$receipt/dispositions.json"
+          jq -e 'all(.actual[];.=="passed") and .accepted==true' "$receipt/dispositions.json"
 
       - name: Run original counted-child native ID on the exact two admitted products
         if: always() && steps.verify.outcome == 'success'
@@ -1239,8 +1243,8 @@ jobs:
           test "$(git -c "safe.directory=$checkout" -C "$checkout" rev-parse HEAD)" = "$CANDIDATE_REVISION"
           test "$(git -c "safe.directory=$checkout" -C "$checkout" rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
           test "$(git -c "safe.directory=$checkout" -C "$checkout" status --porcelain --untracked-files=all)" = ""
-          jq '{extensions:.extensions, held:[.native_exact[]|select(.held)], verification_only:true,native_tests:true,production_release:false}' driver/.github/proof/shared-focus/selection.json > "$evidence/extensions-held.json"
-          printf '%s\n' 'BPOZ342 experimental release hold remains. Native 31 held (netfake30, nested scratch runtime) are unexecuted, not skipped/passed; no graph/version/runtime widening; no full Buildlib/Repomod or native inventory qualification.' 'native_tests=true enables account fixture path overrides, XSH_MODULES_DIR, XSH_UNIX_TTY_DIR/SEED_INIT_TTY_DIR, applet.test_host and XSH_INTERNAL_TEST_SIGNAL_HOOK_ARMING. Module loader/graph has no direct native_tests branch; graph replay uses a cleared environment, but this is not shipping qualification.' > "$evidence/scope.txt"
+          jq '{extensions:.extensions, diagnostic_partial:.diagnostic_partial, held:[.native_exact[]|select(.held)], verification_only:true,native_tests:true,production_release:false}' driver/.github/proof/shared-focus/selection.json > "$evidence/extensions-held.json"
+          printf '%s\n' 'BPOZ342 experimental release hold remains. Native 86 attempted includes four exact known structural opens; diagnostic intended target82, strict full 51 remains red if unmet. Native 31 held (netfake30, nested scratch runtime) are unexecuted, not skipped/passed; no graph/version/runtime widening; no full Buildlib/Repomod or native inventory qualification.' 'native_tests=true enables account fixture path overrides, XSH_MODULES_DIR, XSH_UNIX_TTY_DIR/SEED_INIT_TTY_DIR, applet.test_host and XSH_INTERNAL_TEST_SIGNAL_HOOK_ARMING. Module loader/graph has no direct native_tests branch; graph replay uses a cleared environment, but this is not shipping qualification.' > "$evidence/scope.txt"
 
       - uses: actions/upload-artifact@v7.0.2
         if: always()

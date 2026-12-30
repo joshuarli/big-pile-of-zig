@@ -8,6 +8,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 
 
 def require(ok, message):
@@ -41,6 +42,53 @@ def module(name, path):
 def regular_copy(src, dst):
     require(src.is_file() and not src.is_symlink(), f"not regular {src}")
     shutil.copyfile(src, dst)
+
+
+def reference_hold_witness(reference, bins, ids, out):
+    """Actual pinned Rust reference execution is mandatory for a surprise pass."""
+    if not ids:
+        return {"selected": [], "passed": True, "executed": False}
+    with tempfile.TemporaryDirectory(dir=out.parent, prefix="known-hold-reference-") as tmp:
+        work=Path(tmp)
+        project=work/"project"
+        project.mkdir()
+        home, temp=work/"home", work/"tmp"
+        home.mkdir(); temp.mkdir()
+        for name in sorted({i.partition("::")[0] for i in ids}):
+            source=reference/name
+            dest=project/name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            regular_copy(source,dest)
+        ids_path=work/"ids.json"
+        events=work/"events.jsonl"
+        ids_path.write_text(json.dumps(ids)+"\n")
+        argv=[str(bins/"xsht"),"test","--jobs","1","--exact-ids-file",str(ids_path),"--events-jsonl",str(events)]
+        env={"HOME":str(home),"TMPDIR":str(temp),"PATH":f"{bins}:/usr/local/bin:/usr/bin:/bin","LC_ALL":"C","XSH_PREPARED_CACHE":"off"}
+        try:
+            run=subprocess.run(argv,cwd=project,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180)
+            status,stdout,stderr=run.returncode,run.stdout,run.stderr
+        except subprocess.TimeoutExpired as exc:
+            status,stdout,stderr=124,exc.stdout or b"",exc.stderr or b""
+        (out/"known-hold-reference.stdout").write_bytes(stdout)
+        (out/"known-hold-reference.stderr").write_bytes(stderr)
+        (out/"known-hold-reference.argv.json").write_text(json.dumps(argv)+"\n")
+        (out/"known-hold-reference.status").write_text(f"{status}\n")
+        if not events.is_file() or events.is_symlink():
+            return {"selected":ids,"passed":False,"executed":True,"status":status}
+        regular_copy(events,out/"known-hold-reference.events.jsonl")
+        try:
+            data=[json.loads(line) for line in events.read_text().splitlines()]
+            starts=[x for x in data if x["event"]=="run_started"]
+            begins=[x for x in data if x["event"]=="case_started"]
+            done=[x for x in data if x["event"]=="case_finished"]
+            ends=[x for x in data if x["event"]=="run_finished"]
+            ok=(status==0 and len(starts)==len(ends)==1 and sorted(starts[0]["selected"])==sorted(ids)
+                and sorted(x["case_id"] for x in begins)==sorted(ids) and sorted(x["case_id"] for x in done)==sorted(ids)
+                and all(x["outcome"]=="passed" for x in done) and ends[0]["selected"]==ends[0]["completed"]==len(ids)
+                and ends[0]["status"]==0 and len({x["run_id"] for x in data})==1 and all(x["schema"]==1 for x in data))
+        except (ValueError, KeyError, TypeError, OSError):
+            ok=False
+        return {"selected":ids,"passed":bool(ok),"executed":True,"status":status}
 
 
 def main():
@@ -159,6 +207,8 @@ def main():
     after = set(receipt_dir.glob("*.json")) - before
     (out / "native.status").write_text(f"{native_status}\n")
     ok = False
+    partial_ok = False
+    partial = {"attempted": len(ids), "classification": "missing raw receipt"}
     if len(after) == 1:
         receipt_path = next(iter(after))
         regular_copy(receipt_path, out / "native.json")
@@ -177,12 +227,34 @@ def main():
               and not duplicate and set(actual) == set(ids) and all(value == "passed" for value in actual.values())
               and counts["tests"] == len(ids) and counts["passed"] == len(ids) and counts["ratchet"] == "held"
               and all(counts[key] == 0 for key in ("differ", "rejected", "missing", "extra", "spurious", "needs_environment", "unsupported", "skipped")))
+        known = m["structural_known_holds"] if mode == "structural" else {}
+        require((mode=="applet" and not known) or (len(known)==4 and set(known)<=set(ids) and len(ids)==51
+                and m["structural_expected_intended_matches"]==47 and all(v=="unsupported" for v in known.values())), "known hold identity")
+        surprise = sorted(i for i in known if actual.get(i)=="passed")
+        reference_hold = reference_hold_witness(reference,reference_bin,surprise,out)
+        intended = [i for i in ids if i not in known]
+        unresolved = {i:actual.get(i) for i in known if actual.get(i)!="passed"}
+        partial_ok = (receipt["class"]=="exploratory" and receipt["bpoz"]["revision"]==p["source"]
+            and receipt["bpoz"]["tree"]==p["tree"] and not receipt["bpoz"]["dirty"]
+            and receipt["candidate"]["sha256"]==p["products"]["zxsht"][0] and receipt["reference"]["sha256"]==r["products"]["xsh"][0]
+            and not duplicate and set(actual)==set(ids) and all(actual[i]=="passed" for i in intended)
+            and all(verdict==known[i] for i,verdict in unresolved.items()) and reference_hold["passed"]
+            and counts["tests"]==len(ids) and counts["passed"]==len(ids)-len(unresolved) and counts["unsupported"]==len(unresolved)
+            and counts["ratchet"]=="held" and all(counts[key]==0 for key in ("differ","rejected","missing","extra","spurious","needs_environment","skipped"))
+            and (native_status==0 or (native_status==1 and bool(unresolved))))
+        # A surprise pass must be independently confirmed even if the old full gate would otherwise be green.
+        ok = ok and partial_ok and not unresolved
+        partial = {"attempted":len(ids),"intended_required":len(intended),"intended_passed":sum(actual.get(i)=="passed" for i in intended),
+                   "known_attempted":known,"known_unresolved":unresolved,"surprise_pass_reference":reference_hold,
+                   "diagnostic_partial_accepted":bool(partial_ok),"full_strict_accepted":bool(ok)}
+        (out/"partial-diagnostic.json").write_text(json.dumps(partial,indent=2)+"\n")
         (out / "dispositions.json").write_text(json.dumps({"expected": ids, "actual": actual, "counts": counts, "accepted": ok}, indent=2) + "\n")
     status = 0 if ok else 1
     check_products()
     require(not git(candidate, "status", "--porcelain", "--untracked-files=all") and not git(reference, "status", "--porcelain", "--untracked-files=all"), "dirty source after replay")
     (out / "result.json").write_text(json.dumps({"scope": mode, "status": status, "passed_contract": status == 0,
         "native_invocations": counter, "product_hashes_unchanged": True,
+        "diagnostic_partial_accepted": partial_ok, "partial": partial,
         "classification": "same exact graph-built exploratory focused proof, no release or canonical ratchet mutation"}, indent=2) + "\n")
     return status
 
