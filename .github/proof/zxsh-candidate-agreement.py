@@ -38,20 +38,20 @@ def require(ok, reason):
 
 # Template refuses unbound producer facts before any qualification read.
 # All replacements come from one independently verified actual focus artifact.
-producer_identity = ("__PRODUCER_ID__", "__PRODUCER_RUN__", "__PRODUCER_ATTEMPT__",
-                     "__PRODUCER_ZIP_BYTES__", "__PRODUCER_ZXSH_BYTES__",
-                     "__PRODUCER_ZXSHT_BYTES__", "__PRODUCER_HELPER_BYTES__")
+producer_identity = ("18177450569", "52594626106", "1",
+                     "53587490", "79160328",
+                     "94454480", "4720152")
 require(all(re.fullmatch("[1-9][0-9]*", value) for value in producer_identity)
-        and re.fullmatch(r"GitHub Actions [0-9]+", "__PRODUCER_RUNNER__"),
+        and re.fullmatch(r"GitHub Actions [0-9]+", "GitHub Actions 1000075576"),
         "unbound graph producer identity")
 require(all(re.fullmatch("[0-9a-f]{64}", value) for value in (
-    "__PRODUCER_ZIP_SHA256__", "__PRODUCER_ZXSH_SHA256__",
-    "__PRODUCER_ZXSHT_SHA256__", "__PRODUCER_HELPER_SHA256__")),
+    "8bd8e0d66e097efbb42909ad345cf8541f89ea4e97260d43d04e82479924efca", "6e2b1b1214f7b7d58807082c010fce7c5b2a117e8cde46fe15ad43d794f4cbb4",
+    "a24c768097c78cb34159b308322eed53da80734ae84f928ab8d48820d28c18cc", "9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27")),
     "unbound graph producer digests")
-PRODUCER_ID = int("__PRODUCER_ID__")
-PRODUCER_SIZES = {"zxsh": int("__PRODUCER_ZXSH_BYTES__"),
-                  "zxsht": int("__PRODUCER_ZXSHT_BYTES__"),
-                  "xsh-test-helper": int("__PRODUCER_HELPER_BYTES__")}
+PRODUCER_ID = int("18177450569")
+PRODUCER_SIZES = {"zxsh": int("79160328"),
+                  "zxsht": int("94454480"),
+                  "xsh-test-helper": int("4720152")}
 
 
 def sha(path):
@@ -100,13 +100,13 @@ def products(run, early, expected_revision, expected_tree, mode, statuses):
     producer = read(early / 'producer-product.json')
     require(producer == {"revision": expected_revision, "tree": expected_tree, "reference": TARGET,
                          "install_path": "/srv/bpoz-q/bpoz/zig-out/bin", "target": "x86_64-linux-musl",
-                         "optimize": "ReleaseSafe", "native_tests": True, "runner": "__PRODUCER_RUNNER__",
-                         "run": "__PRODUCER_RUN__", "attempt": "__PRODUCER_ATTEMPT__", "mode": "first"},
+                         "optimize": "ReleaseSafe", "native_tests": True, "runner": "GitHub Actions 1000075576",
+                         "run": "52594626106", "attempt": "1", "mode": "first"},
             f'{run}: frozen producer metadata differs')
     require((early/'producer-artifact.id').read_text().strip() == str(PRODUCER_ID) and
-            (early/'producer-artifact.bytes').read_text().strip() == "__PRODUCER_ZIP_BYTES__" and
+            (early/'producer-artifact.bytes').read_text().strip() == "53587490" and
             (early/'producer-artifact.sha256').read_text().strip() ==
-            '__PRODUCER_ZIP_SHA256__',
+            '8bd8e0d66e097efbb42909ad345cf8541f89ea4e97260d43d04e82479924efca',
             f'{run}: wrong frozen build archive')
     require((early/'producer-product-abi.log').read_text().strip() ==
             'static Linux x86-64; zxsh and zxsht musl verified',
@@ -124,9 +124,9 @@ def products(run, early, expected_revision, expected_tree, mode, statuses):
     require(len(entries) == 3 and all(len(entry) == 2 for entry in entries), f'{run}: malformed product hashes')
     hashes = {name: value for value,name in entries}
     require(hashes == {
-        "zxsh":"__PRODUCER_ZXSH_SHA256__",
-        "zxsht":"__PRODUCER_ZXSHT_SHA256__",
-        "xsh-test-helper":"__PRODUCER_HELPER_SHA256__"},
+        "zxsh":"6e2b1b1214f7b7d58807082c010fce7c5b2a117e8cde46fe15ad43d794f4cbb4",
+        "zxsht":"a24c768097c78cb34159b308322eed53da80734ae84f928ab8d48820d28c18cc",
+        "xsh-test-helper":"9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27"},
         f'{run}: actual product hashes differ from frozen candidate')
     for name in names:
         product = early / 'products' / name
@@ -224,8 +224,8 @@ def passing(compat, revision):
 root, first, second, first_products, second_products, output = map(Path, sys.argv[1:])
 expected_revision = subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD"],text=True).strip()
 expected_tree = subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD^{tree}"],text=True).strip()
-require(expected_revision == "4364e55286926737a588924c3dcd730add89d0f5" and
-        expected_tree == "75717799e4ce89bf2067c81cd5caf162e534336a", "wrong isolated recovered #212 source")
+require(expected_revision == "21fb08eb848e0fc3548d9dfe408572c57c458b8e" and
+        expected_tree == "7927e3bab817df875b81b21988c4e57bb06bc8f7", "wrong isolated recovered #212 source")
 BPOZ328 = "formal/tests/scripts/test-check-fresh.xsh::test_real_sandbox_preserves_read_only_sources_and_hides_home"
 old_open_counts = {"unsupported":1072,"differ":87,"spurious":4}
 base_statuses = {"artifact-admission","native","frontier"}

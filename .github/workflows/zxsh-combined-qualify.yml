@@ -15,8 +15,8 @@ defaults:
   run:
     shell: bash -euo pipefail {0}
 env:
-  CANDIDATE_REVISION: 4364e55286926737a588924c3dcd730add89d0f5
-  CANDIDATE_TREE: 75717799e4ce89bf2067c81cd5caf162e534336a
+  CANDIDATE_REVISION: 21fb08eb848e0fc3548d9dfe408572c57c458b8e
+  CANDIDATE_TREE: 7927e3bab817df875b81b21988c4e57bb06bc8f7
 jobs:
   candidate:
     if: github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-b293-recovered-212-full'
@@ -30,12 +30,12 @@ jobs:
     steps:
       - name: Refuse unbound actual producer identity before setup
         run: |
-          [[ '__PRODUCER_ID__' =~ ^[1-9][0-9]*$ && '__PRODUCER_ZIP_BYTES__' =~ ^[1-9][0-9]*$ &&
-             '__PRODUCER_RUN__' =~ ^[1-9][0-9]*$ && '__PRODUCER_ATTEMPT__' =~ ^[1-9][0-9]*$ &&
-             '__PRODUCER_RUNNER__' =~ ^GitHub\ Actions\ [0-9]+$ &&
-             '__PRODUCER_ZXSH_BYTES__' =~ ^[1-9][0-9]*$ && '__PRODUCER_ZXSHT_BYTES__' =~ ^[1-9][0-9]*$ &&
-             '__PRODUCER_HELPER_BYTES__' =~ ^[1-9][0-9]*$ ]]
-          for hash in '__PRODUCER_ZIP_SHA256__' '__PRODUCER_ZXSH_SHA256__' '__PRODUCER_ZXSHT_SHA256__' '__PRODUCER_HELPER_SHA256__'; do
+          [[ '18177450569' =~ ^[1-9][0-9]*$ && '53587490' =~ ^[1-9][0-9]*$ &&
+             '52594626106' =~ ^[1-9][0-9]*$ && '1' =~ ^[1-9][0-9]*$ &&
+             'GitHub Actions 1000075576' =~ ^GitHub\ Actions\ [0-9]+$ &&
+             '79160328' =~ ^[1-9][0-9]*$ && '94454480' =~ ^[1-9][0-9]*$ &&
+             '4720152' =~ ^[1-9][0-9]*$ ]]
+          for hash in '8bd8e0d66e097efbb42909ad345cf8541f89ea4e97260d43d04e82479924efca' '6e2b1b1214f7b7d58807082c010fce7c5b2a117e8cde46fe15ad43d794f4cbb4' 'a24c768097c78cb34159b308322eed53da80734ae84f928ab8d48820d28c18cc' '9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27'; do
             [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
           done
       - name: Bounded driver checkout
@@ -64,7 +64,7 @@ jobs:
             *) exit 2 ;;
           esac
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/reference.zip"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/__PRODUCER_ID__/zip" > "$RUNNER_TEMP/candidate.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18177450569/zip" > "$RUNNER_TEMP/candidate.zip"
       - name: Authenticate and restore the exact graph-built candidate
         id: prepare
         env:
@@ -168,12 +168,12 @@ jobs:
     steps:
       - name: Refuse unbound actual producer identity before setup
         run: |
-          [[ '__PRODUCER_ID__' =~ ^[1-9][0-9]*$ && '__PRODUCER_ZIP_BYTES__' =~ ^[1-9][0-9]*$ &&
-             '__PRODUCER_RUN__' =~ ^[1-9][0-9]*$ && '__PRODUCER_ATTEMPT__' =~ ^[1-9][0-9]*$ &&
-             '__PRODUCER_RUNNER__' =~ ^GitHub\ Actions\ [0-9]+$ &&
-             '__PRODUCER_ZXSH_BYTES__' =~ ^[1-9][0-9]*$ && '__PRODUCER_ZXSHT_BYTES__' =~ ^[1-9][0-9]*$ &&
-             '__PRODUCER_HELPER_BYTES__' =~ ^[1-9][0-9]*$ ]]
-          for hash in '__PRODUCER_ZIP_SHA256__' '__PRODUCER_ZXSH_SHA256__' '__PRODUCER_ZXSHT_SHA256__' '__PRODUCER_HELPER_SHA256__'; do
+          [[ '18177450569' =~ ^[1-9][0-9]*$ && '53587490' =~ ^[1-9][0-9]*$ &&
+             '52594626106' =~ ^[1-9][0-9]*$ && '1' =~ ^[1-9][0-9]*$ &&
+             'GitHub Actions 1000075576' =~ ^GitHub\ Actions\ [0-9]+$ &&
+             '79160328' =~ ^[1-9][0-9]*$ && '94454480' =~ ^[1-9][0-9]*$ &&
+             '4720152' =~ ^[1-9][0-9]*$ ]]
+          for hash in '8bd8e0d66e097efbb42909ad345cf8541f89ea4e97260d43d04e82479924efca' '6e2b1b1214f7b7d58807082c010fce7c5b2a117e8cde46fe15ad43d794f4cbb4' 'a24c768097c78cb34159b308322eed53da80734ae84f928ab8d48820d28c18cc' '9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27'; do
             [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
           done
       - name: Bounded driver checkout
