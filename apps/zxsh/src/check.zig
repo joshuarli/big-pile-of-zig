@@ -26380,6 +26380,13 @@ const Checker = struct {
                 try self.collectListPatternCaptures(nested, item, self.itemOf(item), captures);
             },
             .record => |record| {
+                // A fieldless record only tests the dynamic record tag. No
+                // field projection or Any-to-record conversion is needed;
+                // an alias retains the actual, unchecked Any contract.
+                if (item == .any and record.fields.len == 0) {
+                    if (record.alias) |alias| try captures.append(self.arena, .{ .name = alias, .pattern = alias, .ty = item });
+                    return;
+                }
                 const view = self.facts.table.view();
                 const fields = switch (view.desc(item)) {
                     .record => |members| members,

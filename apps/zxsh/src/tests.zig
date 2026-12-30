@@ -34946,3 +34946,176 @@ test "ordinary Error payload span holds still reject invalid values" {
         try testing.expectEqualStrings(case.label, finding.label);
     }
 }
+
+
+test "fieldless dynamic record list patterns preserve exact reference selection and aliases" {
+    const cases = [_]struct { source: []const u8, stdout: []const u8 }{
+        // original-complete
+        .{ .source = "pure selected(values: List[Int]) -> Int { match values { [] => 0, [_, ..] => 1 } }\n", .stdout = "" },
+        // original-tail
+        .{ .source = "pure selected(values: List[Int]) -> Int { match values { [..tail] => tail.len() } }\n", .stdout = "" },
+        // alias-type
+        .{ .source = "let row: Any = {x: 7}\nlet values: List[Any] = [row]\nlet selected = if let [{} as whole] = values { let typed: Any = whole; typed is Record } else { false }\nprint $selected\n", .stdout = "true\n" },
+        // alias-tail
+        .{ .source = "let row: Any = {x: 7}\nlet values: List[Any] = [row,row]\nlet selected = if let [{} as whole, ..rest] = values { assert whole is Record; rest.len() } else { -1 }\nprint $selected\n", .stdout = "1\n" },
+        // guarded-fallback
+        .{ .source = "let row: Any = {x: 7}\nlet values: List[Any] = [row,row]\nlet selected = match values { [{}, ..] if false => 1, [{}, ..] => 2, else => 0 }\nprint $selected\n", .stdout = "2\n" },
+        // dynamic-list-subject
+        .{ .source = "let row: Any = {x: 7}\nlet values: Any = [row]\nprint ${values is [{}]}\n", .stdout = "true\n" },
+        // scalar-subject
+        .{ .source = "let row: Any = {x: 7}\nlet values: Any = row\nprint ${values is [{}]}\n", .stdout = "false\n" },
+        // empty-list
+        .{ .source = "let values: List[Any] = []\nprint ${values is [{}]}\n", .stdout = "false\n" },
+        // alternatives
+        .{ .source = "let row: Any = {x: 7}\nlet values: List[Any] = [row]\nprint ${values is ([{}] | [7])}\n", .stdout = "true\n" },
+        // record
+        .{ .source = "let row: Any = {x: 1}\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n", .stdout = "1\ntrue\n" },
+        // empty-record
+        .{ .source = "let row: Any = {}\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n", .stdout = "1\ntrue\n" },
+        // json-object
+        .{ .source = "let row = json.decode(\"{\\\"x\\\":1}\")?\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n", .stdout = "1\ntrue\n" },
+        // json-empty
+        .{ .source = "let row = json.decode(\"{}\")?\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n", .stdout = "1\ntrue\n" },
+        // map-str
+        .{ .source = "let mapped: Map[Int] = {x: 1}\nlet row: Any = mapped\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n", .stdout = "0\nfalse\n" },
+        // map-int
+        .{ .source = "let mapped: Map[Int, Int] = {[1]: 1}\nlet row: Any = mapped\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n", .stdout = "0\nfalse\n" },
+        // scalar
+        .{ .source = "let row: Any = 9\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n", .stdout = "0\nfalse\n" },
+        // null
+        .{ .source = "let row: Any = null\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n", .stdout = "0\nfalse\n" },
+        // list
+        .{ .source = "let row: Any = [1]\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n", .stdout = "0\nfalse\n" },
+        // str
+        .{ .source = "let row: Any = \"x\"\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n", .stdout = "0\nfalse\n" },
+        // bytes
+        .{ .source = "let row: Any = b\"x\"\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n", .stdout = "0\nfalse\n" },
+        // bool
+        .{ .source = "let row: Any = true\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n", .stdout = "0\nfalse\n" },
+        // result
+        .{ .source = "let row: Any = Ok(3)\nlet values: List[Any] = [row]\nlet selected = match values { [{}] => 1, else => 0 }\nprint $selected\nprint ${values is [{}]}\n", .stdout = "0\nfalse\n" },
+        // explicit-rest
+        .{ .source = "let row: Any = {x: 7}\nlet values: List[Any] = [row,row]\nprint ${values is [{..}, ..]}\n", .stdout = "true\n" },
+        // alias-late-false
+        .{ .source = "let row: Any = {x: 7}\nlet values: List[Any] = [row,row]\nlet mixed: List[Any] = [row, 9]\nlet selected = match mixed { [{} as same, {}] => same is Record, [_, n is Int] => n == 9, else => false }\nprint $selected\n", .stdout = "true\n" },
+        // nested-fieldless
+        .{ .source = "type Entry = {value: Any}\nlet row: Any = {x:7}\nlet values: List[Entry] = [{value:row}]\nprint ${values is [{value: {}}]}\n", .stdout = "true\n" },
+        // alias-alternative
+        .{ .source = "let row: Any = {x: 7}\nlet values: List[Any] = [row,row]\nlet selected = match values { ([{} as whole, _] | [_, {} as whole]) => whole is Record, else => false }\nprint $selected\n", .stdout = "true\n" },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const ran = try runCounted(state.allocator(), case.source, &.{});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqualStrings("", ran.stderr);
+    }
+}
+
+test "fieldless dynamic record list patterns retain conservative exhaustiveness and exact refusals" {
+    const Finding = struct { code: []const u8, message: []const u8, label: []const u8, start: u32, end: u32, note: ?[]const u8 };
+    const cases = [_]struct { source: []const u8, findings: []const Finding }{
+        // original-empty-only
+        .{ .source = "pure selected(values: List[Int]) -> Int { match values { [] => 0 } }\n", .findings = &.{
+            .{ .code = "check.non-exhaustive-match", .message = "list match requires a catchall or complete length partition", .label = "list match requires a catchall or complete length partition", .start = 48, .end = 54, .note = null },
+            .{ .code = "check.match-value-exhaustive", .message = "value-producing match must be exhaustive", .label = "value-producing match must be exhaustive", .start = 48, .end = 54, .note = "end the match with `else => VALUE` for the values its arms leave out" },
+        } },
+        // original-literal-first
+        .{ .source = "pure selected(values: List[Int]) -> Int { match values { [] => 0, [7, ..] => 1 } }\n", .findings = &.{
+            .{ .code = "check.non-exhaustive-match", .message = "list match requires a catchall or complete length partition", .label = "list match requires a catchall or complete length partition", .start = 48, .end = 54, .note = null },
+            .{ .code = "check.match-value-exhaustive", .message = "value-producing match must be exhaustive", .label = "value-producing match must be exhaustive", .start = 48, .end = 54, .note = "end the match with `else => VALUE` for the values its arms leave out" },
+        } },
+        // original-dynamic-record-exhaustive
+        .{ .source = "pure selected(values: List[Any]) -> Int { match values { [] => 0, [{}, ..] => 1 } }\n", .findings = &.{
+            .{ .code = "check.non-exhaustive-match", .message = "list match requires a catchall or complete length partition", .label = "list match requires a catchall or complete length partition", .start = 48, .end = 54, .note = null },
+            .{ .code = "check.match-value-exhaustive", .message = "value-producing match must be exhaustive", .label = "value-producing match must be exhaustive", .start = 48, .end = 54, .note = "end the match with `else => VALUE` for the values its arms leave out" },
+        } },
+        // closed-record-exhaustive
+        .{ .source = "type Entry = {x: Int}\npure selected(values: List[Entry]) -> Int { match values { [] => 0, [{}, ..] => 1 } }\n", .findings = &.{
+            .{ .code = "check.non-exhaustive-match", .message = "list match requires a catchall or complete length partition", .label = "list match requires a catchall or complete length partition", .start = 72, .end = 78, .note = null },
+            .{ .code = "check.match-value-exhaustive", .message = "value-producing match must be exhaustive", .label = "value-producing match must be exhaustive", .start = 72, .end = 78, .note = "end the match with `else => VALUE` for the values its arms leave out" },
+        } },
+        // nonrecord-element
+        .{ .source = "pure selected(values: List[Int]) -> Int { match values { [{}] => 1, else => 0 } }\n", .findings = &.{
+            .{ .code = "check.pattern-type", .message = "record patterns require a record-like value", .label = "record patterns require a record-like value", .start = 58, .end = 60, .note = null },
+        } },
+        // alias-typed-record
+        .{ .source = "let row: Any = {x: 7}\nlet values: List[Any] = [row]\nlet selected = if let [{} as whole] = values { let typed: Record = whole; true } else { false }\nprint $selected\n", .findings = &.{
+            .{ .code = "check.dynamic-boundary", .message = "unchecked Any cannot establish Record; validate with `.require(Type)` or use a checked type pattern", .label = "unchecked Any cannot establish Record; validate with `.require(Type)` or use a checked type pattern", .start = 119, .end = 124, .note = null },
+        } },
+        // alias-nonbinding-test
+        .{ .source = "let row: Any = {x: 7}\nlet values: List[Any] = [row]\nprint ${values is [{} as whole]}\n", .findings = &.{
+            .{ .code = "check.pattern-test-binding", .message = "pattern tests cannot contain aliases", .label = "pattern tests cannot contain aliases", .start = 71, .end = 82, .note = null },
+        } },
+        // duplicate-alias
+        .{ .source = "let row: Any = {x: 7}\nlet values: List[Any] = [row,row]\nlet selected = match values { [{} as same, same] => 1, else => 0 }\nprint $selected\n", .findings = &.{
+            .{ .code = "check.pattern-binding", .message = "duplicate name in pattern", .label = "duplicate name in pattern", .start = 99, .end = 103, .note = null },
+        } },
+        // duplicate-alias-second
+        .{ .source = "let row: Any = {x: 7}\nlet values: List[Any] = [row,row]\nlet selected = match values { [same, {} as same] => 1, else => 0 }\nprint $selected\n", .findings = &.{
+            .{ .code = "check.pattern-binding", .message = "duplicate name in pattern", .label = "duplicate name in pattern", .start = 99, .end = 103, .note = null },
+        } },
+        // alias-duplicate-two
+        .{ .source = "let row: Any = {x: 7}\nlet values: List[Any] = [row,row]\nlet selected = match values { [{} as same, {} as same] => 1, else => 0 }\n", .findings = &.{
+            .{ .code = "check.pattern-binding", .message = "duplicate name in pattern", .label = "duplicate name in pattern", .start = 105, .end = 109, .note = null },
+        } },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const checked = try zxsh.prepare(state.allocator(), "fieldless-dynamic-record.xsh", case.source, .check);
+        try testing.expect(checked == .rejected);
+        try testing.expectEqual(case.findings.len, checked.rejected.diagnostics.len);
+        for (case.findings, checked.rejected.diagnostics) |want, finding| {
+            try testing.expectEqualStrings(want.code, finding.code);
+            try testing.expectEqualStrings(want.message, finding.message);
+            try testing.expectEqualStrings(want.label, finding.label);
+            try testing.expectEqual(want.start, finding.span.start);
+            try testing.expectEqual(want.end, finding.span.end);
+            if (want.note) |note| {
+                try testing.expect(finding.note != null);
+                try testing.expectEqualStrings(note, finding.note.?);
+            } else try testing.expect(finding.note == null);
+        }
+    }
+}
+
+test "fieldless dynamic record list pattern scope never permits projected open fields" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    // Pinned Rust accepts both of these; they remain distinct source holds.
+    try expectDiagnostic(arena, "pure selected(values: List[Record]) -> Int { match values { [{}] => 1, else => 0 } }\n", "zxsh.unsupported");
+    try expectDiagnostic(arena, "let row: Any = {x: 7}\nlet values: List[Any] = [row]\nlet selected = match values { [{x: value}] => value.require(Int)?, else => 0 }\nprint $selected\n", "zxsh.unsupported");
+    // Existing malformed alias refusal; additional parser cascades are not changed here.
+    try expectDiagnostic(arena, "let row: Any = {x: 7}\nlet values: List[Any] = [row,row]\nlet selected = match values { [{} as else, ..] => 1, else => 0 }\n", "parse.expected-ident");
+    try expectDiagnostic(arena, "let row: Any = {x: 7}\nlet values: List[Any] = [row,row]\nlet selected = match values { [{} as _, ..] => 1, else => 0 }\n", "parse.pattern-alias-name");
+}
+
+test "fieldless dynamic record predicate uses verified Any tag without material field projection" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source = "let row: Any = {x: 1}\nlet values: List[Any] = [row]\nassert values is [{}]\n";
+    const p = try prepared(arena, source);
+    const f = p.functions[0];
+    const slots = p.slot_types[f.slots.start..f.slots.end()];
+    var count: usize = 0;
+    for (p.code[f.code.start..f.code.end()]) |instruction| {
+        if (instruction.op == .is_type and instruction.c == @intFromEnum(ir.Type.erased_record)) {
+            count += 1;
+            try testing.expectEqual(ir.Type.any, slots[instruction.b]);
+            try testing.expectEqual(ir.Type.bool, slots[instruction.a]);
+        }
+        try testing.expect(instruction.op != .field_get and instruction.op != .record_get and instruction.op != .record_read and instruction.op != .any_require);
+    }
+    try testing.expectEqual(@as(usize, 1), count);
+    var changed = try Mutable.init(arena, p);
+    const integer = changed.code[changed.find(0, .const_int)].a;
+    changed.code[changed.find(0, .is_type)].b = integer;
+    try expectRejected(arena, changed.program(), "bad is_type");
+    changed = try Mutable.init(arena, p);
+    changed.code[changed.find(0, .is_type)].c = std.math.maxInt(u32);
+    try expectRejected(arena, changed.program(), "bad is_type member");
+}
