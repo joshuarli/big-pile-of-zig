@@ -42,6 +42,10 @@ def main():
                         and "-Mroot=src/tests.zig" in argv]
     require(len(compile_commands) == 1, "not exactly one emitted app test compile")
     compiler = compile_commands[0]
+    working = src / "apps/zxsh"
+    roots = [arg.split("=", 1)[1] for arg in compiler if arg.startswith("-Mroot=")]
+    require(len(roots) == 1 and (working / roots[0]).resolve() == src / "apps/zxsh/src/tests.zig",
+            "actual test compiler root is not the exact application tests.zig")
     require(compiler.count("--test-filter") == 1 and
             compiler[compiler.index("--test-filter") + 1] == FILTER,
             "actual Zig compiler filter differs")
@@ -53,10 +57,17 @@ def main():
             "named unit source is absent or duplicated")
     options = [arg.split("=", 1)[1] for arg in compiler if arg.startswith("-Mtest_paths=")]
     require(len(options) == 1, "missing authentic test_paths options")
-    working = src / "apps/zxsh"
+    cache = evidence.parent / "cache"
+    require(cache.is_dir() and not cache.is_symlink() and cache.resolve() == cache,
+            "proof cache is not the exact ordinary directory")
     def absolute(value):
         path = Path(value)
-        return path.resolve() if path.is_absolute() else (working / path).resolve()
+        lexical = Path(os.path.abspath(path if path.is_absolute() else working / path))
+        resolved = lexical.resolve(strict=True)
+        require(resolved == lexical and not lexical.is_symlink() and resolved.is_relative_to(cache),
+                "generated file is a symlink or outside the admitted proof cache")
+        require(resolved.is_file(), "generated file is not a regular file")
+        return resolved
     option_path = absolute(options[0])
     option_text = option_path.read_text()
     product_paths = {}
@@ -82,11 +93,21 @@ def main():
     binary = absolute(run_argv[0])
     require(binary.is_file(), "emitted test binary missing after execution")
     binary_bytes = binary.read_bytes()
-    require(f"tests.test.{FILTER}".encode() in binary_bytes or FILTER.encode() in binary_bytes,
-            "named unit is absent from emitted binary")
+    # Zig includes anonymous import roots with filters. Exact tests.zig and
+    # zxsh.zig each declare the one anonymous test_0 observed in the prior
+    # isolated #212 unit run. Derive the denominator from the emitted binary,
+    # not an assumed run count, and refuse any other named or anonymous test.
+    named = f"tests.test.{FILTER}"
+    symbols = subprocess.check_output(["nm", "-j", str(binary)], text=True).splitlines()
+    selected = sorted({symbol for symbol in symbols
+                       if re.fullmatch(r"[A-Za-z0-9_.$]+\.test(?:_[0-9]+|\..+)", symbol)})
+    allowed = {named, "tests.test_0", "zxsh.test_0"}
+    require(named in selected and set(selected) <= allowed and named.encode() in binary_bytes,
+            f"unexpected actual focused test symbols: {selected}")
+    (evidence / "actual-test-selection.txt").write_text("\n".join(selected) + "\n")
     summary = re.findall(r"run test (\d+) pass \((\d+) total\)", log)
-    require(summary and all(p == t and int(p) > 0 for p, t in summary),
-            "missing or nonzero-failure test summary")
+    require(summary and all(int(p) == int(t) == len(selected) for p, t in summary),
+            f"actual run denominator differs from emitted test symbols: {summary}")
     require(re.search(r"run test [0-9]+ pass, [0-9]+ fail", log) is None,
             "reported failure in actual graph")
     (evidence / "unit.elf").write_text(static_amd64(binary))
@@ -125,7 +146,8 @@ def main():
     result = {"source": SOURCE, "tree": TREE, "tests_blob": TESTS,
               "filter": FILTER, "actual_compiler_filter": FILTER,
               "compiler_command": compiler, "actual_test_command": run_argv,
-              "actual_test_executions": 1, "binary_bytes": binary.stat().st_size,
+              "actual_test_executions": 1, "actual_test_symbols": selected,
+              "actual_test_count": len(selected), "binary_bytes": binary.stat().st_size,
               "binary_sha256": sha(binary), "helper_bytes": helper_path.stat().st_size,
               "helper_sha256": sha(helper_path), "summary": summary,
               "products": products, "product_manifest_sha256": sha(product_dir / "product.json"),

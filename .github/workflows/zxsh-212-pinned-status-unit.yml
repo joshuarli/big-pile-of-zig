@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 35
     steps:
       - name: Bounded exact source checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -34,7 +34,7 @@ jobs:
           path: source
           fetch-depth: 3
       - name: Bounded proof driver checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 3
         with:
           persist-credentials: false
@@ -54,6 +54,7 @@ jobs:
           test "$(git -C source rev-parse HEAD^^)" = "$MAIN_BASE"
           test "$(git -C source diff-tree --no-commit-id --name-only -r HEAD)" = apps/zxsh/src/tests.zig
           test "$(git -C source hash-object apps/zxsh/src/tests.zig)" = f71d2cd4da40a581cd345c3a3eb4cf3e936cd1c9
+          test "$(git -C source hash-object apps/zxsh/src/zxsh.zig)" = 14d6bf9f7ca77ea192cbdf8ac152d7ea375e7eb5
           test "$(git -C source hash-object apps/zxsh/src/eval.zig)" = 31cef9c1ce5cbe023ac479d03bfb00208d034064
           test "$(git -C source hash-object apps/zxsh/src/cli.zig)" = 3a9a52b7118465ebbd4046c180d4be3e1a4b9e7f
           test "$(git -C source hash-object apps/zxsh/src/parser.zig)" = 4f49a8f3da4ed861175e84e819897333b67009cf
@@ -67,8 +68,10 @@ jobs:
           done
           test -z "${ZIG_CANDIDATE_PREFIX+x}${ZIG_CANDIDATE_PAYLOAD_SHA256+x}"
           git -C source rev-parse HEAD HEAD^{tree} HEAD^ HEAD^^ HEAD:apps/zxsh/src/tests.zig HEAD:apps/zxsh/build.zig >"$PROOF/evidence/source-identities"
+          test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git -C driver status --porcelain --untracked-files=all)"
           git -C driver rev-parse HEAD HEAD^{tree} >"$PROOF/evidence/driver-identities"
-          test "$(git -C driver hash-object .github/proof/zxsh-212-pinned-status-unit.py)" = 0285b4eabb7c91933207998dcd88e44f19100272
+          test "$(git -C driver hash-object .github/proof/zxsh-212-pinned-status-unit.py)" = 4aad72e2b82f7556cf79fe4101c19358536c10ca
           sha256sum driver/.github/proof/zxsh-212-pinned-status-unit.py >"$PROOF/evidence/verifier-sha256"
           (cd source && printf '%s  %s\n' "$ZIG_ARCHIVE_SHA" toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz | sha256sum --check)
           (cd source && ./zig version) >"$PROOF/evidence/zig-version"
@@ -96,14 +99,14 @@ jobs:
           test ! -d "$checkout/zig-out/bin" && test ! -d "$checkout/apps/zxsh/zig-out/bin"
       - name: Retain actual focused graph results or refusal
         if: always()
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zxsh-212-pinned-status-unit-6658d2f9
           path: ${{ env.PROOF }}/evidence/
           if-no-files-found: error
       - name: Retain actual emitted product prerequisites separately
         if: always() && steps.focused.outcome == 'success'
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zxsh-212-pinned-status-emitted-products-6658d2f9
           path: ${{ env.PROOF }}/products/
