@@ -1,0 +1,361 @@
+{
+  "schema": "bpoz287-grouped-typed-scalar-alias-source-receipt-v1",
+  "disposition": "inert_source_only_hold_pending_linked_and_native",
+  "parent": {
+    "commit": "346aa75ea3929912b31e2bc08a5d8fbf824b0c7f",
+    "tree": "950c2777150d5615ff7635f468fa2ba2f36465cc"
+  },
+  "source_paths": [
+    {
+      "path": "apps/zxsh/src/ast.zig",
+      "before": "3ae81835765bf905157bd9510ce1d9aee2b1414d",
+      "after": "e017d0886712d3db3dcaccba58135e2af57b5e44"
+    },
+    {
+      "path": "apps/zxsh/src/parser.zig",
+      "before": "f9cb5ad57cb6ba5a6916619ea6e584ec6cb01061",
+      "after": "0e3f60b9ffe38ad019cbb462e63d23455d846019"
+    },
+    {
+      "path": "apps/zxsh/src/check.zig",
+      "before": "4c68d29e6d071a3878c969be2bb9945a8bf9d679",
+      "after": "84dfa4cf2493ca2d9e32ed9b25fa2436814fe7d0"
+    },
+    {
+      "path": "apps/zxsh/src/tests.zig",
+      "before": "a091c8755e20bf89b5fce6f01653d0de347ea029",
+      "after": "b497fda6f4cc91711122c6f3e08848682772bb18"
+    }
+  ],
+  "historical_native": {
+    "candidate": "9ad594730c90b181fdb5d8577b4d7c68a2dcfd5e",
+    "run": 52698452904,
+    "artifact": 18219580313,
+    "artifact_bytes": 79658,
+    "artifact_sha256": "97e1e172c0593084a9aefd1f6bec7acd0afb345692edbde3ef443472e6e35517",
+    "artifact_member_count": 85,
+    "exact_id": "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_compare_resolved_type_aliases",
+    "fixture_blob": "9d057f2c158c89b41395f83e935daa22816f8dbc",
+    "invocation_ordinal": 3,
+    "stdout_sha256": "298fd5bbc16ec2b1f1503665c1b9e7d4e25c7c09dc84afea76a6f1cd75ab9a1e",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "result": "unsupported match at script line5:18; exact extracted 370-byte embedded script passes pinned Rust check and runtime, fails retained781 checker"
+  },
+  "reference": {
+    "source": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+    "retained781_source": "781550737e2086ba01a4cb55d1d56ea2b270770e",
+    "retained781_xsht_sha256": "af59788ea9538746852553bc6587cc3bd3aa213fe958095ee28cc288b0fe13ed",
+    "rows": 64,
+    "unique_source_hashes": 64,
+    "rust_check0": 37,
+    "rust_check2": 27,
+    "rust_run0": 37,
+    "retained781_check0": 7,
+    "scope": "actual pinned check and Rust positive runtime only; no behavior claims for fresh candidate"
+  },
+  "oracle_files": [
+    {
+      "file": "typed-alias-oracle.json",
+      "rows": 25,
+      "git_blob": "50d4c3a337d9f06fe69806b6086e468892d69d99",
+      "sha256": "6d150f125f236ec9c53cd8238d58a79eac5d44eb83607fcd1265610e13627d80"
+    },
+    {
+      "file": "typed-alias-more-oracle.json",
+      "rows": 22,
+      "git_blob": "d0ed4b71de9cd42af3db32ff5928f9ef57d3fce8",
+      "sha256": "2513a660d957a51440d4353d090b7818f7143243839f99501614a1f3594086e7"
+    },
+    {
+      "file": "typed-alias-semantic-oracle.json",
+      "rows": 12,
+      "git_blob": "d11114495d924a6bf1284e4fc9c1d77c5d92e633",
+      "sha256": "f7e7c48600e6aabff362b24886a0b1ced93859b539597b7f7210bbcf67c63bff"
+    },
+    {
+      "file": "typed-alias-leaf-oracle.json",
+      "rows": 5,
+      "git_blob": "04403ecaab1b1eade02251e69052b4711888f703",
+      "sha256": "c75d0e80a30bf505671a0cf77a0ea6dcc427e811872f75c8c4db155efa60f2f7"
+    }
+  ],
+  "source_scope": [
+    "Only directly written parenthesized typed capture/discard match group; preserve individual source spans and simple written type expressions.",
+    "Any subject only; each resolved target same Str/Int/Bool/Float/Bytes/Null; no general schema/union/nominal/type inference or new dynamic conversions.",
+    "Existing scalar match type plan and lower reused, no new IR/cache/runtime changes, captures typed only on success; alias remains original Any.",
+    "New group does not narrow original subject positively/negatively; original direct scalar subject narrowing remains separate preexisting mismatch.",
+    "Duplicate alias checked against bound name, exact per-alternative binding mismatch on written span; unknown alternate retains existing unknown-type and binding diagnostic."
+  ],
+  "validation": {
+    "ast_check_files": 4,
+    "zig_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "no_linked_build": "shared workspace 31 MB available and prior parser leaf executable alone 28 MB; no speculative build or deleting other lane artifacts",
+    "peer": "Independent tooling peer PASS exact four source blobs and parent preimages; all64 actual source SHA recomputed; all29 runtime expected, 13 exact diagnostic numerical spans/code/message/primary label and 14 holds compared against pinned raw. Only explicit match-arm path populates grouped_typed_patterns; older pattern_test factsOf narrowing unreachable. Existing scalar is_type and any_require reused, original Any alias retained, three relevant narrowing routes excluded, ordinary direct match unchanged. Parent previous optional-name test compile issue intentionally separate; future integration must retain 066b parser line correction. No linked/formatter-lint claim."
+  },
+  "next_gate": {
+    "exact_native_id": "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_compare_resolved_type_aliases",
+    "linked_tests": [
+      {
+        "name": "grouped typed scalar aliases compare resolved names and preserve original Any",
+        "rows": 29,
+        "scope": "exact runtime status/stdout/empty stderr"
+      },
+      {
+        "name": "grouped typed scalar aliases reject unequal captures and never narrow the original Any",
+        "rows": 13,
+        "scope": "exact count/code/message/primary label/numeric spans"
+      },
+      {
+        "name": "grouped typed scalar alias scope refuses broader pattern forms",
+        "rows": 14,
+        "scope": "refusal-only, some reference-positive explicit holds"
+      }
+    ],
+    "selectors": {
+      "positives": [
+        [
+          "original-exact",
+          "d5ed3905b24bcc03385402a5714e43303acb1a8a7173254b7753ea20a98717b3"
+        ],
+        [
+          "same-alias",
+          "5bca38d21fca4bc6fb4fd1adaffac4afa7d8f204f0a21c73cd0c93d54179236b"
+        ],
+        [
+          "same-direct",
+          "7ab4d374541e5f5f70a38acf122107aef4a7f2e3f42f50563ce6ffea8a5e6443"
+        ],
+        [
+          "same-single",
+          "c0cf6bd3d41f740739ff8f4850a466bf8813cfc5b6c18fc25495e9d825e9c5e2"
+        ],
+        [
+          "without-alias",
+          "b56865d451b2cc18e32c278feb57c6c23ed35c0eead06b78af7185ddf8ac61cc"
+        ],
+        [
+          "discard-group",
+          "655ee383dda6135f4bfd315d167d51bce078483982b5d0f8f6a9c5e2ace61cd6"
+        ],
+        [
+          "discard-noalias",
+          "249cf1f2d88da6d20c705e918f53b27e12276d316bbbc83402bb3127cf766183"
+        ],
+        [
+          "nonmatch",
+          "1f3b126fe2c0dc01ee82b7a83bb663fd655b5d7db89ab3f4b647150550e5951b"
+        ],
+        [
+          "type-alias-other",
+          "631dc577d711a95dec42cf726b89c2cd03decf6fb7934e91de0bce2b41e823cc"
+        ],
+        [
+          "multiline",
+          "b0734f85ab54d46d491eed9f43b81e66f96c088ff1341c8afad38edb64ac43c2"
+        ],
+        [
+          "third-arm",
+          "416bbbcba8572448b34371c1a3cf1b14b9e48de1dac32e4a609c2d4c4b9e6aee"
+        ],
+        [
+          "one-direct-existing",
+          "2af63404a72876fbb0be48de6118c0c312f74072672487735391c43b11e31c58"
+        ],
+        [
+          "outer-name-shadow",
+          "5e3cceb6208f259d7fd8073bda7b73c9c3b895efbc15c29539ee2628c0d43b79"
+        ],
+        [
+          "int-alias",
+          "411252cc82d49191f15d29df50f94f7f3b46857c657b972bfce91b5359e394cf"
+        ],
+        [
+          "bool-alias",
+          "2d44b4a87dc3a41bd7aad5696297113878a7424fe8707057dbbb9ab058cc2647"
+        ],
+        [
+          "float-alias",
+          "b4a08af6dfbe44ea3c1e7b5ad757192ead42a35e7165a6ce8f1c6bbf010c3948"
+        ],
+        [
+          "optional-existing",
+          "3d79e975a94bce6781659e20c9286e81ae67f51179ec4ec8ada1952ccd43c4e6"
+        ],
+        [
+          "capitalized-capture",
+          "f81431a9a7c337947d4893fbe632f12c9c182b569bc037208a90d466eb6e063e"
+        ],
+        [
+          "later-arm-not-negative-narrowning",
+          "c073f0f11d0c3a5844a0dbe231efe05b1e2ff7625127c67382d3143d3fc5fdfc"
+        ],
+        [
+          "bytes-simple",
+          "ff4226e892b166a8b5bb86c35bf92e08819bec5a101ab2525872512ead4dc387"
+        ],
+        [
+          "null-tag",
+          "55162092d292836e83faf51f49819344fe22599baf23c8b7d0ee94ec9d7b7c00"
+        ],
+        [
+          "subject-guard-once",
+          "7aa37d83ea51f3eae895c448c94b796284941d86927bbea32e53c0b625e3ccf2"
+        ],
+        [
+          "subject-guard-false",
+          "feb62fcd93948af0a708f772283764d49cc80f6938c2508fbd647bb7e7d25b74"
+        ],
+        [
+          "subject-guard-nonmatch",
+          "7e1b6208f7fc8b2b9a7f1fb3c892c7fd6625a28ad22442c5f177bdd73e03787c"
+        ],
+        [
+          "existing-direct-bytes-simple",
+          "dbe372d2c0e767b45d74db2d248584cb96893a80cc967d97ac6e2f9a62dd0e5c"
+        ],
+        [
+          "existing-direct-null-tag",
+          "8240e730a223eb837f693bc194e08d696f2a737d82bd906da987725909a8b7d0"
+        ],
+        [
+          "existing-direct-int-alias",
+          "79f7553c961219f00823d056a65919e63fb42fe6087e2f30d525f6be9ca34a56"
+        ],
+        [
+          "existing-direct-bool-alias",
+          "fe30488edc1d3979459e4da879a0b8f07a137967bbd5fae56938482ebbac24bd"
+        ],
+        [
+          "existing-direct-float-alias",
+          "6f76f78cde61055ca24673cc0d461b515745e0bf735032f77171326c89bc32bf"
+        ]
+      ],
+      "negatives": [
+        [
+          "different-binding",
+          "3bdc8960b405261778f9ac66aeeb1c0c801b17ba7bb86912d964c8a01e5399f1"
+        ],
+        [
+          "different-type",
+          "4da41bfa0b10131269d678d02002e3257f6f71385f212fe21e27876d7b3128d0"
+        ],
+        [
+          "mixed-discard",
+          "107793ceaca8aec0eca56d0abe7ca99e7d6a5bc5ca7b050ca227881c877914a2"
+        ],
+        [
+          "duplicate-alias",
+          "32e47739062e84bb7fd5846f00114765f624e52e36e5e35d0ede46dee4a4d911"
+        ],
+        [
+          "capture-homogeneous-multi",
+          "f49548c9b1258985174ed51741350ffb99d75a12a303ebf2273e662a2cfd6a51"
+        ],
+        [
+          "bad-type-unknown",
+          "02afcd93d19567f279caac20909027f14700e71029c7797f7cecdfde8313d639"
+        ],
+        [
+          "static-subject",
+          "3e72999964e61fbd2e7df1478d51dc50b4e459b6936622e630918f0697af5bc3"
+        ],
+        [
+          "alias-remains-any-reject",
+          "fc3963dbed6ed2bb14b63916a85b7dee54968eb1d44b3f0ffcadf3198ec50266"
+        ],
+        [
+          "alias-typed-boundary-reject",
+          "c8e32fc6c1cc659c0322c5188531462c3db51678fcb8975b5fd167c5003938b7"
+        ],
+        [
+          "unbound-name-after",
+          "85c23b15e550d389ac9330a8619fa06bc4d6fc1868b3a9c91d82052ecb80be7a"
+        ],
+        [
+          "single-grouped-subject-narrowing",
+          "068fd33d10e10cfaa4c6cc579b76b397f4ca5bc9435784122308de2ba816698a"
+        ],
+        [
+          "grouped-discard-subject-narrowing",
+          "98eacc79e1deb482b4a04fba7ced57d2abd9a09346161273684679b1534d0afb"
+        ],
+        [
+          "single-parenthesized-noalias-narrowing",
+          "ebf5cc2ec8df74f279cd2eb9ef6f8bedac4b7164d45fd6e396d7cce56aa4700e"
+        ]
+      ],
+      "holds": [
+        [
+          "unparenthesized",
+          "145f62a37ab16b55148abf7f38a91b954b1318af81eb03c5a0193586e5fe7731"
+        ],
+        [
+          "literal-mixed",
+          "e40cbb6e647be40ed5510a7ee2fc9faa403482ea6dd2501874349d57a220f3c8"
+        ],
+        [
+          "nested-mixed",
+          "481dca4653fd46c3f94da9075ec306b9784694ee6faabf7818194a5f43497556"
+        ],
+        [
+          "object-schema",
+          "03f61066c7fbe5bcb61e92f4c524dd00770d814eb348226ef6a20782f1743b83"
+        ],
+        [
+          "nominal-type-held",
+          "70682bf3dad8b733b2f0c3a3128da5032b3c761b7b4a8c01d6f012d99822eb3a"
+        ],
+        [
+          "nominal-alias-schema-held",
+          "3020e934f023e386316415e23c0a8fa680377bd3c247e72ee6b972e84ba4b30f"
+        ],
+        [
+          "heterogeneous-capturefree",
+          "f80ccab5307283c432ff81c765090d2fc4a9b57e4b664d0b96b948b3a8c4f18e"
+        ],
+        [
+          "any-subject",
+          "c5565fc620bf11d60e66136fcadd1101df8ea316d699e7c9426f45346e9f2e69"
+        ],
+        [
+          "optional-subject",
+          "710af40a96ef36f4f490003f8c35dbc24b4b3a5c81fdbead1fc0dcf2a33c5591"
+        ],
+        [
+          "optional-Any-present",
+          "1516247bcd44f2b8d0318b3cae8273a19d8e1de47d809b5c8026ad97f2d65e37"
+        ],
+        [
+          "bad-duplicate-alias-discard",
+          "d9d8c2257a06ca24cf678ef7876d447fb5776e1bb027a16889770f446c1e0143"
+        ],
+        [
+          "reserved-capture",
+          "3b8995e73866800afebfd26d6b22735f57726df917a068539efef4dfb99870ba"
+        ],
+        [
+          "type-union",
+          "77d35d181fbb7e2ee35988a916603f80045af0242a3b373e169c14f160fd33c0"
+        ],
+        [
+          "bare-direct-alias",
+          "edaa7503ddf376465f1e4d48319ff86d5295efab6b238a1ab13e452b37240b20"
+        ]
+      ]
+    },
+    "evidence_only_remaining": 8
+  },
+  "holds": [
+    "Existing ordinary direct type pattern positive subject narrowing mismatch (old781 passes a reference refusal). No changed ordinary path.",
+    "General typed OR, heterogeneous capture-free alternatives, optional/static non-Any subject, Any target, nominal/record/list/union schemas, nested/mixed/unparenthesized/grouped bare alias, broad cascades. No promotion.",
+    "Current combined066b graph and module comparison map independent; parser's 1-line exact test unwrap is not part of this source delta (disjoint).",
+    "No workflow, canonical ratchet, release or ticket closure."
+  ],
+  "source": {
+    "commit": "b4ff79220f8c6e5eae4e4378ef62e34ecbb1fea8",
+    "tree": "cfb479ed25e2b8ab5c2bc92cd4b7a3798fe3ec21",
+    "branch": "dot/zxsh-346aa-grouped-typed-scalar-alias-source"
+  }
+}

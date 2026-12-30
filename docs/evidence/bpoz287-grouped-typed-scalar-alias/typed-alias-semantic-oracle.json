@@ -1,0 +1,225 @@
+{
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "rows": [
+    {
+      "id": "subject-guard-once",
+      "source": "type A = Str\ntype B = Str\nproc subject() [] -> Any { print \"subject\"; let value: Any = \"item\"; value }\nproc eligible(value: Str) [] -> Bool { print \"guard\"; value == \"item\" }\nproc witness() [error] {\n  let selected = match subject() { (value is A | value is B) as original if eligible(value) => value.upper(), else => \"other\" }\n  print $selected\n}\nwitness()\n",
+      "sha256": "7aa37d83ea51f3eae895c448c94b796284941d86927bbea32e53c0b625e3ccf2",
+      "rust_check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.02s, check 0.00s, lower 0.00s)\n"
+      },
+      "retained781_check": {
+        "status": 2,
+        "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":6,\"start_column\":18,\"end_line\":6,\"end_column\":23,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":6,\"start_column\":18,\"end_line\":6,\"end_column\":23,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "subject\nguard\nITEM\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "subject-guard-false",
+      "source": "type A = Str\ntype B = Str\nproc subject() [] -> Any { print \"subject\"; let value: Any = \"item\"; value }\nproc eligible(value: Str) [] -> Bool { print \"guard\"; false }\nproc witness() [error] {\n  let selected = match subject() { (value is A | value is B) as original if eligible(value) => value.upper(), else => \"other\" }\n  print $selected\n}\nwitness()\n",
+      "sha256": "feb62fcd93948af0a708f772283764d49cc80f6938c2508fbd647bb7e7d25b74",
+      "rust_check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+      },
+      "retained781_check": {
+        "status": 2,
+        "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":6,\"start_column\":18,\"end_line\":6,\"end_column\":23,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":6,\"start_column\":18,\"end_line\":6,\"end_column\":23,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "subject\nguard\nother\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "subject-guard-nonmatch",
+      "source": "type A = Str\ntype B = Str\nproc subject() [] -> Any { print \"subject\"; let value: Any = 42; value }\nproc eligible(value: Str) [] -> Bool { print \"guard\"; true }\nproc witness() [error] {\n  let selected = match subject() { (value is A | value is B) as original if eligible(value) => value.upper(), else => \"other\" }\n  print $selected\n}\nwitness()\n",
+      "sha256": "7e1b6208f7fc8b2b9a7f1fb3c892c7fd6625a28ad22442c5f177bdd73e03787c",
+      "rust_check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+      },
+      "retained781_check": {
+        "status": 2,
+        "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":6,\"start_column\":18,\"end_line\":6,\"end_column\":23,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":6,\"start_column\":18,\"end_line\":6,\"end_column\":23,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "subject\nother\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "single-grouped-subject-narrowing",
+      "source": "type A = Str\nproc witness() [error] {\n let dynamic = json.decode(\"\\\"item\\\"\")?\n let r = match dynamic { (value is A) as original => dynamic.upper(), else => \"other\" }\n print $r\n}\nwitness()\n",
+      "sha256": "068fd33d10e10cfaa4c6cc579b76b397f4ca5bc9435784122308de2ba816698a",
+      "rust_check": {
+        "status": 2,
+        "stdout": "{\"code\":\"check.dynamic-boundary\",\"severity\":\"error\",\"message\":\"unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":54,\"end_line\":4,\"end_column\":61,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":54,\"end_line\":4,\"end_column\":61,\"text\":\"unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+      },
+      "retained781_check": {
+        "status": 2,
+        "stdout": "{\"code\":\"check.unresolved-name\",\"severity\":\"error\",\"message\":\"unresolved name `value`\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":27,\"end_line\":4,\"end_column\":32,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":27,\"end_line\":4,\"end_column\":32,\"text\":\"unresolved name\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.dynamic-boundary\",\"severity\":\"error\",\"message\":\"unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":54,\"end_line\":4,\"end_column\":61,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":54,\"end_line\":4,\"end_column\":61,\"text\":\"unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      "rust_run": null
+    },
+    {
+      "id": "single-ordinary-subject-narrowing",
+      "source": "type A = Str\nproc witness() [error] {\n let dynamic = json.decode(\"\\\"item\\\"\")?\n let r = match dynamic { value is A => dynamic.upper(), else => \"other\" }\n print $r\n}\nwitness()\n",
+      "sha256": "c3e3a96210b1997663cff30b521e21e4859cd27e489bd4096f8b97c52a9aff72",
+      "rust_check": {
+        "status": 2,
+        "stdout": "{\"code\":\"check.dynamic-boundary\",\"severity\":\"error\",\"message\":\"unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":40,\"end_line\":4,\"end_column\":47,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":40,\"end_line\":4,\"end_column\":47,\"text\":\"unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      "retained781_check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      "rust_run": null
+    },
+    {
+      "id": "grouped-discard-subject-narrowing",
+      "source": "type A = Str\ntype B = Str\nproc witness() [error] {\n let dynamic = json.decode(\"\\\"item\\\"\")?\n let r = match dynamic { (_ is A | _ is B) as original => dynamic.upper(), else => \"other\" }\n print $r\n}\nwitness()\n",
+      "sha256": "98eacc79e1deb482b4a04fba7ced57d2abd9a09346161273684679b1534d0afb",
+      "rust_check": {
+        "status": 2,
+        "stdout": "{\"code\":\"check.dynamic-boundary\",\"severity\":\"error\",\"message\":\"unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern\",\"file\":\"/dev/stdin\",\"start_line\":5,\"start_column\":59,\"end_line\":5,\"end_column\":66,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":5,\"start_column\":59,\"end_line\":5,\"end_column\":66,\"text\":\"unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      "retained781_check": {
+        "status": 2,
+        "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":5,\"start_column\":10,\"end_line\":5,\"end_column\":15,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":5,\"start_column\":10,\"end_line\":5,\"end_column\":15,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      "rust_run": null
+    },
+    {
+      "id": "single-parenthesized-noalias-narrowing",
+      "source": "type A = Str\nproc witness() [error] {\n let dynamic = json.decode(\"\\\"item\\\"\")?\n let r = match dynamic { (value is A) => dynamic.upper(), else => \"other\" }\n print $r\n}\nwitness()\n",
+      "sha256": "ebf5cc2ec8df74f279cd2eb9ef6f8bedac4b7164d45fd6e396d7cce56aa4700e",
+      "rust_check": {
+        "status": 2,
+        "stdout": "{\"code\":\"check.dynamic-boundary\",\"severity\":\"error\",\"message\":\"unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":42,\"end_line\":4,\"end_column\":49,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":42,\"end_line\":4,\"end_column\":49,\"text\":\"unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+      },
+      "retained781_check": {
+        "status": 2,
+        "stdout": "{\"code\":\"check.unresolved-name\",\"severity\":\"error\",\"message\":\"unresolved name `value`\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":27,\"end_line\":4,\"end_column\":32,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":27,\"end_line\":4,\"end_column\":32,\"text\":\"unresolved name\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.dynamic-boundary\",\"severity\":\"error\",\"message\":\"unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":42,\"end_line\":4,\"end_column\":49,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":42,\"end_line\":4,\"end_column\":49,\"text\":\"unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)\n"
+      },
+      "rust_run": null
+    },
+    {
+      "id": "later-arm-not-negative-narrowning",
+      "source": "type A = Str\ntype B = Str\nproc witness() [error] {\n let dynamic = json.decode(\"42\")?\n let r = match dynamic { (value is A | value is B) as original => value.upper(), value is Int => f\"{value}\", else => \"other\" }\n print $r\n}\nwitness()\n",
+      "sha256": "c073f0f11d0c3a5844a0dbe231efe05b1e2ff7625127c67382d3143d3fc5fdfc",
+      "rust_check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+      },
+      "retained781_check": {
+        "status": 2,
+        "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":5,\"start_column\":10,\"end_line\":5,\"end_column\":15,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":5,\"start_column\":10,\"end_line\":5,\"end_column\":15,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "42\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "bytes-simple",
+      "source": "type A = Bytes\ntype B = Bytes\nlet dynamic: Any = b\"abc\"\nlet r = match dynamic { (value is A | value is B) as original => value.len(), else => 0 }\nprint $r\n",
+      "sha256": "ff4226e892b166a8b5bb86c35bf92e08819bec5a101ab2525872512ead4dc387",
+      "rust_check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      "retained781_check": {
+        "status": 2,
+        "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":9,\"end_line\":4,\"end_column\":14,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":9,\"end_line\":4,\"end_column\":14,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "3\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "str-static-capture",
+      "source": "type A = Str\ntype B = Str\nlet dynamic = \"abc\"\nlet r = match dynamic { (value is A | value is B) as original => value.len(), else => 0 }\nprint $r\n",
+      "sha256": "abed4cb52e64fc3e0da37c70babcb14ae02ce8e488960272a63e5293cbdc8aa9",
+      "rust_check": {
+        "status": 2,
+        "stdout": "{\"code\":\"check.pattern-type\",\"severity\":\"error\",\"message\":\"type patterns require a dynamic value\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":26,\"end_line\":4,\"end_column\":36,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":26,\"end_line\":4,\"end_column\":36,\"text\":\"type patterns require a dynamic value\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.pattern-type\",\"severity\":\"error\",\"message\":\"type patterns require a dynamic value\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":39,\"end_line\":4,\"end_column\":49,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":39,\"end_line\":4,\"end_column\":49,\"text\":\"type patterns require a dynamic value\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.unknown-method\",\"severity\":\"error\",\"message\":\"unknown method `len` on Str\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":66,\"end_line\":4,\"end_column\":77,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":66,\"end_line\":4,\"end_column\":77,\"text\":\"`len` is not defined for Str\"}],\"notes\":[\"available methods include: `byte_len()`, `count_chars()`\"],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      "retained781_check": {
+        "status": 2,
+        "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":9,\"end_line\":4,\"end_column\":14,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":9,\"end_line\":4,\"end_column\":14,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      "rust_run": null
+    },
+    {
+      "id": "optional-Any-present",
+      "source": "type A = Str\ntype B = Str\nlet dynamic: Any? = null\nlet r = match dynamic { (value is A | value is B) as original => value.len(), else => 0 }\nprint $r\n",
+      "sha256": "1516247bcd44f2b8d0318b3cae8273a19d8e1de47d809b5c8026ad97f2d65e37",
+      "rust_check": {
+        "status": 2,
+        "stdout": "{\"code\":\"check.pattern-type\",\"severity\":\"error\",\"message\":\"type patterns require a dynamic value\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":26,\"end_line\":4,\"end_column\":36,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":26,\"end_line\":4,\"end_column\":36,\"text\":\"type patterns require a dynamic value\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.pattern-type\",\"severity\":\"error\",\"message\":\"type patterns require a dynamic value\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":39,\"end_line\":4,\"end_column\":49,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":39,\"end_line\":4,\"end_column\":49,\"text\":\"type patterns require a dynamic value\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n{\"code\":\"check.unknown-method\",\"severity\":\"error\",\"message\":\"unknown method `len` on Str\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":66,\"end_line\":4,\"end_column\":77,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":66,\"end_line\":4,\"end_column\":77,\"text\":\"`len` is not defined for Str\"}],\"notes\":[\"available methods include: `byte_len()`, `count_chars()`\"],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s)\n"
+      },
+      "retained781_check": {
+        "status": 2,
+        "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":9,\"end_line\":4,\"end_column\":14,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":4,\"start_column\":9,\"end_line\":4,\"end_column\":14,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.01s)\n"
+      },
+      "rust_run": null
+    },
+    {
+      "id": "null-tag",
+      "source": "let dynamic: Any = null\nlet r = match dynamic { (value is Null | value is Null) as original => \"yes\", else => \"other\" }\nprint $r\n",
+      "sha256": "55162092d292836e83faf51f49819344fe22599baf23c8b7d0ee94ec9d7b7c00",
+      "rust_check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n"
+      },
+      "retained781_check": {
+        "status": 2,
+        "stdout": "{\"code\":\"zxsh.unsupported\",\"severity\":\"error\",\"message\":\"`match` is not supported by zxsh yet\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":9,\"end_line\":2,\"end_column\":14,\"labels\":[{\"style\":\"primary\",\"file\":\"/dev/stdin\",\"start_line\":2,\"start_column\":9,\"end_line\":2,\"end_column\":14,\"text\":\"unsupported\"}],\"notes\":[],\"helps\":[],\"fixes\":[]}\n",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n"
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "yes\n",
+        "stderr": ""
+      }
+    }
+  ],
+  "reference_xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+  "reference_xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+  "retained781_xsht_sha256": "af59788ea9538746852553bc6587cc3bd3aa213fe958095ee28cc288b0fe13ed",
+  "retained781_source": "781550737e2086ba01a4cb55d1d56ea2b270770e"
+}

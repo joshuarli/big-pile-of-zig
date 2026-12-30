@@ -1,0 +1,109 @@
+{
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "rows": [
+    {
+      "id": "existing-direct-bytes-simple",
+      "source": "type A = Bytes\ntype B = Bytes\nlet dynamic: Any = b\"abc\"\nlet r = match dynamic { value is A => value.len(), else => 0 }\nprint $r\n",
+      "sha256": "dbe372d2c0e767b45d74db2d248584cb96893a80cc967d97ac6e2f9a62dd0e5c",
+      "rust_check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+      },
+      "retained781_check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "3\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "existing-direct-null-tag",
+      "source": "let dynamic: Any = null\nlet r = match dynamic { value is Null => \"yes\", else => \"other\" }\nprint $r\n",
+      "sha256": "8240e730a223eb837f693bc194e08d696f2a737d82bd906da987725909a8b7d0",
+      "rust_check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n"
+      },
+      "retained781_check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "yes\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "existing-direct-int-alias",
+      "source": "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic = json.decode(\"42\")?\n  let selected = match dynamic {\n    value is C => f\"{value + 1}\"\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n",
+      "sha256": "79f7553c961219f00823d056a65919e63fb42fe6087e2f30d525f6be9ca34a56",
+      "rust_check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.01s)\n"
+      },
+      "retained781_check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "43\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "existing-direct-bool-alias",
+      "source": "type A = Str\ntype B = Str\ntype C = Int\ntype Flag = Bool\nproc witness() [error] {\n  let dynamic = json.decode(\"true\")?\n  let selected = match dynamic {\n    value is Bool => f\"{value}\"\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n",
+      "sha256": "fe30488edc1d3979459e4da879a0b8f07a137967bbd5fae56938482ebbac24bd",
+      "rust_check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.01s)\n"
+      },
+      "retained781_check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "true\n",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "existing-direct-float-alias",
+      "source": "type A = Str\ntype B = Str\ntype C = Int\ntype Ratio = Float\nproc witness() [error] {\n  let dynamic = json.decode(\"1.5\")?\n  let selected = match dynamic {\n    value is Float => f\"{value}\"\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n",
+      "sha256": "6f76f78cde61055ca24673cc0d461b515745e0bf735032f77171326c89bc32bf",
+      "rust_check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      "retained781_check": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n"
+      },
+      "rust_run": {
+        "status": 0,
+        "stdout": "1.5\n",
+        "stderr": ""
+      }
+    }
+  ],
+  "reference_xsh_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+  "reference_xsht_sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+  "retained781_xsht_sha256": "af59788ea9538746852553bc6587cc3bd3aa213fe958095ee28cc288b0fe13ed",
+  "retained781_source": "781550737e2086ba01a4cb55d1d56ea2b270770e"
+}
