@@ -44,7 +44,7 @@ pub const Uses = struct {
     facts: *const check.Facts,
     diags: *diag.List,
     bindings: std.AutoHashMapUnmanaged(check.Ref, Origin) = .empty,
-    reported: std.AutoArrayHashMapUnmanaged(Span, void) = .empty,
+    reported: std.array_hash_map.Auto(Span, void) = .empty,
 
     pub const Error = error{OutOfMemory};
     const concrete_element = "this use requires a concrete element type";

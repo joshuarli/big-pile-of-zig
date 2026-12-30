@@ -56,7 +56,7 @@ pub const List = struct {
     }
 
     pub fn fmt(self: *List, comptime format: []const u8, args: anytype) error{OutOfMemory}![]const u8 {
-        return std.fmt.allocPrint(self.arena, format, args);
+        return self.arena.print(format, args);
     }
 
     /// Gives `finding` the edit, the help that names it and, when the edited line
@@ -66,10 +66,10 @@ pub const List = struct {
         edited.help = if (edit.replacement.len == 0) message else try self.fmt("{s} -> {s}", .{ message, edit.replacement });
         edited.fix_edit = edit;
         const text = source.text;
-        const start = if (std.mem.lastIndexOfScalar(u8, text[0..edit.span.start], '\n')) |newline| newline + 1 else 0;
-        const end = std.mem.indexOfScalarPos(u8, text, edit.span.end, '\n') orelse text.len;
+        const start = if (std.mem.findScalarLast(u8, text[0..edit.span.start], '\n')) |newline| newline + 1 else 0;
+        const end = std.mem.findScalarPos(u8, text, edit.span.end, '\n') orelse text.len;
         const line = std.mem.trim(u8, try self.fmt("{s}{s}{s}", .{ text[start..edit.span.start], edit.replacement, text[edit.span.end..end] }), " \t\r\n");
-        if (line.len != 0 and std.mem.indexOfScalar(u8, line, '\n') == null)
+        if (line.len != 0 and std.mem.findScalar(u8, line, '\n') == null)
             edited.additional_help = try self.arena.dupe([]const u8, &.{try self.fmt("the line becomes: `{s}`", .{line})});
         return edited;
     }
