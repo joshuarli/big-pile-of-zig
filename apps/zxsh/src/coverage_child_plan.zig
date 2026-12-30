@@ -5,6 +5,7 @@ const std = @import("std");
 const ast = @import("ast.zig");
 const base = @import("coverage_child_run.zig");
 const child = @import("coverage_child_events.zig");
+const Trace = @import("xsht_trace.zig").Trace;
 const ir = @import("ir.zig");
 const loader = @import("loader.zig");
 const sites = @import("coverage_sites.zig");
@@ -293,9 +294,57 @@ pub const Plan = struct {
     }
 };
 
-pub fn publish(arena: Allocator, io: std.Io, dir: []const u8, events: *const child.Events) !void {
+/// A failing child can unwind frames and workers along unqualified trace
+/// paths. Preserve that real exit and publish no rich receipt until those
+/// lifecycle paths have independent oracle evidence. The strict parent
+/// branch-free collector has its own original publication route.
+pub fn finishAndPublish(arena: Allocator, dir: []const u8, events: *child.Events, trace: *Trace, entry: Span, status: u8) !bool {
+    if (status != 0) return false;
+    if ((trace.coverage orelse return error.IncompleteCoverage) != events) return error.IncompleteCoverage;
+    try trace.finish("script.exit", "script", null, events.source, entry, trace.script, .none, null);
     // The external reader opts in to this wire. Do not pass these rows
     // through or broaden the parent runner's deliberately strict v1 decoder.
     const payload = try events.render(true);
-    try base.publishRendered(arena, io, dir, payload);
+    try base.publishRendered(arena, trace.io, dir, payload);
+    return true;
+}
+
+test "failed rich child keeps its status and publishes no receipt" {
+    const testing = std.testing;
+    var memory: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    const source = try Source.init(arena, "child.xsh", "assert true\n");
+    const entry: Span = .{ .start = 0, .end = 11 };
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const cwd = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const directory = try std.fs.path.join(arena, &.{ cwd, "receipt" });
+    for ([_]child.Mode{ .legacy, .counted_v1 }) |mode| {
+        var events = try child.Events.init(arena, source, mode);
+        var trace: Trace = .{
+            .io = testing.io,
+            .cwd = cwd,
+            .output = .init(arena),
+            .limit = 0,
+            .format = .jsonl,
+            .raw = false,
+            .coverage = &events,
+        };
+        defer trace.output.deinit();
+        trace.script = try trace.begin("script.enter", "script", null, source, entry, null, .none);
+        const before = trace.count;
+        for ([_]u8{ 2, 3, 70, 130, 255 }) |status| {
+            try testing.expect(!try finishAndPublish(arena, directory, &events, &trace, entry, status));
+            try testing.expectEqual(before, trace.count);
+            try testing.expectError(error.FileNotFound, tmp.dir.statFile(testing.io, "receipt", .{}));
+        }
+        // Even a known incomplete event stream must not replace a real
+        // nonzero exit with a receipt failure.
+        trace.rejectCoverage();
+        try testing.expect(!try finishAndPublish(arena, directory, &events, &trace, entry, 3));
+        try testing.expectEqual(before, trace.count);
+        try testing.expectError(error.IncompleteCoverage, finishAndPublish(arena, directory, &events, &trace, entry, 0));
+        try testing.expectError(error.FileNotFound, tmp.dir.statFile(testing.io, "receipt", .{}));
+    }
 }

@@ -1200,8 +1200,7 @@ pub fn runScript(initial: Options) !u8 {
                 return 4;
             };
             if (child_trace) |*trace| {
-                try trace.finish("script.exit", "script", null, p.source, rich_plan.?.entry, trace.script, .none, null);
-                child_plan.publish(options.arena, options.io, coverage_dir.?, &events.?) catch |failure| {
+                _ = child_plan.finishAndPublish(options.arena, coverage_dir.?, &events.?, trace, rich_plan.?.entry, status) catch |failure| {
                     try w.print("err: failed to publish child coverage: {s}\n", .{@errorName(failure)});
                     try w.flush();
                     // A receipt failure must not turn a failed script into a

@@ -28,7 +28,11 @@ graph, not a second independent product build. Hold promotion separately.
   allocation error leaves no trace file. Only a completed bounded buffer is
   handed to the existing exclusive writer; a file write error removes its
   partial file. A failed script status is not converted into receipt success
-  or replaced by a receipt I/O error. Ordinary events and replay selection
+  or replaced by a receipt I/O error. Nonzero rich results publish no receipt,
+  because the real live worker can bypass job.end when runItem fails, and
+  unwind does not independently guarantee every stage exit. A live worker
+  returning an error also invalidates rich accumulation in case the outer
+  route handles it. Ordinary events and replay selection
   are unchanged; rich workers stay live, including quiet Bytes callsites,
   so legacy order is not reconstructed from worker timestamps after joining.
 - The new no-op dispatches exist only for actual written loop-entry and
@@ -76,5 +80,15 @@ graph, not a second independent product build. Hold promotion separately.
    semantic stdout or wire when trace opted in. Do not manufacture trace
    JSON as test harness evidence. Report any failed exact branch and preserve
    all raw receipts before considering another run.
+6. Run the selected exact unit `failed rich child keeps its status and
+   publishes no receipt`. Also derive two direct runtime-negative scripts
+   from the unchanged 260-byte oracle: (a) replace only the final list
+   assertion's `[2, 2, 2]` with `[3, 2, 2]`; (b) change only the worker
+   callback's Bytes unpack width from 1 to 2 (leave the loop intact).
+   Require same real nonzero status under clean non-coverage Rust and ZXSH,
+   then the same candidate status with rich opt-in, and no receipt file or
+   new receipt directory. Preserve actual stderr and exact derived hashes;
+   no claims of Rust failure-receipt parity. Strict parent v1 failure output
+   remains independently governed by its prior path.
 
 This plan does not change pins, held release conditions, or package behavior.

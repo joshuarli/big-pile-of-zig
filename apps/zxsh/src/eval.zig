@@ -3655,6 +3655,12 @@ const ParallelWorker = struct {
         if (worker.stage.trace_root) |parent| {
             const index = worker.stage.first_index + worker.index;
             const span = worker.stage.child_trace_span orelse worker.stage.span;
+            // The ordinary trace path can omit job.end on error. Such a
+            // partial child receipt has not been independently qualified,
+            // even when the stage later returns through a handled transfer.
+            errdefer if (worker.machine.host.trace) |trace| {
+                if (trace.coverage != null) trace.rejectCoverage();
+            };
             try worker.machine.traceJob(true, index, span, parent);
             try worker.runItem(slots);
             return worker.machine.traceJob(false, index, span, parent);
