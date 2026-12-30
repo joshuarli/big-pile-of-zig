@@ -1,16 +1,16 @@
-name: Zig 0.18 section fields discovery-only proof
+name: Zig 0.18 section fields discovery-only proof (bounded acquisition)
 
 # Inert until the exact review commit is approved and this unique ref created.
 on:
   push:
-    branches: [proof/zig18-section-fields-discovery]
+    branches: [proof/zig18-section-fields-discovery-acquisition]
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: zig18-section-fields-discovery
+  group: zig18-section-fields-discovery-acquisition
   cancel-in-progress: false
 
 defaults:
@@ -58,7 +58,7 @@ jobs:
         run: |
           mkdir -p receipt inputs work
           printf 'HOLD\n' > receipt/disposition
-          test "$GITHUB_REF" = refs/heads/proof/zig18-section-fields-discovery
+          test "$GITHUB_REF" = refs/heads/proof/zig18-section-fields-discovery-acquisition
           test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
           test "$(git -C candidate rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
@@ -91,12 +91,12 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18213505278/zip" >inputs/prior-package-api-discovery.zip
           python3 -I -B driver/.github/proof/zig18-section-fields/check_previous_package_api.py inputs/prior-package-api-discovery.zip inputs/expected.steps | tee receipt/prior-package-api-admission.txt
           fetch() {
-            local file=$1 bytes=$2 sha=$3 url=$4
-            curl --proto '=https' -fsSL --max-time 90 -o "inputs/$file" "$url"
+            local file=$1 bytes=$2 sha=$3 url=$4 transport_seconds=${5:-90}
+            curl --proto '=https' -fsSL --max-time "$transport_seconds" -o "inputs/$file" "$url"
             test "$(wc -c <"inputs/$file")" = "$bytes"
             printf '%s  %s\n' "$sha" "$file" >>inputs/SHA256SUMS
           }
-          fetch dev.tar.xz 57622228 261029d23b9fcfa9d8f5f6addac84b3527e76c539f2e5529ad001d42b0f027ab 'https://ziglang.org/builds/zig-x86_64-linux-0.18.0-dev.2026+93ba569b8.tar.xz'
+          fetch dev.tar.xz 57622228 261029d23b9fcfa9d8f5f6addac84b3527e76c539f2e5529ad001d42b0f027ab 'https://ziglang.org/builds/zig-x86_64-linux-0.18.0-dev.2026+93ba569b8.tar.xz' 180
           fetch translate-c.tar.gz 160674 d4e9c91a43c664cae1fafebe98b787a3d588cd510b5fe763ce3c47bb9da12055 'https://codeberg.org/ziglang/translate-c/archive/97e75c54c6a70c7edd0f80ed138c7501f7e6bfdb.tar.gz'
           fetch aro.tar.gz 985945 52846b9446b81326f71c055db28a97c6cdd0ed0e5b97d27c319c8f6cb014f4c4 'https://codeberg.org/ziglang/arocc/archive/fdc1952d75806512b1230095b37129f21903876c.tar.gz'
           printf '%s  %s\n' 09770d785e66c831456e17d200209031a90b3a87a75062ac409db211a6e917bb prior-provider.zip e27cd32eb97b4a5bcc689f587b8ceca212a8390ea0c736d014b0ed3a4b450bca expected.steps 142231c7dba284332a8fa38345ee3cd6c0e22a04218d95ea047a7cf4860dfc3e prior-discovery.zip 735082c438728385f48edbf0d154c35fdeb6aec48ea4866754a42e8664409002 prior-package-api-discovery.zip >>inputs/SHA256SUMS
@@ -135,7 +135,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: zig18-section-fields-discovery
+          name: zig18-section-fields-discovery-acquisition
           path: receipt/
           retention-days: 14
           include-hidden-files: true
