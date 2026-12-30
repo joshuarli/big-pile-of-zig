@@ -287,7 +287,18 @@ const Environment = struct {
 
 const RuntimeTrace = @import("xsht_trace.zig").Trace;
 
+// Test-only observations at the shared canonical report and driver boundaries.
+// No fixture or normal runtime can select the experimental reference path.
+const ScopeCompletionProbe = struct {
+    disable_specialization: bool = false,
+    stop_after_completion: bool = false,
+    fail_report: ?usize = null,
+    reports: usize = 0,
+    specialized: usize = 0,
+};
+
 pub const Host = struct {
+    scope_completion_probe: if (builtin.is_test) ?*ScopeCompletionProbe else void = if (builtin.is_test) null else {},
     gpa: std.mem.Allocator,
     io: std.Io,
     out: *std.Io.Writer,
@@ -2265,6 +2276,256 @@ test "scalar dispatch corridor splits hot scope events from the cold evaluator" 
         try testing.expectError(error.OutOfMemory, machine.runInstructions());
         try testing.expectEqual(@as(u32, 1), machine.frames.items[0].pc);
         try testing.expectEqual(@as(usize, 0), machine.cleanups.items.len);
+    }
+}
+
+test "nested empty scope specialization matches actual generic report and failure state" {
+    const testing = std.testing;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const memory = arena.allocator();
+    const env = std.process.Environ.Map.init(memory);
+    var output = std.Io.Writer.Allocating.init(memory);
+    const code = [_]ir.Inst{
+        .{ .op = .scope_enter },
+        .{ .op = .scope_enter },
+        .{ .op = .scope_leave },
+        .{ .op = .halt },
+    };
+    const functions = [_]ir.Function{.{ .name = "entry", .kind = .entry, .params = 0, .ret = .unit, .slots = .{ .start = 0, .len = 1 }, .code = .{ .start = 0, .len = code.len } }};
+    var program: ir.Program = undefined;
+    program.functions = &functions;
+    program.code = &code;
+    program.slot_types = &.{.int};
+
+    // With the same real driveLocal and fresh canonical unwind, stop both
+    // execution arms precisely before the next original instruction.
+    for ([_]usize{ 1, 2, 5 }) |depth| {
+        for ([_]?usize{ null, 1 }) |fail_report| {
+            for ([_]bool{ false, true }) |disable| {
+                var probe: ScopeCompletionProbe = .{ .disable_specialization = disable, .stop_after_completion = true, .fail_report = fail_report };
+                var machine: Machine = .{
+                    .arena = memory, .heap = memory, .p = program,
+                    .host = .{
+                        .scope_completion_probe = &probe,
+                        .io = testing.io, .gpa = memory, .env = &env, .out = &output.writer, .err = &output.writer,
+                        .source = try Source.init(memory, "nested-scope.xsh", ""), .args = &.{}, .executable = "zxsh",
+                    },
+                };
+                try machine.frames.append(memory, .{ .func = 0, .base = 0, .pc = 2, .ret_slot = ir.none, .call_span = ir.none, .cleanup_base = 0 });
+                try machine.stack.append(memory, .{ .int = 41 });
+                for (0..depth) |i| {
+                    try machine.cleanups.append(memory, .{ .scope = .{ .label_span = @intCast(i) } });
+                    // A real registered outer action is below the innermost
+                    // marker; neither driver may process or discard it.
+                    if (i == 0 and depth > 1) try machine.cleanups.append(memory, .{ .action = 0 });
+                }
+                const leave = try machine.runInstructions();
+                try testing.expect(leave == .scope);
+                try testing.expectEqual(@as(u32, 3), machine.frames.items[0].pc);
+                try machine.beginUnwind(.{ .scope = leave.scope }, 0);
+                try testing.expectEqual(!disable and depth > 1, machine.freshNestedScope());
+                if (fail_report != null) {
+                    // Test-only injected error at the same canonical report
+                    // seam: pinned Writer.writeAll("") itself cannot fail.
+                    try testing.expectError(error.WriteFailed, machine.driveLocal());
+                    try testing.expectEqual(@as(usize, 1), machine.unwinds.items.len);
+                    try testing.expect(!machine.unwinds.items[0].scope_prepared);
+                    try testing.expectEqual(@as(usize, 1), probe.reports);
+                } else {
+                    try testing.expectEqual(@as(?u8, null), try machine.driveLocal());
+                    try testing.expectEqual(@as(usize, 0), machine.unwinds.items.len);
+                    try testing.expectEqual(@as(usize, if (depth == 1) 2 else 1), probe.reports);
+                }
+                const popped = fail_report == null or depth > 1;
+                const expected = depth + @as(usize, @intFromBool(depth > 1)) - @as(usize, @intFromBool(popped));
+                try testing.expectEqual(expected, machine.cleanups.items.len);
+                if (depth > 1) {
+                    try testing.expect(machine.cleanups.items[0] == .scope);
+                    try testing.expect(machine.cleanups.items[1] == .action);
+                    try testing.expectEqual(@as(u32, 0), machine.cleanups.items[1].action);
+                }
+                try testing.expectEqual(@as(usize, @intFromBool(!disable and depth > 1)), probe.specialized);
+                try testing.expectEqual(@as(u32, 3), machine.frames.items[0].pc);
+                try testing.expectEqual(@as(i64, 41), machine.stack.items[0].int);
+                try testing.expectEqual(@as(usize, 0), machine.labeled_scopes);
+                try testing.expectEqual(@as(usize, 0), machine.owned_hosts);
+            }
+        }
+    }
+    try testing.expectEqualStrings("", output.written());
+}
+
+test "nested empty scope admission preserves allocation and rejects nonlocal state" {
+    const testing = std.testing;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const memory = arena.allocator();
+    const env = std.process.Environ.Map.init(memory);
+    var output = std.Io.Writer.Allocating.init(memory);
+    var code = [_]ir.Inst{
+        .{ .op = .scope_enter },
+        .{ .op = .scope_enter },
+        .{ .op = .scope_leave },
+        .{ .op = .halt },
+    };
+    const functions = [_]ir.Function{.{ .name = "entry", .kind = .entry, .params = 0, .ret = .unit, .slots = .{ .start = 0, .len = 1 }, .code = .{ .start = 0, .len = code.len } }};
+    var program: ir.Program = undefined;
+    program.functions = &functions;
+    program.code = &code;
+    program.slot_types = &.{.int};
+    var probe: ScopeCompletionProbe = .{};
+    var machine: Machine = .{
+        .arena = memory, .heap = memory, .p = program,
+        .host = .{
+            .scope_completion_probe = &probe,
+            .io = testing.io, .gpa = memory, .env = &env, .out = &output.writer, .err = &output.writer,
+            .source = try Source.init(memory, "scope-admit.xsh", ""), .args = &.{}, .executable = "zxsh",
+        },
+    };
+    try machine.frames.append(memory, .{ .func = 0, .base = 0, .pc = 2, .ret_slot = ir.none, .call_span = ir.none, .cleanup_base = 0 });
+    try machine.stack.append(memory, .{ .int = 41 });
+    try machine.cleanups.append(memory, .{ .scope = .{} });
+    try machine.cleanups.append(memory, .{ .scope = .{} });
+    // Canonical append remains the first allocation, with the same advanced
+    // PC and both markers retained when the allocation is refused.
+    for ([_]bool{ false, true }) |disable| {
+        probe.disable_specialization = disable;
+        machine.frames.items[0].pc = 2;
+        const leave = try machine.runInstructions();
+        try testing.expect(leave == .scope);
+        var failing = testing.FailingAllocator.init(memory, .{ .fail_index = 0 });
+        machine.heap = failing.allocator();
+        try testing.expectError(error.OutOfMemory, machine.beginUnwind(.{ .scope = leave.scope }, 0));
+        machine.heap = memory;
+        try testing.expectEqual(@as(u32, 3), machine.frames.items[0].pc);
+        try testing.expectEqual(@as(usize, 2), machine.cleanups.items.len);
+        try testing.expectEqual(@as(usize, 0), machine.unwinds.items.len);
+    }
+    probe.disable_specialization = false;
+    const leave = Machine.leaveInstructionScope(machine.slotsOf(machine.frames.items[0]), code[2]);
+    try machine.beginUnwind(.{ .scope = leave.scope }, 0);
+    try testing.expect(machine.freshNestedScope());
+    inline for (.{ "wait_stopped", "shutdown_handled", "stop_escalated", "stop_raised", "signal_due", "signal_sent", "return_cut", "pipeline_cut", "beside_stage" }) |field| {
+        @field(machine, field) = true;
+        try testing.expect(!try machine.finishFreshNestedScope());
+        @field(machine, field) = false;
+    }
+    inline for (.{ "script", "inline_caller", "module_parent", "module_root", "hook_for" }) |field| {
+        @field(machine, field) = &machine;
+        try testing.expect(!try machine.finishFreshNestedScope());
+        @field(machine, field) = null;
+    }
+    inline for (.{ "parallel_depth", "owned_hosts", "labeled_scopes" }) |field| {
+        @field(machine, field) = 1;
+        try testing.expect(!try machine.finishFreshNestedScope());
+        @field(machine, field) = 0;
+    }
+    machine.unwinds.items[0].scope_prepared = true;
+    try testing.expect(!try machine.finishFreshNestedScope());
+    machine.unwinds.items[0].scope_prepared = false;
+    machine.unwinds.items[0].mode.scope.transfer = true;
+    try testing.expect(!try machine.finishFreshNestedScope());
+    machine.unwinds.items[0].mode.scope.transfer = false;
+    machine.unwinds.items[0].active = true;
+    try testing.expect(!try machine.finishFreshNestedScope());
+    machine.unwinds.items[0].active = false;
+    // A frame boundary below the top marker does not license looking at a
+    // marker belonging to the caller.
+    machine.frames.items[0].cleanup_base = 1;
+    machine.unwinds.items[0].base = 1;
+    try testing.expect(!try machine.finishFreshNestedScope());
+    machine.frames.items[0].cleanup_base = 0;
+    machine.unwinds.items[0].base = 0;
+    for ([_]Cleanup{ .{ .action = 0 }, .{ .context = 0 }, .{ .scope = .{ .label = .empty } } }) |top| {
+        machine.cleanups.items[1] = top;
+        try testing.expect(!try machine.finishFreshNestedScope());
+    }
+    var owned: OwnedResource = .{ .value = .none, .next = null };
+    machine.cleanups.items[1] = .{ .scope = .{ .hosts = &owned } };
+    try testing.expect(!try machine.finishFreshNestedScope());
+    machine.cleanups.items[1] = .{ .scope = .{} };
+    for ([_]ir.Inst{
+        .{ .op = .scope_leave, .b = ir.scope_value },
+        .{ .op = .scope_leave, .c = ir.scope_return },
+        .{ .op = .scope_leave, .c = ir.scope_transfer },
+        .{ .op = .scope_leave, .d = 0 },
+        .{ .op = .inc },
+    }) |inst| {
+        code[2] = inst;
+        try testing.expect(!try machine.finishFreshNestedScope());
+    }
+    code[2] = .{ .op = .scope_leave };
+    var bits = [_]u8{0};
+    machine.host.test_coverage = .{ .code = &code, .bits = &bits };
+    try testing.expect(!try machine.finishFreshNestedScope());
+    machine.host.test_coverage = null;
+    var trace: RuntimeTrace = .{ .io = testing.io, .cwd = ".", .output = .init(memory), .limit = 1, .format = .jsonl, .raw = true };
+    machine.host.trace = &trace;
+    try testing.expect(!try machine.finishFreshNestedScope());
+    machine.host.trace = null;
+    const deadline = Machine.timeoutDeadline(testing.io, 0).?;
+    machine.inherited_deadline = deadline;
+    try testing.expect(!try machine.finishFreshNestedScope());
+    machine.inherited_deadline = null;
+    var stage: ParallelStage = .{ .parent = &machine, .slots = &.{}, .input = &.{}, .output = &.{}, .function = 0, .span = 0, .outer = null, .signal_answered = true };
+    var worker: ParallelWorker = .{ .stage = &stage, .machine = machine, .arena = .init(memory), .environment = .{ .base = &env } };
+    defer worker.arena.deinit();
+    machine.parallel_worker = &worker;
+    try testing.expect(!try machine.finishFreshNestedScope());
+    machine.parallel_worker = null;
+    {
+        defer shutdown.clear();
+        shutdown.record(@intFromEnum(std.posix.SIG.TERM));
+        try testing.expect(!try machine.finishFreshNestedScope());
+        shutdown.escalation.store(@intFromEnum(std.posix.SIG.TERM), .release);
+        shutdown.primary.store(0, .release);
+        try testing.expect(!try machine.finishFreshNestedScope());
+    }
+    try testing.expectEqual(@as(u32, 3), machine.frames.items[0].pc);
+    try testing.expectEqual(@as(i64, 41), machine.stack.items[0].int);
+    try testing.expectEqual(@as(usize, 2), machine.cleanups.items.len);
+    try testing.expectEqual(@as(usize, 1), machine.unwinds.items.len);
+    try testing.expectEqual(@as(usize, 0), probe.reports);
+    try testing.expectEqual(@as(usize, 0), probe.specialized);
+    try testing.expect(try machine.finishFreshNestedScope());
+    try testing.expectEqual(@as(usize, 1), probe.reports);
+    try testing.expectEqual(@as(usize, 1), probe.specialized);
+}
+
+test "nested empty scope source programs match canonical evaluator" {
+    const testing = std.testing;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const memory = arena.allocator();
+    const env = std.process.Environ.Map.init(memory);
+    const cases = [_][]const u8{
+        "var total = 0\nfor i in range(16) { total += i }\nassert total == 120\n",
+        "let data = b\"abc\"\nvar total = 0\nfor byte in data { total += byte }\nassert total == 294\n",
+        "let data = b\"abc\"\nvar at = 0\nvar total = 0\nwhile at < data.len() {\n total += data.byte_at(at) ?? 0\n at += 1\n}\nassert total == 294\n",
+    };
+    for (cases) |text| {
+        const prepared = try @import("zxsh.zig").prepare(memory, "scope-source.xsh", text, .run);
+        try testing.expect(prepared == .program);
+        var reference_reports: usize = 0;
+        for ([_]bool{ true, false }) |disable| {
+            var output: std.Io.Writer.Allocating = .init(memory);
+            var probe: ScopeCompletionProbe = .{ .disable_specialization = disable };
+            const host: Host = .{
+                .scope_completion_probe = &probe,
+                .io = testing.io, .gpa = testing.allocator, .env = &env, .out = &output.writer, .err = &output.writer,
+                .source = prepared.program.source, .args = &.{}, .executable = "zxsh",
+            };
+            try testing.expectEqual(@as(u8, 0), try run(memory, host, prepared.program.ir));
+            try testing.expectEqualStrings("", output.written());
+            if (disable) {
+                try testing.expectEqual(@as(usize, 0), probe.specialized);
+                reference_reports = probe.reports;
+            } else {
+                try testing.expect(probe.specialized > 0);
+                try testing.expectEqual(reference_reports, probe.reports);
+            }
+        }
     }
 }
 
@@ -23233,6 +23494,12 @@ const Machine = struct {
     /// Reports what the cleanup of the blocks met first.
     fn endBlocks(self: *Machine, job: *Unwind) Error!void {
         try self.endBlock(job);
+        if (builtin.is_test) if (self.host.scope_completion_probe) |probe| {
+            probe.reports += 1;
+            // Pinned Writer.writeAll("") does not invoke write. This synthetic
+            // seam checks progress/error ordering in BOTH actual driver paths.
+            if (probe.fail_report) |report_index| if (report_index == probe.reports) return error.WriteFailed;
+        };
         try self.host.err.writeAll(job.blocks_met.report);
         job.blocks_met = .{};
     }
@@ -26028,11 +26295,93 @@ const Machine = struct {
         return stopped;
     }
 
+    // Only the actual freshly appended, ordinary nested-scope unwind may
+    // take this path. No opcode, slot, originating PC, allocation, report or
+    // cancellation checkpoint is replaced. The generic driver remains
+    // authoritative for every declined state.
+    fn freshNestedScope(self: *const Machine) bool {
+        if (builtin.is_test) if (self.host.scope_completion_probe) |probe| {
+            if (probe.disable_specialization) return false;
+        };
+        if (self.unwinds.items.len != 1 or self.frames.items.len == 0) return false;
+        const job = &self.unwinds.items[0];
+        if (job.mode != .scope) return false;
+        const leave = job.mode.scope;
+        if (leave.value != ir.none or leave.result != ir.none or leave.failing or leave.transfer or leave.returning) return false;
+        if (job.owner != self.frames.items.len - 1 or job.active or job.cleanup or job.held or job.looked or
+            job.scope_prepared or job.phase != .blocks or job.with_error or job.first != null or
+            job.block_met.any or job.block_met.report.len != 0 or job.blocks_met.any or job.blocks_met.report.len != 0 or
+            job.interrupted != null or job.recovery != null or job.recovery_depth != 0 or
+            job.saved_pc != 0 or job.action_temps.start != 0 or job.action_temps.len != 0 or
+            job.action_base != 0 or job.cleanup_span != null or job.entry_defer_span != null or
+            job.error_base != std.math.maxInt(usize)) return false;
+        const frame = self.frames.items[job.owner];
+        if (frame.func >= self.p.functions.len or frame.pc == 0 or frame.cleanup_base != job.base or
+            frame.recovery != null or frame.left_recoveries != null or frame.stream != null or frame.stream_close_action != null or
+            self.outer_recoveries.items.len != 0) return false;
+        const f = self.p.functions[frame.func];
+        if (frame.pc >= f.code.len or f.code.start >= self.p.code.len or frame.pc - 1 >= self.p.code.len - f.code.start) return false;
+        const inst = self.p.code[f.code.start + frame.pc - 1];
+        if (inst.op != .scope_leave or inst.b != 0 or inst.c != 0 or inst.d != ir.none) return false;
+
+        if (self.wait_stopped or self.hook_ended != null or self.hook_frame != null or self.hook_for != null or
+            self.script != null or self.inline_caller != null or self.module_parent != null or self.module_root != null or
+            self.delegation != null or self.beside_stage or self.copied_from != null or self.parallel_worker != null or
+            self.parallel_depth != 0 or self.deadlines.items.len != 0 or self.inherited_deadline != null or
+            self.host.trace != null or self.host.test_coverage != null or self.owned_hosts != 0 or self.labeled_scopes != 0 or
+            self.shutdown_handled or self.stop_escalated or self.stop_raised or self.shutdown_exit != null or
+            self.escalation_reported or self.hook_failed or self.exit_failed or self.item_failed or self.hook_end != null or
+            self.outcome != .open or self.signal_due or self.signal_sent or self.cut != null or self.return_cut or self.pipeline_cut or
+            self.failure != null or self.scope_failure != null or self.hook_error != null or self.hook_failure != null or
+            shutdown.requested() or shutdown.escalation.load(.acquire) != 0) return false;
+        if (self.host.scripts) |scripts| if (scripts.clock != null) return false;
+
+        const len = self.cleanups.items.len;
+        if (job.base >= len or len - job.base < 2) return false;
+        const top = self.cleanups.items[len - 1];
+        if (top != .scope or top.scope.label != null or top.scope.hosts != null) return false;
+        // Equivalent to inBlock(job.*) for ordinary scope mode, but stop as
+        // soon as the second frame-local marker is found. A singleton must
+        // still run the generic before-pop report/own-phase transition.
+        var i = len - 1;
+        while (i > job.base) {
+            i -= 1;
+            if (self.cleanups.items[i] == .scope) return true;
+        }
+        return false;
+    }
+
+    fn finishFreshNestedScope(self: *Machine) Error!bool {
+        if (!self.freshNestedScope()) return false;
+        const job = &self.unwinds.items[0];
+        if (builtin.is_test) if (self.host.scope_completion_probe) |probe| {
+            probe.specialized += 1;
+        };
+        // Match the exact generic nested branch, including the progressed
+        // job/cleanup state on either error. In particular, don't remove the
+        // actual unwind until endBlocks has returned normally.
+        job.scope_prepared = true;
+        const item = self.cleanups.pop().?;
+        self.notePoppedCleanup(item);
+        try self.endBlock(job);
+        job.scope_prepared = false;
+        self.releaseCleanup(item);
+        try self.endBlocks(job);
+        _ = self.unwinds.pop();
+        return true;
+    }
+
     fn driveLocal(self: *Machine) (Error || error{Failed})!?u8 {
         while (true) {
             if (self.beside_stage and self.hook_frame == null) return 0;
             if (self.delegation) |task| if (task.state == .running) return null;
+            if (builtin.is_test) if (self.host.scope_completion_probe) |probe| {
+                // Inspect the completed canonical transition before the next
+                // instruction. Program tests leave this stop disabled.
+                if (probe.stop_after_completion and probe.reports != 0 and self.unwinds.items.len == 0) return null;
+            };
             if (self.unwinds.items.len != 0 and !self.unwinds.items[self.unwinds.items.len - 1].active and !self.unwinds.items[self.unwinds.items.len - 1].held) {
+                if (try self.finishFreshNestedScope()) continue;
                 const index = self.unwinds.items.len - 1;
                 var job = self.unwinds.items[index];
                 var done = self.cleanups.items.len == job.base;
