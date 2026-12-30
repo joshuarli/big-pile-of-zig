@@ -55,6 +55,9 @@ pub const SpawnOptions = struct {
     stdout: Stream = .pipe,
     stderr: Stream = .pipe,
     inherited_file: ?Io.File = null,
+    /// One additional internal native-runner socket. It must already be
+    /// CLOEXEC, remain caller-owned, and not alias any ordinary descriptor.
+    private_inherited_socket: ?Io.File = null,
     process_group: ProcessGroup = .new,
     new_session: bool = false,
     controlling_tty: ?Io.File = null,
@@ -180,6 +183,90 @@ pub const Output = struct {
     }
 };
 
+fn samePrivateExecutable(fd: fd_t) bool {
+    if (comptime builtin.os.tag != .linux) return false;
+    const linux = std.os.linux;
+    const descriptor_flags = c.fcntl(fd, c.F.GETFD);
+    const open_flags = c.fcntl(fd, c.F.GETFL);
+    if (fd < 3 or descriptor_flags < 0 or descriptor_flags & c.FD_CLOEXEC == 0 or open_flags < 0) return false;
+    const open: linux.O = @bitCast(@as(u32, @intCast(open_flags)));
+    if (!open.PATH) return false;
+    const own = c.open("/proc/self/exe", .{ .PATH = true, .CLOEXEC = true });
+    if (own < 0) return false;
+    defer _ = c.close(own);
+    const requested: linux.STATX = .{ .TYPE = true, .INO = true };
+    var left: linux.Statx = undefined;
+    var right: linux.Statx = undefined;
+    if (posix.errno(c.statx(own, "", 0x1000, requested, &left)) != .SUCCESS or
+        posix.errno(c.statx(fd, "", 0x1000, requested, &right)) != .SUCCESS) return false;
+    if (!left.mask.TYPE or !left.mask.INO or !right.mask.TYPE or !right.mask.INO or left.ino == 0 or right.ino == 0) return false;
+    return left.mode & 0o170000 == 0o100000 and right.mode & 0o170000 == 0o100000 and
+        left.ino == right.ino and left.dev_major == right.dev_major and left.dev_minor == right.dev_minor;
+}
+
+fn validPrivateSocket(options: SpawnOptions, fd: fd_t) bool {
+    if (comptime builtin.os.tag != .linux) return false;
+    const linux = std.os.linux;
+    if (fd < 3 or options.executable_fd == null or options.executable_fd == fd or options.landlock_ruleset != null or
+        !samePrivateExecutable(options.executable_fd.?)) return false;
+    if (options.cpu_scope) |scope| if (scope.directory == fd) return false;
+    for ([_]?Io.File{ options.inherited_file, options.controlling_tty, options.foreground_tty, options.landlock_ruleset }) |file| {
+        if (file) |value| if (value.handle == fd) return false;
+    }
+    for ([_]Stream{ options.stdin, options.stdout, options.stderr }) |stream| {
+        if (stream == .file and stream.file.handle == fd) return false;
+    }
+    const flags = c.fcntl(fd, c.F.GETFD);
+    if (flags < 0 or flags & c.FD_CLOEXEC == 0) return false;
+    var kind: c_int = 0;
+    var size: c.socklen_t = @sizeOf(c_int);
+    if (c.getsockopt(fd, c.SOL.SOCKET, linux.SO.TYPE, &kind, &size) != 0 or size != @sizeOf(c_int) or
+        kind != @as(c_int, @intCast(c.SOCK.STREAM))) return false;
+    var domain: c_int = 0;
+    size = @sizeOf(c_int);
+    if (c.getsockopt(fd, c.SOL.SOCKET, linux.SO.DOMAIN, &domain, &size) != 0 or size != @sizeOf(c_int) or
+        domain != @as(c_int, @intCast(c.AF.UNIX))) return false;
+    const PeerCredentials = extern struct { pid: pid_t, uid: c.uid_t, gid: c.gid_t };
+    var cred: PeerCredentials = undefined;
+    size = @sizeOf(PeerCredentials);
+    if (c.getsockopt(fd, c.SOL.SOCKET, linux.SO.PEERCRED, &cred, &size) != 0 or size != @sizeOf(PeerCredentials)) return false;
+    // The private inherited socket is created by this spawning process,
+    // not an arbitrary received socket.
+    return cred.pid == c.getpid() and cred.uid == c.geteuid();
+}
+
+test "private socket requires an owned stream and pinned same native executable" {
+    if (comptime builtin.os.tag != .linux) return error.SkipZigTest;
+    const testing = std.testing;
+    const own = c.open("/proc/self/exe", .{ .PATH = true, .CLOEXEC = true });
+    try testing.expect(own >= 3);
+    defer _ = c.close(own);
+    const other = c.open("/dev/null", .{ .PATH = true, .CLOEXEC = true });
+    try testing.expect(other >= 3);
+    defer _ = c.close(other);
+    var ends: [2]fd_t = undefined;
+    try testing.expectEqual(posix.E.SUCCESS, descriptors.socketPair(c.AF.UNIX, c.SOCK.STREAM, 0, &ends));
+    defer {
+        _ = c.close(ends[0]);
+        _ = c.close(ends[1]);
+    }
+    const socket: Io.File = .{ .handle = ends[1], .flags = .{ .nonblocking = false } };
+    var options: SpawnOptions = .{ .argv = &.{"self"}, .executable_fd = own, .private_inherited_socket = socket };
+    try testing.expect(validPrivateSocket(options, ends[1]));
+    options.executable_fd = other;
+    try testing.expect(!validPrivateSocket(options, ends[1]));
+    options.executable_fd = null;
+    try testing.expect(!validPrivateSocket(options, ends[1]));
+    options.executable_fd = own;
+    options.inherited_file = socket;
+    try testing.expect(!validPrivateSocket(options, ends[1]));
+    options.inherited_file = null;
+    try testing.expect(!validPrivateSocket(options, other));
+    try testing.expect(c.fcntl(ends[1], c.F.SETFD, @as(c_int, 0)) >= 0);
+    defer _ = c.fcntl(ends[1], c.F.SETFD, @as(c_int, c.FD_CLOEXEC));
+    try testing.expect(!validPrivateSocket(options, ends[1]));
+}
+
 pub const Child = struct {
     gpa: Allocator,
     status: *Status,
@@ -193,6 +280,9 @@ pub const Child = struct {
         try refuseNul(options);
         if (options.new_session and options.process_group != .new) return error.Unsupported;
         if (options.landlock_ruleset) |file| if (builtin.os.tag != .linux or file.handle < 3) return error.Unsupported;
+        if (options.private_inherited_socket) |file| {
+            if (builtin.os.tag != .linux or !validPrivateSocket(options, file.handle)) return error.Unsupported;
+        }
 
         var arena_state: std.heap.ArenaAllocator = .init(gpa);
         defer arena_state.deinit();
@@ -285,6 +375,7 @@ pub const Child = struct {
             .child_fds = child_fds,
             .close_fds = all_fds[0..fd_count],
             .inherited_fd = if (options.inherited_file) |file| file.handle else null,
+            .private_inherited_fd = if (options.private_inherited_socket) |file| file.handle else null,
             .process_group = switch (options.process_group) {
                 .new => 0,
                 .inherited => null,

@@ -132,6 +132,30 @@ pub fn build(b: *std.Build) void {
     tests.root_module.addOptions("test_paths", test_paths);
     b.step("test", "Run zxsh tests").dependOn(&b.addRunArtifact(tests).step);
 
+    // These source-only native controls have no test_paths module or
+    // dependency on the shipping interpreter, tool or test-helper binary.
+    const scratch_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/scratch_unit_tests.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = imports,
+            .link_libc = true,
+        }),
+        .filters = &.{
+            "proc status streaming admission rejects incomplete and over-limit input",
+            "pre-fork peer credentials bind real worker and nested scope transfers",
+            "native executable pin rejects replacement and nonnative child",
+            "descriptor transfer rejects forged path identity and extra rights",
+            "private coverage route distinguishes options values and literal words",
+            "owned scope skips only default coverage descent and never explicit sources",
+            "empty and rejected native selections need no private scope",
+            "scratch temp base normalization is separate from private authority",
+            "coverage root exclusion retains nonselected rows and real collection",
+        },
+    });
+    b.step("test-scratch-unit", "Run source-only authenticated scratch and coverage scope controls").dependOn(&b.addRunArtifact(scratch_tests).step);
+
     const focused = b.step("test-focused", "Run zxsh tests matching -Dtest-filter");
     const filter = b.option([]const u8, "test-filter", "Test name substring for test-focused") orelse "";
     if (filter.len == 0) {

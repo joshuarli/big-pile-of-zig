@@ -2,7 +2,9 @@
 //! source-site plans. Refuse unsupported graphs before running a test.
 const std = @import("std");
 const zxsh = @import("zxsh.zig");
-const Discovery = @import("xsht_discovery.zig").Discovery;
+const discovery_mod = @import("xsht_discovery.zig");
+const Discovery = discovery_mod.Discovery;
+const runner_scratch = @import("runner_scratch.zig");
 const test_select = @import("test_select.zig");
 const coverage_report = @import("coverage_report.zig");
 const child_run = @import("coverage_child_run.zig");
@@ -18,6 +20,7 @@ arena: Allocator,
 path: ?Id = null,
 show_text: bool = false,
 root: Id = "",
+exclude_patterns: Id = "",
 files: std.StringArrayHashMapUnmanaged(*File) = .empty,
 plans: std.StringHashMapUnmanaged(Plan) = .empty,
 remaining_source: usize = zxsh.max_source_bytes,
@@ -73,6 +76,9 @@ const BranchReport = struct {
 
 const File = struct {
     source: zxsh.Source,
+    // Excluded selected sources still have authenticated runtime plans, but
+    // neither their metadata nor their observations enter the source report.
+    reported: bool = true,
     procedures: std.StringHashMapUnmanaged(u32) = .empty,
     definitions: std.AutoHashMapUnmanaged(u32, Definition) = .empty,
     procedure_hits: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -108,6 +114,18 @@ fn display(self: Coverage, absolute: Id) Id {
         if (absolute.len > self.root.len and absolute[self.root.len] == '/') return absolute[self.root.len + 1 ..];
     }
     return absolute;
+}
+
+fn excluded(self: Coverage, path: Id) bool {
+    const local = relative(path);
+    if (std.fs.path.isAbsolute(local)) return false;
+    // Callers pass the relative spelling of an absolute loaded identity.
+    // An external relative spelling is never a root-owned coverage match.
+    var parts = std.mem.splitScalar(u8, local, '/');
+    while (parts.next()) |part| {
+        if (std.mem.eql(u8, part, "..")) return false;
+    }
+    return discovery_mod.matchesExclusionPatterns(self.exclude_patterns, local);
 }
 
 fn simple(expr: *const zxsh.ast.Expr) bool {
@@ -204,7 +222,7 @@ fn register(self: *Coverage, path: Id, text: Id, origin: u32, nodes: zxsh.ast.Pr
     self.remaining_source -= text.len;
     const stored_path = try self.arena.dupe(u8, path);
     const file = try self.arena.create(File);
-    file.* = .{ .source = try zxsh.Source.init(self.arena, stored_path, text), .child_facts = child_facts };
+    file.* = .{ .source = try zxsh.Source.init(self.arena, stored_path, text), .reported = !self.excluded(stored_path), .child_facts = child_facts };
     for (nodes.stmts) |decl| {
         if (decl.kind == .use or decl.kind == .type_decl) continue;
         if (decl.kind != .func) {
@@ -321,19 +339,21 @@ fn register(self: *Coverage, path: Id, text: Id, origin: u32, nodes: zxsh.ast.Pr
     return file;
 }
 
-pub fn discover(self: *Coverage, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer) !void {
+pub fn discover(self: *Coverage, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, outer: ?runner_scratch.Context, own: ?runner_scratch.Context) !void {
     self.root = std.process.currentPathAlloc(io, self.arena) catch return error.UnsupportedCoverage;
     var discovery = try Discovery.init(self.arena, io, err);
-    const paths = try discovery.scripts(&.{}, .scripts);
-    var configs = discovery.configs.valueIterator();
-    while (configs.next()) |doc| if (doc.*) |config| {
-        if (config.section("coverage") != null) return error.UnsupportedCoverage;
-    };
+    const scope: ?runner_scratch.Context = if (outer) |context| if (context.descendant(self.root) != null) context else own else own;
+    const paths = try discovery.coverageScripts(scope);
+    // First complete authenticated default discovery and all required includes.
+    // Coverage patterns affect reporting only, never those discovery errors.
+    self.exclude_patterns = try discovery.coverageExcludes();
     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
     defer scratch.deinit();
     for (paths) |path| {
         _ = scratch.reset(.retain_capacity);
         const work = scratch.allocator();
+        const absolute = try std.fs.path.resolve(work, &.{ self.root, path });
+        if (self.excluded(self.display(absolute))) continue;
         const text = std.Io.Dir.cwd().readFileAlloc(io, path, work, .limited(zxsh.max_source_bytes)) catch |failure| switch (failure) {
             error.OutOfMemory => return error.OutOfMemory,
             else => return error.UnsupportedCoverage,
@@ -353,14 +373,18 @@ pub fn discover(self: *Coverage, io: std.Io, env: *const std.process.Environ.Map
                 .module, .standard => {},
                 else => return error.UnsupportedCoverage,
             };
-            const nodes = parsed.program orelse return error.UnsupportedCoverage;
-            const has_entry = for (nodes.stmts) |decl| {
-                if (decl.kind != .func and decl.kind != .use and decl.kind != .type_decl) break true;
-            } else false;
-            const facts = if (has_entry) try child_run.sourceFacts(self.arena, loaded) else null;
-            _ = try self.register(self.display(file.absolute), file.text, source.start, nodes, facts);
+            if (self.excluded(self.display(file.absolute))) continue;
+            _ = try self.registerLoaded(loaded, file.absolute, file.text, source.start, parsed.program orelse return error.UnsupportedCoverage);
         }
     }
+}
+
+fn registerLoaded(self: *Coverage, loaded: zxsh.loader.Loaded, absolute: Id, text: Id, origin: u32, nodes: zxsh.ast.Program) !*File {
+    const has_entry = for (nodes.stmts) |decl| {
+        if (decl.kind != .func and decl.kind != .use and decl.kind != .type_decl) break true;
+    } else false;
+    const facts = if (has_entry) try child_run.sourceFacts(self.arena, loaded) else null;
+    return self.register(self.display(absolute), text, origin, nodes, facts);
 }
 
 fn fileOf(files: []const @import("source.zig").File, offset: u32) usize {
@@ -402,6 +426,22 @@ pub fn bind(self: *Coverage, path: Id, prep: *zxsh.CoveragePreparation, program:
     // not be presented as uncovered source or as a complete coverage trace.
     for (program.code) |instruction| if (usesOtherImage(instruction.op)) return false;
     const loaded = prep.loaded orelse return false;
+    // Excluded source roots need not be parsed merely to measure zeroes.
+    // When preparation has actually loaded one for a selected execution,
+    // require the same strict site-plan admission as any other source.
+    for (loaded.files, loaded.source.files, loaded.parsed) |source, range, parsed| {
+        const display_path = self.display(source.absolute);
+        if (!self.excluded(display_path) or self.files.contains(display_path)) continue;
+        if (source.invalid_utf8_offset != null or source.embedded != null or parsed.diagnostics.len != 0) return false;
+        for (source.imports) |target| switch (target) {
+            .module, .standard => {},
+            else => return false,
+        };
+        _ = self.registerLoaded(loaded, source.absolute, source.text, range.start, parsed.program orelse return false) catch |failure| switch (failure) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return false,
+        };
+    }
     for (program.code) |instruction| if (instruction.op == .run_capture) {
         const span = program.spans[instruction.span];
         const index = fileOf(loaded.source.files, span.start);
@@ -728,8 +768,14 @@ fn render(self: *Coverage) ![]const u8 {
     self.collection.map.sort(Order{ .keys = self.collection.map.keys() });
     var observed: usize = 0;
     var totals: Totals = .{};
-    const reports = try self.arena.alloc(FileReport, self.files.count());
-    for (self.files.keys(), self.files.values(), reports) |path, file, *report| {
+    var count: usize = 0;
+    for (self.files.values()) |file| count += @intFromBool(file.reported);
+    const reports = try self.arena.alloc(FileReport, count);
+    var index: usize = 0;
+    for (self.files.keys(), self.files.values()) |path, file| {
+        if (!file.reported) continue;
+        const report = &reports[index];
+        index += 1;
         const counts = file.counts();
         const executable_lines = try self.arena.dupe(u32, file.executable.keys());
         std.mem.sort(u32, executable_lines, {}, std.sort.asc(u32));
@@ -786,11 +832,14 @@ fn render(self: *Coverage) ![]const u8 {
 pub fn writeText(self: *Coverage, out: *std.Io.Writer) !?Id {
     if (self.incomplete) return "coverage trace missing or too large";
     var report: coverage_report.Report = .{};
-    for (self.files.keys(), self.files.values()) |path, file| report.add(.{
-        .file = path,
-        .counts = file.counts(),
-        .observed = file.observed,
-    });
+    for (self.files.keys(), self.files.values()) |path, file| {
+        if (!file.reported) continue;
+        report.add(.{
+            .file = path,
+            .counts = file.counts(),
+            .observed = file.observed,
+        });
+    }
     var complete: usize = 0;
     for (self.collection.map.values()) |status| complete += @intFromBool(status == .complete);
     try report.write(out, complete, self.collection.map.count() - complete);
@@ -923,4 +972,51 @@ test "branch target counts preserve multiplicity and refuse bitmap disagreement"
     try std.testing.expect(coverage.collection.map.get(next).? == .missing);
     try std.testing.expectEqual(@as(u64, 2), branch.arms.@"arm:0");
     try std.testing.expectEqual(@as(u64, 1), branch.arms.@"else");
+}
+
+test "coverage root exclusion retains nonselected rows and real collection" {
+    var memory: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    var coverage: Coverage = .{ .arena = arena, .root = "/project", .exclude_patterns = "excluded/**\ntests/main.xsh" };
+    try std.testing.expect(coverage.excluded("excluded/file.xsh"));
+    try std.testing.expect(coverage.excluded("./tests/main.xsh"));
+    try std.testing.expect(!coverage.excluded("nested/tests/main.xsh"));
+    try std.testing.expect(!coverage.excluded("/outside/excluded/file.xsh"));
+    var all = coverage;
+    all.exclude_patterns = "**";
+    try std.testing.expect(all.excluded("tests/main.xsh"));
+    try std.testing.expect(!all.excluded("../external/helper.xsh"));
+    try std.testing.expect(!all.excluded("/outside/external/helper.xsh"));
+
+    var selected: File = .{ .source = try zxsh.Source.init(arena, "tests/main.xsh", "test test_pass { assert true }\n"), .reported = false };
+    try selected.executable.put(arena, 1, {});
+    var kept: File = .{ .source = try zxsh.Source.init(arena, "lib/kept.xsh", "pure kept() -> Int { return 1 }\n") };
+    try kept.executable.put(arena, 1, {});
+    try coverage.files.put(arena, selected.source.path, &selected);
+    try coverage.files.put(arena, kept.source.path, &kept);
+    const measured = [_]Site{.{ .pc = 0, .file = &selected, .line = 1, .kind = .statement }};
+    const id = "tests/main.xsh::test_pass";
+    try coverage.plans.put(arena, "tests/main.xsh", .{
+        .files = &.{&selected},
+        .sites = &measured,
+        .bytes = 1,
+        .fingerprint = @splat('0'),
+        .mask = &.{1},
+        .branch_pcs = &.{},
+    });
+    try coverage.collection.map.put(arena, id, .missing);
+    try coverage.observe(id, &.{1}, "", &.{}, true);
+    try std.testing.expect(selected.observed);
+    try std.testing.expectEqual(@as(usize, 1), selected.lines.count());
+
+    const rendered = try coverage.render();
+    const value = try std.json.parseFromSlice(std.json.Value, arena, rendered, .{});
+    const scope = value.value.object.get("source_scope").?.object;
+    try std.testing.expectEqual(@as(i64, 1), scope.get("files").?.integer);
+    try std.testing.expectEqual(@as(i64, 0), scope.get("observed_files").?.integer);
+    const rows = value.value.object.get("source_coverage").?.array.items;
+    try std.testing.expectEqual(@as(usize, 1), rows.len);
+    try std.testing.expectEqualStrings("lib/kept.xsh", rows[0].object.get("file").?.string);
+    try std.testing.expectEqualStrings("complete", value.value.object.get("test_collection").?.object.get(id).?.string);
 }

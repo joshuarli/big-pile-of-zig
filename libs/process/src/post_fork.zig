@@ -66,6 +66,7 @@ pub const Setup = struct {
     child_fds: [3]fd_t,
     close_fds: []const fd_t,
     inherited_fd: ?fd_t = null,
+    private_inherited_fd: ?fd_t = null,
     process_group: ?pid_t,
     join_process_group: bool,
     new_session: bool,
@@ -155,6 +156,15 @@ fn perform(setup: *const Setup, exec: bool) ?Failure {
 
     if (setup.inherited_fd) |fd| {
         if (fd < 3 or fd == report or c.fcntl(fd, c.F.SETFD, @as(c_int, 0)) < 0) return failure(.descriptors);
+    }
+    if (setup.private_inherited_fd) |fd| {
+        // Child only: never clear the caller's CLOEXEC flag. The explicit
+        // private socket must not collide with the ordinary inherited FD.
+        if (fd < 3 or fd == report or setup.inherited_fd == fd or setup.executable_fd == fd)
+            return failure(.descriptors);
+        const flags = c.fcntl(fd, c.F.GETFD);
+        if (flags < 0 or flags & c.FD_CLOEXEC == 0 or c.fcntl(fd, c.F.SETFD, @as(c_int, 0)) < 0)
+            return failure(.descriptors);
     }
 
     if (setup.cwd) |directory| {

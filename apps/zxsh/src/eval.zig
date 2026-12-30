@@ -19,6 +19,7 @@ const datetime = @import("datetime");
 const json_codec = @import("json");
 const posix_regex = @import("posix-regex");
 const process = @import("process");
+const scratch_transport = @import("runner_scratch.zig");
 const regex = @import("regex");
 const sqlite = @import("sqlite");
 const sqlite_adapter = @import("sqlite_adapter.zig");
@@ -456,6 +457,8 @@ pub const ScriptHost = struct {
     module_path: ?[]const u8 = null,
     /// Parent-authenticated persistent child for one measured test.
     coverage_child: ?struct { path: []const u8, directory: []const u8 } = null,
+    /// Authenticated worker-owned scratch capability, never a user env marker.
+    runner_scratch: ?scratch_transport.Context = null,
     /// When the running test's time limit ends. A script still running then
     /// is killed with its process group and the test fails.
     deadline: std.Io.Timeout,
@@ -34329,6 +34332,14 @@ const Machine = struct {
         const observation = if (observing) try self.runObservation(&environment.?, inst.span) else null;
         defer if (observation) |file| file.close(io);
         const relayed = if (relaying) try self.relayObservation(scratch.allocator(), &environment.?) else null;
+        var private_launch: ?scratch_transport.NestedLaunch = if (self.host.scripts) |host| if (host.runner_scratch) |context|
+            scratch_transport.NestedLaunch.prepare(scratch.allocator(), io, executable.path, argv, context) catch |failure| switch (failure) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => return self.fail(.{ .test_stop = .{ .skip = false, .message = "cannot authenticate private nested test scratch" } }),
+            }
+        else
+            null else null;
+        defer if (private_launch) |launch| launch.close();
         const to_launch: Relay = .{ .io = io, .hook_owner = self, .worker = self.stageWorker() };
         switch (to_launch.endsAtOnce()) {
             .no => {},
@@ -34350,7 +34361,8 @@ const Machine = struct {
         const foreground = if (self.stageWorker() == null) foregroundTerminal() else null;
         const launched = process.Child.spawn(self.host.gpa, io, .{
             .executable = executable.path,
-            .argv = argv,
+            .executable_fd = if (private_launch) |launch| launch.executable_fd else null,
+            .argv = if (private_launch) |launch| launch.argv else argv,
             .sigpipe_ignored = sigpipeIgnored(),
             .default_signals = &command_signals,
             .clear_signal_mask = ignoresCommandSignal(),
@@ -34360,10 +34372,15 @@ const Machine = struct {
             .stdout = stdout,
             .stderr = stderr,
             .inherited_file = observation orelse relayed,
+            .private_inherited_socket = if (private_launch) |launch| .{ .handle = launch.pair[1], .flags = .{ .nonblocking = false } } else null,
             .process_group = .new,
             .foreground_tty = foreground,
             .cpu_scope = if (cpu_scope) |*quota| quota else null,
         });
+        if (private_launch) |launch| {
+            launch.close();
+            private_launch = null;
+        }
         var child = launched catch |err| {
             if (worker_clock) |supervisor| supervisor.finishWorkerLaunch(null);
             if (launch_clock) |active| active.cancelChildLaunch();

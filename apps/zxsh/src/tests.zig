@@ -2353,6 +2353,11 @@ test {
     _ = @import("coverage_child_events.zig");
     _ = @import("coverage_child_plan.zig");
     _ = @import("xsht_trace.zig");
+    _ = @import("runner_scratch.zig");
+    _ = @import("xsht_test_options.zig");
+    _ = @import("xsht_discovery.zig");
+    _ = @import("main_xsht.zig");
+    _ = @import("Coverage.zig");
     _ = @import("profile_compare.zig");
     _ = @import("profile_compare_cli.zig");
     _ = @import("scalar_contract.zig");

@@ -12,6 +12,9 @@ const zlob = @import("zlob_core");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const GitIgnore = zlob.GitIgnore;
+const owned_directory = @import("owned_directory.zig");
+pub const OwnedDirectory = owned_directory.OwnedDirectory;
+pub const PrivateScope = owned_directory.PrivateScope;
 
 pub const Kind = std.Io.File.Kind;
 
@@ -48,6 +51,10 @@ pub const Options = struct {
     /// XSH's ignore builder never enters a `.git` directory, even when hidden
     /// entries are requested.
     skip_git_dir: bool = true,
+    /// Private trusted caller only; never constructed from ignore patterns,
+    /// user configuration or the ambient temporary-directory environment.
+    /// This is one exact descriptor-qualified subtree of the current root.
+    owned_directory: ?OwnedDirectory = null,
 };
 
 pub const DiagnosticKind = enum { open, read, stat, pattern };
@@ -414,6 +421,9 @@ pub const Walker = struct {
             const is_dir = kind == .directory;
             if (is_dir and self.options.skip_git_dir and self.options.sources.gitignore and std.mem.eql(u8, name, ".git")) continue;
             if (is_dir) {
+                if (self.options.owned_directory) |scope| {
+                    if (scope.matches(self.root, rel)) continue;
+                }
                 self.push(backing, io, rel) catch |err| {
                     if (err == error.OutOfMemory) return error.OutOfMemory;
                     try self.fail(.open, rel, err);
@@ -649,4 +659,79 @@ fn expand(
     };
     if (stat.kind != .directory) return;
     try expand(alloc, io, root, next, components, index + 1, matches);
+}
+
+test "owned scratch pruning leaves lookalike sources and nested roots discoverable" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const io = testing.io;
+    try tmp.dir.createDirPath(io, "tmp");
+    try tmp.dir.createDir(io, "tmp/owned", .fromMode(0o700));
+    try tmp.dir.createDir(io, "tmp/owned-lookalike", .fromMode(0o700));
+    try tmp.dir.writeFile(io, .{ .sub_path = "tmp/owned/nested.xsh", .data = "print 1\n" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "tmp/owned-lookalike/source.xsh", .data = "print 2\n" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "ordinary.xsh", .data = "print 3\n" });
+    const abs = try tmp.dir.realPathFileAlloc(io, ".", testing.allocator);
+    defer testing.allocator.free(abs);
+    const root = try rootfs.Root.open(abs);
+    defer root.close();
+    const held = try rootfs.confine.open(root.fd, "tmp/owned", .dir, 0, true);
+    defer _ = std.c.close(held);
+    const scope = try OwnedDirectory.fromValidatedOwner(root, "tmp/owned", held);
+    var walker = try Walker.init(testing.allocator, io, root, ".", .{ .emit = .files, .exts = &.{"xsh"}, .owned_directory = scope });
+    defer walker.deinit(testing.allocator, io);
+    var files: usize = 0;
+    while (try walker.next(testing.allocator, io)) |entry| {
+        try testing.expect(!std.mem.startsWith(u8, entry.path, "tmp/owned/"));
+        try testing.expect(std.mem.eql(u8, entry.path, "ordinary.xsh") or std.mem.eql(u8, entry.path, "tmp/owned-lookalike/source.xsh"));
+        files += 1;
+    }
+    try testing.expectEqual(@as(usize, 2), files);
+    // A nested project inside the same directory never receives an
+    // exclusion for its own root. It continues to see its source.
+    const nested_root: rootfs.Root = .{ .fd = held };
+    var nested = try Walker.init(testing.allocator, io, nested_root, "owned", .{ .emit = .files, .exts = &.{"xsh"} });
+    defer nested.deinit(testing.allocator, io);
+    try testing.expectEqualStrings("nested.xsh", (try nested.next(testing.allocator, io)).?.path);
+    try testing.expectEqual(null, try nested.next(testing.allocator, io));
+}
+
+test "a stale owned scope cannot hide replacement or disappearing ordinary source" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const io = testing.io;
+    try tmp.dir.createDirPath(io, "tmp");
+    try tmp.dir.createDir(io, "tmp/owned", .fromMode(0o700));
+    try tmp.dir.createDir(io, "tmp/required_source", .fromMode(0o700));
+    const abs = try tmp.dir.realPathFileAlloc(io, ".", testing.allocator);
+    defer testing.allocator.free(abs);
+    const root = try rootfs.Root.open(abs);
+    defer root.close();
+    const held = try rootfs.confine.open(root.fd, "tmp/owned", .dir, 0, true);
+    defer _ = std.c.close(held);
+    const scope = try OwnedDirectory.fromValidatedOwner(root, "tmp/owned", held);
+    try root.rename(io, "tmp/owned", "tmp/retired", false);
+    try tmp.dir.createDir(io, "tmp/owned", .fromMode(0o700));
+    try tmp.dir.writeFile(io, .{ .sub_path = "tmp/owned/replacement.xsh", .data = "print 3\n" });
+
+    var walker = try Walker.init(testing.allocator, io, root, ".", .{ .emit = .files, .exts = &.{"xsh"}, .owned_directory = scope });
+    defer walker.deinit(testing.allocator, io);
+    try testing.expectEqualStrings("tmp/owned/replacement.xsh", (try walker.next(testing.allocator, io)).?.path);
+    try testing.expectEqual(null, try walker.next(testing.allocator, io));
+
+    // Replay an actual buffered directory entry disappearing before descent.
+    // The owned-scope option does not change ordinary ENOENT handling.
+    var raced = try Walker.initSubtree(testing.allocator, io, root, "tmp", .{ .emit = .files, .exts = &.{"xsh"}, .owned_directory = scope });
+    defer raced.deinit(testing.allocator, io);
+    raced.started = true;
+    try raced.push(testing.allocator, io, raced.start);
+    try raced.drain(testing.allocator, io, &raced.stack.items[0]);
+    try root.removeDir(io, "tmp/required_source");
+    try testing.expectEqualStrings("tmp/owned/replacement.xsh", (try raced.next(testing.allocator, io)).?.path);
+    try testing.expectError(error.DescendFailed, raced.next(testing.allocator, io));
+    try testing.expectEqual(DiagnosticKind.open, raced.diagnostic.kind);
+    try testing.expectEqualStrings("tmp/required_source", raced.diagnostic.path);
+    try testing.expectEqual(error.FileNotFound, raced.diagnostic.cause.?);
 }
