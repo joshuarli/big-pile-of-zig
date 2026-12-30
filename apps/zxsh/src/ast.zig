@@ -572,6 +572,12 @@ pub const ResultValueArm = struct {
 
 pub const ResultConstructor = struct { side: enum { ok, err }, span: Span };
 
+pub const GroupedTypedMatchPattern = struct {
+    span: Span,
+    binding: ?ErrorBinding,
+    ty: *TypeExpr,
+};
+
 pub const ScalarMatchArm = struct {
     open_field: ?Span = null,
     arm_span: ?Span = null,
@@ -584,6 +590,9 @@ pub const ScalarMatchArm = struct {
     alias: ?ErrorBinding = null,
     facet: ?Span = null,
     type_pattern: ?*TypeExpr = null,
+    /// A written group of typed captures or discards. The checker requires
+    /// equal resolved scalar types; this is not general typed alternation.
+    grouped_typed_patterns: []const GroupedTypedMatchPattern = &.{},
     error_fields: ?[]const BindingField = null,
     /// A written group of qualified simple error-field patterns. No subject
     /// inference or dynamic error admission follows from this syntax.

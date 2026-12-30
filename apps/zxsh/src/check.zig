@@ -11548,6 +11548,48 @@ const Checker = struct {
         return ty == .unit or (self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit);
     }
 
+    fn groupedTypedScalar(ty: Type) bool {
+        return switch (ty) {
+            .str, .int, .bool, .float, .bytes, .null => true,
+            else => false,
+        };
+    }
+
+    /// Collapse only equivalent written scalar predicates and capture sets.
+    /// The original Any is not narrowed or converted by a group match.
+    fn groupedTypedMatchType(self: *Checker, expression: *const ast.Expr, subject: Type, group: []const ast.GroupedTypedMatchPattern) error{OutOfMemory}!Type {
+        std.debug.assert(group.len != 0);
+        const first = group[0];
+        const first_ty = try self.resolveType(first.ty);
+        if (first_ty == .poison or subject == .poison) return .poison;
+        if (!groupedTypedScalar(first_ty)) return self.unsupportedTypeExpr(expression, "this grouped type pattern target");
+        if (subject != .any) {
+            if (groupedTypedScalar(subject)) {
+                const message = "type patterns require a dynamic value";
+                for (group) |pattern| try self.err("check.pattern-type", message, pattern.span, message);
+                return .poison;
+            }
+            return self.unsupportedTypeExpr(expression, "this grouped type pattern subject");
+        }
+        for (group[1..]) |pattern| {
+            const ty = try self.resolveType(pattern.ty);
+            const same_binding = if (first.binding) |binding|
+                if (pattern.binding) |other| std.mem.eql(u8, binding.name, other.name) else false
+            else
+                pattern.binding == null;
+            if (!same_binding or ty != first_ty) {
+                // Capture-free heterogeneous tests are a valid broader OR
+                // pattern, not this identical-predicate representation.
+                if (same_binding and first.binding == null and ty != .poison)
+                    return self.unsupportedTypeExpr(expression, "heterogeneous grouped type patterns");
+                const message = "pattern alternatives must bind the same names with identical resolved types";
+                try self.err("check.pattern-alternative-binding", message, pattern.span, message);
+                return .poison;
+            }
+        }
+        return first_ty;
+    }
+
     fn scalarMatchType(self: *Checker, expression: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
         const match = expression.kind.scalar_match;
         var subject = self.solver.resolve(try self.checkExpr(match.subject));
@@ -11645,7 +11687,7 @@ const Checker = struct {
             defer self.popScope();
             if (arm_index > 0 and arm.wildcard and arm.pattern == null and arm.structural_pattern == null and arm.facet == null and arm.constructor == null) {
                 const previous = &match.arms[arm_index - 1];
-                if (previous.guard == null and previous.open_field == null) if (self.facts.scalar_type_patterns.get(previous)) |tested| {
+                if (previous.guard == null and previous.open_field == null and previous.grouped_typed_patterns.len == 0) if (self.facts.scalar_type_patterns.get(previous)) |tested| {
                     if (try self.projection(match.subject)) |place| if (try self.narrowedTypeTest(subject, tested, false)) |narrowed_to| {
                         var facts: std.ArrayList(Narrowing) = .empty;
                         try self.addNarrowing(&facts, .{ .ref = place.ref, .path = place.path, .state = .{ .typed = narrowed_to }, .declared = self.projectionDeclared(match.subject), .mutable = place.mutable });
@@ -11654,7 +11696,10 @@ const Checker = struct {
                 };
             }
             if (arm.type_pattern) |pattern| {
-                const ty = try self.resolveType(pattern);
+                const ty = if (arm.grouped_typed_patterns.len != 0)
+                    try self.groupedTypedMatchType(expression, subject, arm.grouped_typed_patterns)
+                else
+                    try self.resolveType(pattern);
                 if (ty == .poison) return .poison;
                 if (arm.open_field != null) {
                     if (subject != .any or !ty.isScalar()) return self.unsupportedTypeExpr(expression, "this open record type pattern");
@@ -11687,7 +11732,7 @@ const Checker = struct {
                     }
                     if (schema) try self.facts.scalar_type_schema_tests.put(self.arena, arm, try self.facts.table.result(self.arena, ty));
                 }
-                if (arm.open_field == null) if (try self.projection(match.subject)) |place| if (try self.narrowedTypeTest(subject, ty, true)) |narrowed_to| {
+                if (arm.open_field == null and arm.grouped_typed_patterns.len == 0) if (try self.projection(match.subject)) |place| if (try self.narrowedTypeTest(subject, ty, true)) |narrowed_to| {
                     var facts: std.ArrayList(Narrowing) = .empty;
                     try self.addNarrowing(&facts, .{ .ref = place.ref, .path = place.path, .state = .{ .typed = narrowed_to }, .declared = self.projectionDeclared(match.subject), .mutable = place.mutable });
                     try self.narrowings.appendSlice(self.arena, facts.items);
@@ -11875,7 +11920,14 @@ const Checker = struct {
                 }
             };
             if (arm.alias) |alias| {
-                if (arm.binding != null or arm.facet != null) return self.unsupportedTypeExpr(expression, "this match binding");
+                if ((arm.binding != null and arm.grouped_typed_patterns.len == 0) or arm.facet != null) return self.unsupportedTypeExpr(expression, "this match binding");
+                if (arm.grouped_typed_patterns.len != 0) if (arm.binding) |binding| {
+                    if (std.mem.eql(u8, binding.name, alias.name)) {
+                        const message = "duplicate name in pattern";
+                        try self.err("check.pattern-binding", message, alias.span, message);
+                        return .poison;
+                    }
+                };
                 if (recovering_text_arm) {
                     if (self.textPatternHasName(arm.structural_pattern.?.text, alias.name)) {
                         try self.err("check.pattern-binding", "duplicate name in pattern", alias.span, "duplicate name in pattern");
@@ -11979,11 +12031,11 @@ const Checker = struct {
             match.arms[0].value.kind == .block and diverges(match.arms[0].value.kind.block) and
             match.arms[1].value.kind == .block and match.arms[1].value.kind.block.stmts.len == 0)
         {
-            if (self.facts.scalar_type_patterns.get(&match.arms[0])) |tested| {
+            if (match.arms[0].grouped_typed_patterns.len == 0) if (self.facts.scalar_type_patterns.get(&match.arms[0])) |tested| {
                 if (try self.projection(match.subject)) |place| if (try self.narrowedTypeTest(subject, tested, false)) |remaining| {
                     try self.narrowings.append(self.arena, .{ .ref = place.ref, .path = place.path, .state = .{ .typed = remaining }, .declared = self.projectionDeclared(match.subject), .mutable = place.mutable });
                 };
-            }
+            };
         }
         if (enum_desc == .@"union" and !has_else) {
             var missing: std.ArrayList([]const u8) = .empty;

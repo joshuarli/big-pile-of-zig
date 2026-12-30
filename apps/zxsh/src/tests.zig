@@ -35257,3 +35257,187 @@ test "grouped qualified nominal error field scope refuses broader and malformed 
         try testing.expect(checked == .rejected);
     }
 }
+
+test "grouped typed scalar aliases compare resolved names and preserve original Any" {
+    const cases = [_]struct { source: []const u8, stdout: []const u8 }{
+        // original-exact
+        .{ .source = "type AliasText = Str\ntype AliasOtherText = Str\nproc witness() [error] {\n  let dynamic = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (value is AliasText | value is AliasOtherText) as original => {\n      let typed: Any = original\n      assert typed is Str == true\n      value.upper()\n    }\n    else => \"other\"\n  }\n  assert selected == \"ITEM\"\n}\nwitness()\n", .stdout = "" },
+        // same-alias
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (value is A | value is B) as original => { let typed: Any = original; assert typed is Str == true; value.upper() }\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .stdout = "ITEM\n" },
+        // same-direct
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (value is Str | value is Str) as original => value.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .stdout = "ITEM\n" },
+        // same-single
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (value is A) as original => value.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .stdout = "ITEM\n" },
+        // without-alias
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (value is A | value is B) => value.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .stdout = "ITEM\n" },
+        // discard-group
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (_ is A | _ is B) as original => { let typed: Any = original; assert typed is Str == true; \"yes\" }\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .stdout = "yes\n" },
+        // discard-noalias
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (_ is A | _ is B) => \"yes\"\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .stdout = "yes\n" },
+        // nonmatch
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"42\")?\n  let selected = match dynamic {\n    (value is A | value is B) as original => value.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .stdout = "other\n" },
+        // type-alias-other
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"42\")?\n  let selected = match dynamic {\n    (value is C | value is Int) as original => f\"{value}\"\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .stdout = "42\n" },
+        // multiline
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (\n      value is A |\n      value is B\n    ) as original => value.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .stdout = "ITEM\n" },
+        // third-arm
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (value is A | value is B | value is Str) as original => value.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .stdout = "ITEM\n" },
+        // one-direct-existing
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    value is A => value.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .stdout = "ITEM\n" },
+        // outer-name-shadow
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nlet value = 1\nlet original = 2\nproc witness() [error] {\n  let dynamic = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (value is A | value is B) as original => { let typed: Any = original; value.upper() }\n    else => \"other\"\n  }\n  print $selected\n  print $value\n  print $original\n  Ok()\n}\nwitness()\n", .stdout = "ITEM\n1\n2\n" },
+        // int-alias
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic = json.decode(\"42\")?\n  let selected = match dynamic {\n    (value is C | value is Int) as original => f\"{value + 1}\"\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .stdout = "43\n" },
+        // bool-alias
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\ntype Flag = Bool\nproc witness() [error] {\n  let dynamic = json.decode(\"true\")?\n  let selected = match dynamic {\n    (value is Bool | value is Flag) as original => f\"{value}\"\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .stdout = "true\n" },
+        // float-alias
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\ntype Ratio = Float\nproc witness() [error] {\n  let dynamic = json.decode(\"1.5\")?\n  let selected = match dynamic {\n    (value is Float | value is Ratio) as original => f\"{value}\"\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .stdout = "1.5\n" },
+        // optional-existing
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic = json.decode(\"null\")?\n  let selected = match dynamic {\n    (value is A | value is B) as original => value.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .stdout = "other\n" },
+        // capitalized-capture
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (Value is A | Value is B) as original => Value.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .stdout = "ITEM\n" },
+        // later-arm-not-negative-narrowning
+        .{ .source = "type A = Str\ntype B = Str\nproc witness() [error] {\n let dynamic = json.decode(\"42\")?\n let r = match dynamic { (value is A | value is B) as original => value.upper(), value is Int => f\"{value}\", else => \"other\" }\n print $r\n}\nwitness()\n", .stdout = "42\n" },
+        // bytes-simple
+        .{ .source = "type A = Bytes\ntype B = Bytes\nlet dynamic: Any = b\"abc\"\nlet r = match dynamic { (value is A | value is B) as original => value.len(), else => 0 }\nprint $r\n", .stdout = "3\n" },
+        // null-tag
+        .{ .source = "let dynamic: Any = null\nlet r = match dynamic { (value is Null | value is Null) as original => \"yes\", else => \"other\" }\nprint $r\n", .stdout = "yes\n" },
+        // subject-guard-once
+        .{ .source = "type A = Str\ntype B = Str\nproc subject() [] -> Any { print \"subject\"; let value: Any = \"item\"; value }\nproc eligible(value: Str) [] -> Bool { print \"guard\"; value == \"item\" }\nproc witness() [error] {\n  let selected = match subject() { (value is A | value is B) as original if eligible(value) => value.upper(), else => \"other\" }\n  print $selected\n}\nwitness()\n", .stdout = "subject\nguard\nITEM\n" },
+        // subject-guard-false
+        .{ .source = "type A = Str\ntype B = Str\nproc subject() [] -> Any { print \"subject\"; let value: Any = \"item\"; value }\nproc eligible(value: Str) [] -> Bool { print \"guard\"; false }\nproc witness() [error] {\n  let selected = match subject() { (value is A | value is B) as original if eligible(value) => value.upper(), else => \"other\" }\n  print $selected\n}\nwitness()\n", .stdout = "subject\nguard\nother\n" },
+        // subject-guard-nonmatch
+        .{ .source = "type A = Str\ntype B = Str\nproc subject() [] -> Any { print \"subject\"; let value: Any = 42; value }\nproc eligible(value: Str) [] -> Bool { print \"guard\"; true }\nproc witness() [error] {\n  let selected = match subject() { (value is A | value is B) as original if eligible(value) => value.upper(), else => \"other\" }\n  print $selected\n}\nwitness()\n", .stdout = "subject\nother\n" },
+        // existing-direct-bytes-simple
+        .{ .source = "type A = Bytes\ntype B = Bytes\nlet dynamic: Any = b\"abc\"\nlet r = match dynamic { value is A => value.len(), else => 0 }\nprint $r\n", .stdout = "3\n" },
+        // existing-direct-null-tag
+        .{ .source = "let dynamic: Any = null\nlet r = match dynamic { value is Null => \"yes\", else => \"other\" }\nprint $r\n", .stdout = "yes\n" },
+        // existing-direct-int-alias
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic = json.decode(\"42\")?\n  let selected = match dynamic {\n    value is C => f\"{value + 1}\"\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .stdout = "43\n" },
+        // existing-direct-bool-alias
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\ntype Flag = Bool\nproc witness() [error] {\n  let dynamic = json.decode(\"true\")?\n  let selected = match dynamic {\n    value is Bool => f\"{value}\"\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .stdout = "true\n" },
+        // existing-direct-float-alias
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\ntype Ratio = Float\nproc witness() [error] {\n  let dynamic = json.decode(\"1.5\")?\n  let selected = match dynamic {\n    value is Float => f\"{value}\"\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .stdout = "1.5\n" },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const ran = try runCounted(state.allocator(), case.source, &.{});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        try testing.expectEqualStrings("", ran.stderr);
+    }
+}
+
+test "grouped typed scalar aliases reject unequal captures and never narrow the original Any" {
+    const Finding = struct { code: []const u8, message: []const u8, label: []const u8, start: u32, end: u32 };
+    const cases = [_]struct { source: []const u8, findings: []const Finding }{
+        // different-binding
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (value is A | item is B) as original => value.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .findings = &.{
+            .{ .code = "check.pattern-alternative-binding", .message = "pattern alternatives must bind the same names with identical resolved types", .label = "pattern alternatives must bind the same names with identical resolved types", .start = 161, .end = 170 },
+        } },
+        // different-type
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (value is A | value is C) as original => value\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .findings = &.{
+            .{ .code = "check.pattern-alternative-binding", .message = "pattern alternatives must bind the same names with identical resolved types", .label = "pattern alternatives must bind the same names with identical resolved types", .start = 161, .end = 171 },
+        } },
+        // mixed-discard
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (value is A | _ is B) as original => value.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .findings = &.{
+            .{ .code = "check.pattern-alternative-binding", .message = "pattern alternatives must bind the same names with identical resolved types", .label = "pattern alternatives must bind the same names with identical resolved types", .start = 161, .end = 167 },
+        } },
+        // duplicate-alias
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (value is A | value is B) as value => value.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .findings = &.{
+            .{ .code = "check.pattern-binding", .message = "duplicate name in pattern", .label = "duplicate name in pattern", .start = 176, .end = 181 },
+        } },
+        // capture-homogeneous-multi
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (value is A | value is B | value is C) as original => value.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .findings = &.{
+            .{ .code = "check.pattern-alternative-binding", .message = "pattern alternatives must bind the same names with identical resolved types", .label = "pattern alternatives must bind the same names with identical resolved types", .start = 169, .end = 179 },
+        } },
+        // bad-type-unknown
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (value is A | value is UnknownType) as original => value.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .findings = &.{
+            .{ .code = "check.unknown-type", .message = "unknown type", .label = "unknown type", .start = 165, .end = 176 },
+            .{ .code = "check.pattern-alternative-binding", .message = "pattern alternatives must bind the same names with identical resolved types", .label = "pattern alternatives must bind the same names with identical resolved types", .start = 156, .end = 176 },
+        } },
+        // static-subject
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Str = \"item\"\n  let selected = match dynamic {\n    (value is A | value is B) as original => value.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .findings = &.{
+            .{ .code = "check.pattern-type", .message = "type patterns require a dynamic value", .label = "type patterns require a dynamic value", .start = 130, .end = 140 },
+            .{ .code = "check.pattern-type", .message = "type patterns require a dynamic value", .label = "type patterns require a dynamic value", .start = 143, .end = 153 },
+        } },
+        // alias-remains-any-reject
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (value is A | value is B) as original => original.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .findings = &.{
+            .{ .code = "check.dynamic-boundary", .message = "unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern", .label = "unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern", .start = 183, .end = 191 },
+        } },
+        // alias-typed-boundary-reject
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (value is A | value is B) as original => { let typed: Str = original; typed.upper() }\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n", .findings = &.{
+            .{ .code = "check.dynamic-boundary", .message = "unchecked Any cannot establish Str; validate with `.require(Type)` or use a checked type pattern", .label = "unchecked Any cannot establish Str; validate with `.require(Type)` or use a checked type pattern", .start = 202, .end = 210 },
+        } },
+        // unbound-name-after
+        .{ .source = "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (value is A | value is B) as original => value.upper()\n    else => \"other\"\n  }\n  print $selected\n  print $value\n  Ok()\n}\nwitness()\n", .findings = &.{
+            .{ .code = "check.unresolved-name", .message = "unresolved name `value`", .label = "unresolved name", .start = 247, .end = 253 },
+        } },
+        // single-grouped-subject-narrowing
+        .{ .source = "type A = Str\nproc witness() [error] {\n let dynamic = json.decode(\"\\\"item\\\"\")?\n let r = match dynamic { (value is A) as original => dynamic.upper(), else => \"other\" }\n print $r\n}\nwitness()\n", .findings = &.{
+            .{ .code = "check.dynamic-boundary", .message = "unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern", .label = "unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern", .start = 131, .end = 138 },
+        } },
+        // grouped-discard-subject-narrowing
+        .{ .source = "type A = Str\ntype B = Str\nproc witness() [error] {\n let dynamic = json.decode(\"\\\"item\\\"\")?\n let r = match dynamic { (_ is A | _ is B) as original => dynamic.upper(), else => \"other\" }\n print $r\n}\nwitness()\n", .findings = &.{
+            .{ .code = "check.dynamic-boundary", .message = "unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern", .label = "unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern", .start = 149, .end = 156 },
+        } },
+        // single-parenthesized-noalias-narrowing
+        .{ .source = "type A = Str\nproc witness() [error] {\n let dynamic = json.decode(\"\\\"item\\\"\")?\n let r = match dynamic { (value is A) => dynamic.upper(), else => \"other\" }\n print $r\n}\nwitness()\n", .findings = &.{
+            .{ .code = "check.dynamic-boundary", .message = "unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern", .label = "unchecked Any used as a method receiver must be validated; validate with `.require(Type)` or use a checked type pattern", .start = 119, .end = 126 },
+        } },
+    };
+    for (cases) |case| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const checked = try zxsh.prepare(state.allocator(), "grouped-typed-scalars.xsh", case.source, .check);
+        try testing.expect(checked == .rejected);
+        try testing.expectEqual(case.findings.len, checked.rejected.diagnostics.len);
+        for (case.findings, checked.rejected.diagnostics) |want, finding| {
+            try testing.expectEqualStrings(want.code, finding.code);
+            try testing.expectEqualStrings(want.message, finding.message);
+            try testing.expectEqualStrings(want.label, finding.label);
+            try testing.expectEqual(want.start, finding.span.start);
+            try testing.expectEqual(want.end, finding.span.end);
+        }
+    }
+}
+
+test "grouped typed scalar alias scope refuses broader pattern forms" {
+    const cases = [_][]const u8{
+        // unparenthesized (explicit hold; pinned reference may accept)
+        "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    value is A | value is B as original => value.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n",
+        // literal-mixed (explicit hold; pinned reference may accept)
+        "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (value is A | 3) as original => value.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n",
+        // nested-mixed (explicit hold; pinned reference may accept)
+        "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    ((value is A | value is B) | value is A) as original => value.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n",
+        // object-schema (explicit hold; pinned reference may accept)
+        "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"[1,2]\")?\n  let selected = match dynamic {\n    (value is List[Int] | value is List[Int]) as original => f\"{value.len()}\"\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n",
+        // nominal-type-held (explicit hold; pinned reference may accept)
+        "type A = Str\ntype B = Str\ntype C = Int\ntype Rec = {x: Int}\nproc witness() [error] {\n  let dynamic = json.decode(\"{}\")?\n  let selected = match dynamic {\n    (value is Rec | value is Rec) as original => \"yes\"\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n",
+        // nominal-alias-schema-held (explicit hold; pinned reference may accept)
+        "type A = Str\ntype B = Str\ntype C = Int\ntype Vec = List[Int]\ntype VecAlias = List[Int]\nproc witness() [error] {\n  let dynamic = json.decode(\"[1]\")?\n  let selected = match dynamic {\n    (value is Vec | value is VecAlias) as original => f\"{value.len()}\"\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n",
+        // heterogeneous-capturefree (explicit hold; pinned reference may accept)
+        "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (_ is A | _ is C) as original => \"yes\"\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n",
+        // any-subject (explicit hold; pinned reference may accept)
+        "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (value is Any | value is Any) as original => \"yes\"\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n",
+        // optional-subject (explicit hold; pinned reference may accept)
+        "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any? = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (value is A | value is B) as original => value.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n",
+        // optional-Any-present (explicit hold; pinned reference may accept)
+        "type A = Str\ntype B = Str\nlet dynamic: Any? = null\nlet r = match dynamic { (value is A | value is B) as original => value.len(), else => 0 }\nprint $r\n",
+        // bad-duplicate-alias-discard (explicit hold; pinned reference may accept)
+        "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (_ is A | _ is B) as _ => \"yes\"\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n",
+        // reserved-capture (explicit hold; pinned reference may accept)
+        "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (match is A | match is B) as original => \"bad\"\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n",
+        // type-union (explicit hold; pinned reference may accept)
+        "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic: Any = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    (value is Str|Int | value is Str|Int) as original => f\"{value}\"\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n",
+        // bare-direct-alias (explicit hold; pinned reference may accept)
+        "type A = Str\ntype B = Str\ntype C = Int\nproc witness() [error] {\n  let dynamic = json.decode(\"\\\"item\\\"\")?\n  let selected = match dynamic {\n    value is A as original => value.upper()\n    else => \"other\"\n  }\n  print $selected\n  Ok()\n}\nwitness()\n",
+    };
+    for (cases) |source| {
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer state.deinit();
+        const checked = try zxsh.prepare(state.allocator(), "grouped-typed-scalar-hold.xsh", source, .check);
+        try testing.expect(checked == .rejected);
+    }
+}
