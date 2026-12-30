@@ -1,0 +1,143 @@
+{
+  "schema": 1,
+  "status": "SOURCE_ONLY_NOT_NATIVE_QUALIFIED",
+  "source": "311eb3078f7ba751867498fd71979577592f921e",
+  "tree": "5a28e89515e94ecda24ca921075d726e685833d4",
+  "carrier": "8d7129772282e167efe2ae3c9268d5d461d970e2",
+  "current_main_at_audit": "8b0ea4c62c5fdf7ce8bc4af2779e6ac18e2d10dc",
+  "prior_qualified_tranche": "0280750be2572712793513d354d0f19ff85aed9d",
+  "prior_qualified_paths": 26,
+  "overlap": 0,
+  "main_preimage_mismatches": 0,
+  "changed_lines": 113,
+  "alias_replacements": 113,
+  "replacement_counts": {
+    "findScalar": 42,
+    "findAny": 2,
+    "mem.print": 4,
+    "Allocator.print": 33,
+    "find": 6,
+    "Io.Dir.path": 4,
+    "findScalarPos": 8,
+    "findScalarLast": 7,
+    "findLastAny": 1,
+    "array_hash_map.Auto": 1,
+    "findPos": 2,
+    "ArrayList": 1,
+    "findLast": 1,
+    "findNone": 1
+  },
+  "unexpected_replacements": [],
+  "stable_binary_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+  "formatter": {
+    "parsed_before": 19,
+    "parsed_after": 19,
+    "exact_both": 15,
+    "inherited_deviations": [
+      "cli_form.zig",
+      "xsht_api.zig",
+      "xsht_highlight.zig",
+      "xsht_wait_until.zig"
+    ],
+    "new_deviations": 0
+  },
+  "source_paths": [
+    {
+      "path": "apps/zxsh/src/archive_list.zig",
+      "carrier_blob": "82d7981c3b16400c02c7604ce2597c285d67601d",
+      "candidate_blob": "45cdba913ee2abce3cdc07f5ba53c71dc4606f2c"
+    },
+    {
+      "path": "apps/zxsh/src/cli_form.zig",
+      "carrier_blob": "72d966a7f200837192bb3290941de6aa70cb7f7f",
+      "candidate_blob": "3c9551b1e4cf30dde28e1a9a283c36fd42b787d3"
+    },
+    {
+      "path": "apps/zxsh/src/cli_projection.zig",
+      "carrier_blob": "0df8b66a22c57e516f6735cd65120502968f37b9",
+      "candidate_blob": "9901127725c2c2143ed713f150ba698d958c5d29"
+    },
+    {
+      "path": "apps/zxsh/src/cli_schema.zig",
+      "carrier_blob": "77d2394eca267d81c07a1c790445418bb583152b",
+      "candidate_blob": "9b1eac5cbeee9deaf25174b756fa701cbd47055b"
+    },
+    {
+      "path": "apps/zxsh/src/diag.zig",
+      "carrier_blob": "d1a89b17aea21390ae1a8b36a95b02fd17cb5a22",
+      "candidate_blob": "f9591932d355ece14400c29bf4ada2fed1ae4e93"
+    },
+    {
+      "path": "apps/zxsh/src/missing_import.zig",
+      "carrier_blob": "b185a7be81e260d41643b5e821bbf535345beb7a",
+      "candidate_blob": "28b87226185745c3378d8ff32505e9397550a1ca"
+    },
+    {
+      "path": "apps/zxsh/src/script_lists.zig",
+      "carrier_blob": "4f3e9c76c867337ac52b73937ed5037f8a582566",
+      "candidate_blob": "c3e1f5c2b9436910bc5317624a5f6689443e8853"
+    },
+    {
+      "path": "apps/zxsh/src/xsht_annotate.zig",
+      "carrier_blob": "cac0fd092331eb8e586db00b1fc0856a12c3f6e1",
+      "candidate_blob": "d016ac24327a7d3167458616c4317ef1284413a2"
+    },
+    {
+      "path": "apps/zxsh/src/xsht_api.zig",
+      "carrier_blob": "7ac77a5a18040212277c97cd610bee548defaf5f",
+      "candidate_blob": "a8b54f6394bf162eada9069300583e13550099ec"
+    },
+    {
+      "path": "apps/zxsh/src/xsht_arms.zig",
+      "carrier_blob": "196d2ee751b42485c183885b81f5fe2082ed4256",
+      "candidate_blob": "6e882b2483456e92aff6c62d55987ace6fcf5281"
+    },
+    {
+      "path": "apps/zxsh/src/xsht_collect.zig",
+      "carrier_blob": "bebe2d0f8260e7d9e7e08601d034de4c9c279a5f",
+      "candidate_blob": "7db73043949fa0bed4403db509780c9574bd5d82"
+    },
+    {
+      "path": "apps/zxsh/src/xsht_conditional.zig",
+      "carrier_blob": "f63d3d0e1756b2c897dbed12782fc9cb9fb8843e",
+      "candidate_blob": "ce27450e3b600014255dd50a0f1476fb3e1640ba"
+    },
+    {
+      "path": "apps/zxsh/src/xsht_exports.zig",
+      "carrier_blob": "be56cba18fefd6db54b10f7eb31ae236f8ea3792",
+      "candidate_blob": "0d605d0f821ae29e993a703b7ec56a8b55087cb6"
+    },
+    {
+      "path": "apps/zxsh/src/xsht_format.zig",
+      "carrier_blob": "444859406e499a60504f38d39aea4cbad863a46a",
+      "candidate_blob": "ee301baebf8b7ae9a459d7497aa5d4ca887deb87"
+    },
+    {
+      "path": "apps/zxsh/src/xsht_grouping.zig",
+      "carrier_blob": "46fd1b8e417945778d264ee3d6405fbda2015e4c",
+      "candidate_blob": "1529876d5252b9517cecd76aeab9b2f0f4b29063"
+    },
+    {
+      "path": "apps/zxsh/src/xsht_guide.zig",
+      "carrier_blob": "8c6c576fcea9cdd2a0068eae4c79d7c1adadb7b9",
+      "candidate_blob": "89734e5c5ed45fd94acd25115613d49ed84c980f"
+    },
+    {
+      "path": "apps/zxsh/src/xsht_highlight.zig",
+      "carrier_blob": "591c980a68ae9752703bef98e563d41131214e61",
+      "candidate_blob": "50eb427a963ead81b460e2dc735ef82fa4202b4d"
+    },
+    {
+      "path": "apps/zxsh/src/xsht_scopes.zig",
+      "carrier_blob": "eac3bb355cbcf3edd489d6aa8d0955f2176e7c6e",
+      "candidate_blob": "fa869b7c2fde71076d8ceb263132ef09e3dff9b2"
+    },
+    {
+      "path": "apps/zxsh/src/xsht_wait_until.zig",
+      "carrier_blob": "ea6a58a930d22a11f4952f538ef0b97d197b9ef6",
+      "candidate_blob": "2379b112fba57a476ebfa2af4500ee9f5f53ba92"
+    }
+  ],
+  "semantic_alias_source": "Pinned std.mem index aliases directly reference find variants; fmt.allocPrint delegates Allocator.print; fmt.bufPrint delegates mem.print; std.Io.Dir.path = std.fs.path; std.AutoArrayHashMapUnmanaged and std.ArrayListUnmanaged are direct aliases. Full pre/post line transform recovered all 113 changed lines with no additional changes.",
+  "disposition": "No CI or PR activation. Carrier is not main; future main move requires exact preimage recheck and actual native application/lint gate. Audit does not certify a new product or retire debt."
+}
