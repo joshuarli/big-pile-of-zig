@@ -2,19 +2,19 @@ name: ZXSH focused diagnostic successor qualification
 # Inert until exact coordinator activation on the unique proof ref.
 on:
   push:
-    branches: [proof/zxsh-diagnostic-focused-066bdf2]
+    branches: [proof/zxsh-diagnostic-focused-d59de4a]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: zxsh-diagnostic-focused-066bdf2
+  group: zxsh-diagnostic-focused-d59de4a
   cancel-in-progress: false
 defaults:
   run:
     shell: bash -euo pipefail {0}
 env:
-  CANDIDATE_REVISION: 066bdf2d3406e497fee8f4d9683ba656f0c2419b
-  CANDIDATE_TREE: 45204c870779945c739395832689b42c63a79794
+  CANDIDATE_REVISION: d59de4ab208efbcd0157e23563def6e76c1cc60c
+  CANDIDATE_TREE: 623b04d949833d661069af980e2a665e97c8c4b5
 jobs:
   diagnostic:
     runs-on: ubuntu-26.04
@@ -28,11 +28,11 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /.github/proof/diagnostic-focus/
-            /docs/evidence/zxsh-066b-diagnostic-focus-plan.json
+            /docs/evidence/zxsh-d59d-diagnostic-focus-plan.json
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: candidate
-          ref: 066bdf2d3406e497fee8f4d9683ba656f0c2419b
+          ref: d59de4ab208efbcd0157e23563def6e76c1cc60c
           persist-credentials: false
           fetch-depth: 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -48,14 +48,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           proof=driver/.github/proof/diagnostic-focus
-          plan=driver/docs/evidence/zxsh-066b-diagnostic-focus-plan.json
-          test "$GITHUB_REF" = refs/heads/proof/zxsh-diagnostic-focused-066bdf2
+          plan=driver/docs/evidence/zxsh-d59d-diagnostic-focus-plan.json
+          test "$GITHUB_REF" = refs/heads/proof/zxsh-diagnostic-focused-d59de4a
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
           test -z "$(git -C driver status --porcelain --untracked-files=all)"
           test "$(git -C driver diff-tree --no-commit-id --name-only -r HEAD)" = .github/workflows/zxsh-diagnostic-focused-proof.yml
           test "$(git -C driver rev-parse HEAD:.github/workflows/zxsh-diagnostic-focused-proof.yml)" = "$(git -C driver rev-parse HEAD:.github/proof/diagnostic-focus/workflow.yml)"
-          test "$(git -C driver hash-object docs/evidence/zxsh-066b-diagnostic-focus-plan.json)" = 9953340812911c24deb48bd014b3dc9d31323a12
+          test "$(git -C driver hash-object docs/evidence/zxsh-d59d-diagnostic-focus-plan.json)" = 19ff5131f7dd514728b7a37c50bbb6a855f06776
           for row in \
             'admit.py bec7c87cf9845217f63b587e1c4a75ecde259150' \
             'app-build.zig b150b749bfa1bef2ecbb10a1104277c6e67a36b3' \
@@ -77,19 +77,19 @@ jobs:
           test "$(git -C reference rev-parse HEAD)" = b29303014216eda9e3ec3625f37d1b89d9003c34
           test -z "$(git -C reference status --porcelain --untracked-files=all)"
           test "$(git -C candidate hash-object apps/zxsh/build.zig)" = 468e2404e827ccf3b65becdce75c5677fea2eb99
-          test "$(git -C candidate hash-object apps/zxsh/src/check.zig)" = 4c68d29e6d071a3878c969be2bb9945a8bf9d679
+          test "$(git -C candidate hash-object apps/zxsh/src/check.zig)" = 79a08c37d613c30b42a9fe8d4fdee5f20e9df70a
           test "$(git -C candidate hash-object apps/zxsh/src/parser.zig)" = 9053bffd6180520bb75e3e09baf7b546b230c009
-          test "$(git -C candidate hash-object apps/zxsh/src/tests.zig)" = a091c8755e20bf89b5fce6f01653d0de347ea029
+          test "$(git -C candidate hash-object apps/zxsh/src/tests.zig)" = b7c6cb9d69621e6178bd89ca5dc44a130ed30ea3
           test "$(git -C candidate hash-object apps/zxsh/src/ast.zig)" = 3ae81835765bf905157bd9510ce1d9aee2b1414d
           test "$(git -C candidate hash-object apps/zxsh/src/lower.zig)" = 35d6a62fbe293de095b8254b2958aac062a2e20f
-          test "$(git -C candidate hash-object apps/zxsh/src/loader.zig)" = 299dbf2d80ea3cc0331666f4cf1bf3ffa91ac92e
+          test "$(git -C candidate hash-object apps/zxsh/src/loader.zig)" = b181d19eff0808524fc2d76830ceb1294e8b9683
           test "$(git -C candidate hash-object apps/zxsh/parity/selection.tsv)" = 6b3a60f45f1b5997b373039626e3a50eaf9e5a24
           test "$(git -C candidate hash-object apps/zxsh/compat/pins.json)" = dcb2d3b7fc2ed91420ec5b86460fa9c1ed54548f
           inventory=apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34
           test "$(git -C candidate hash-object "$inventory/reference.json")" = b5f45051eeedbee20fa6068af67b32e9cb25efe5
           test "$(git -C candidate hash-object "$inventory/tests.tsv")" = 591834f76a56640ff6cf6a6f50c30cb811718e71
           test "$(git -C candidate hash-object apps/zxsh/compat/progress/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/passing.txt)" = 12fca8a70d785302b1a3e73bf742afc3f8c3f9ae
-          jq -e '.source=="066bdf2d3406e497fee8f4d9683ba656f0c2419b" and .tree=="45204c870779945c739395832689b42c63a79794" and (.gates.linked_unit.named|length)==15 and .gates.linked_unit.anonymous==["tests.test_0","zxsh.test_0"] and (.gates.native_exact.selected|length)==4 and (.gates.grouped.rows|length)==4 and (.gates.closed_payload.rows|length)==11 and .gates.text.row.id=="original-08" and (.retained_holds.held_native31|length)==31' "$plan" >/dev/null
+          jq -e '.source=="d59de4ab208efbcd0157e23563def6e76c1cc60c" and .tree=="623b04d949833d661069af980e2a665e97c8c4b5" and (.gates.linked_unit.named|length)==15 and .gates.linked_unit.anonymous==["tests.test_0","zxsh.test_0"] and (.gates.native_exact.selected|length)==4 and (.gates.grouped.rows|length)==4 and (.gates.closed_payload.rows|length)==11 and .gates.text.row.id=="original-08" and (.retained_holds.held_native31|length)==31' "$plan" >/dev/null
           python3 -I -B - "$proof/app-build.zig" "$plan" <<'PY'
           import json,pathlib,re,sys
           overlay,manifest=map(pathlib.Path,sys.argv[1:])
@@ -117,14 +117,14 @@ jobs:
         timeout-minutes: 45
         run: |
           proof="$PWD/driver/.github/proof/diagnostic-focus"
-          plan="$PWD/driver/docs/evidence/zxsh-066b-diagnostic-focus-plan.json"
+          plan="$PWD/driver/docs/evidence/zxsh-d59d-diagnostic-focus-plan.json"
           bash "$proof/prepare.sh" "$PWD/candidate" "$PWD/reference" "$RUNNER_TEMP/reference.zip" "$proof" "$plan"
       - name: Retain emitted triplet and raw graph evidence before validators
         id: product_raw
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: zxsh-066b-diagnostic-raw-products
+          name: zxsh-d59d-diagnostic-raw-products
           path: |
             /srv/bpoz-q/evidence/products/
             /srv/bpoz-q/evidence/products.sha256
@@ -148,7 +148,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: zxsh-066b-diagnostic-raw-unit
+          name: zxsh-d59d-diagnostic-raw-unit
           path: /srv/bpoz-q/evidence/raw-unit/
           if-no-files-found: error
       - name: Admit graph, static binaries, exact filters and defined unit names
@@ -228,7 +228,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: zxsh-066b-diagnostic-focused
+          name: zxsh-d59d-diagnostic-focused
           path: |
             /srv/bpoz-q/evidence/*.log
             /srv/bpoz-q/evidence/*.status

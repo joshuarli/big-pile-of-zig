@@ -1,0 +1,602 @@
+{
+  "schema": "zxsh-066b-focused-diagnostic-plan-v1",
+  "classification": "inert combined diagnostic proof, source-only until one admitted graph",
+  "source": "d59de4ab208efbcd0157e23563def6e76c1cc60c",
+  "tree": "623b04d949833d661069af980e2a665e97c8c4b5",
+  "source_delta": {
+    "parent": "96c8c6471e1df396e224705f9eb3e1b3fb5e64dd",
+    "parent_tree": "08f0858b9c59327e67ca3d6cda973422f3f8b857",
+    "only_parent_delta": {
+      "apps/zxsh/src/check.zig": {
+        "blob": "79a08c37d613c30b42a9fe8d4fdee5f20e9df70a",
+        "adds": 17,
+        "removes": 0
+      },
+      "apps/zxsh/src/tests.zig": {
+        "blob": "b7c6cb9d69621e6178bd89ca5dc44a130ed30ea3",
+        "adds": 11,
+        "removes": 0
+      }
+    },
+    "only_paths": {
+      "apps/zxsh/src/ast.zig": {
+        "blob": "3ae81835765bf905157bd9510ce1d9aee2b1414d"
+      },
+      "apps/zxsh/src/parser.zig": {
+        "blob": "9053bffd6180520bb75e3e09baf7b546b230c009"
+      },
+      "apps/zxsh/src/check.zig": {
+        "blob": "79a08c37d613c30b42a9fe8d4fdee5f20e9df70a"
+      },
+      "apps/zxsh/src/lower.zig": {
+        "blob": "35d6a62fbe293de095b8254b2958aac062a2e20f"
+      },
+      "apps/zxsh/src/tests.zig": {
+        "blob": "b7c6cb9d69621e6178bd89ca5dc44a130ed30ea3"
+      },
+      "apps/zxsh/src/loader.zig": {
+        "blob": "b181d19eff0808524fc2d76830ceb1294e8b9683"
+      }
+    },
+    "unchanged_build": "468e2404e827ccf3b65becdce75c5677fea2eb99",
+    "unchanged_original_unit_sha256": "b33667bd33e77af7b217bcf7491db4efa995845493f14988517c05aa76309284",
+    "combined_proof": "7c2ccf158fb7ca5f904038eed41bdd6f984c27aa",
+    "combined_source_receipt": "41720876d2dd05ffbf9bb59e76537328ce1c8411",
+    "forbidden_extra_source": [
+      "private-proc inferred returns",
+      "selected-worker/coverage runtime",
+      "recovered #212",
+      "source/config/ratchet/default/pin changes",
+      "comparison-only module provenance map",
+      "typed grouped scalar alias ongoing slice"
+    ]
+  },
+  "reference": {
+    "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "artifact": 17962940897,
+    "run": 52070968462,
+    "archive_bytes": 48601123,
+    "archive_sha256": "5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5",
+    "products": {
+      "xsh": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+      "xsht": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c",
+      "xsh-test-helper": "dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1"
+    },
+    "fixture_blobs": {
+      "tests/xsh/pattern-aliases.xsh": "9d057f2c158c89b41395f83e935daa22816f8dbc",
+      "tests/xsh/named-argument-spreading.xsh": "8ec6d44596ec89ae1d55866fcf1886dddc859881",
+      "tests/xsh/string-patterns.xsh": "7034c803828a29005ef4ed97af03de77f37f7a9c",
+      "tests/xsh/list-pattern.xsh": "d1a3f7bcc9b1a11e81eb30e836cfb256b82a4bf8"
+    },
+    "text_fixture_sha256": "b37a0db16e1f5c728a34019b3f01b1720f7f448df1a84c6e83a053cd9e825e43"
+  },
+  "prior_evidence": {
+    "shared": {
+      "run": 52693952471,
+      "source": "9ad594730c90b181fdb5d8577b4d7c68a2dcfd5e",
+      "product": 18217746645,
+      "product_zip_sha256": "423dcb31e576e05f32d891b747f96ac96eb8e2e522229d87d2d46c013dc6b40d",
+      "raw_unit": 18216449902,
+      "raw_unit_zip_sha256": "56301170c1ba2ee83875fef4bf2575afd3c348e8ac5c7201a72c8cf27f55410e",
+      "terminal": 18216894105,
+      "terminal_zip_sha256": "bc0c45801bf26ede6b2ef66232cd96a431cdd617d62dbd6296f6d3e64cdafc7b",
+      "receipt_commit": "f7a2ea89e11e7189f32b321fc3c09a515ef8bc35",
+      "unit_prior": "113/114, exact one failed at ordinal44",
+      "unit_prior_failure": {
+        "ordinal": 44,
+        "name": "tests.test.closed named spreads never publish a Unit or poisoned operand plan",
+        "expected": "[1] |> each { |x| let _ = x }",
+        "actual": "([1] |> each { |x| let _ = x })",
+        "diagnostic": "check.type-mismatch"
+      },
+      "text_prior": "53/54 direct, original-08 only mismatch, original native 13/13"
+    },
+    "artifact_only": {
+      "run": 52698452904,
+      "artifact": 18219580313,
+      "archive_sha256": "97e1e172c0593084a9aefd1f6bec7acd0afb345692edbde3ef443472e6e35517",
+      "receipt_commit": "53a44dbc3df8a9d385cc4bab6dbde9b3f0a3b454",
+      "receipt_blob": "762469f4c1d673b469e9edc7cfddd17ba4b1877a",
+      "applet": "28/28 pass",
+      "module": "4 intended / 3 known holds",
+      "cache": "original-01 pass",
+      "structural": "46/51 actual, 5 unsupported (4 known + exact targeted alias ID); strict and partial red",
+      "spread": "one strict failed / 78; 6 refusal-only,1 characterized hold",
+      "spread_failed": [
+        "poison-strict_negative_controls/typed-direct-unit-pipeline"
+      ]
+    },
+    "full_manifest": {
+      "commit": "b30c6169c44052f4bbe2755dbeaa8745f3f616de",
+      "path": ".github/proof/shared-focus/selection.json",
+      "blob": "cae5dbf5837a72efbfb7f0106c4d9f12f3a547c2",
+      "units_named": 112,
+      "units_anonymous": 2,
+      "paired": 62,
+      "native_total": 117,
+      "native_attempt_eligible": 86,
+      "native_held": 31,
+      "native_protected": 40,
+      "classification": "prior required scopes retained, not a green current product or permission to lower denominator"
+    },
+    "failed_6ff": {
+      "run": 52703325805,
+      "receipt": "b9ec24c4b3d801ab887dfe3b3fa0bebd5f463461",
+      "blob": "805b314e140f2c84780f487ccbbc6935045c3c79",
+      "classification": "actual raw triplet emitted, linked unit compile failed optional name, no gate ran"
+    },
+    "recovered_066b": {
+      "run": 52706265144,
+      "original_source": "066bdf2d3406e497fee8f4d9683ba656f0c2419b",
+      "raw_product": 18222772279,
+      "raw_product_zip_sha256": "7edd4d704e107451cddd2101003597fa0ad76dca841cf9e8a3c39e368700497c",
+      "actual_recovery_receipt": "f2a0353e3222494cce4750fd2e466f20c645a315",
+      "receipt_blob": "8541f5d35017b8be5cd9cf82d7d2eed0876e92e2",
+      "actual_local_native": "4/4 both arms",
+      "actual_local_direct": "16/17; exact9 diagnostic missing second invalid capture",
+      "actual_loader_qualification": "3/3 via pinned wrapper, exact96c source; no product qualification",
+      "source_correction": "one exact checker guard + two existing named unit controls; AST pass only",
+      "classification": "supplemental native AMD64 evidence not original OCI or full integrated proof"
+    }
+  },
+  "build": {
+    "classification": "verification native_tests=true, not shipping",
+    "previous_driver": {
+      "commit": "b30c6169c44052f4bbe2755dbeaa8745f3f616de",
+      "app_build_blob": "0f7f2d72825b7ba59f6cc14cca52ad34ae4e8a3b",
+      "prepare_blob": "6bf01a328c131ce5b9208c432dae13c4a69a6cc9",
+      "workflow_blob": "5617ba251b37067b83b15ad0cbbd1a3a30e1c89a",
+      "shared_native_copy_proof_commit": "7082531ba6f00fd45c1bede33b073087e0d49e13",
+      "native_copy_blob": "d29c5db1b4911d8f828d2b91244bf3cf4a87fe4d"
+    },
+    "compiler": {
+      "version": "0.17.1",
+      "archive_sha256": "ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335",
+      "binary_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35"
+    },
+    "fixture": "oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f",
+    "graph": "Reuse exact ordinary app imports and prior one-DAG shared test_paths overlay, reduce only literal unit filters to fifteen names. One invocation install shared-focused-build -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dnative-tests=true -Dsource-revision=<exact source> --prefix <private> -j1 --summary all --color off --verbose. No separately compiled app, native unit, or broad graph. Source overlay reversible, old build blob and exact derived filter diff authenticated; restore old bytes and prove tracked source manifest and clean Git before runtime.",
+    "raw_retention": "Always retain raw build log/status, actual compiler argv if emitted, actual emitted native test binary and triplet separately before any graph/symbol/functional validator (even on red). Record source/tree, toolchain, ELF target, product ABI, path and per-binary sizes+SHA256, artifact IDs. Do not fabricate absent artifacts. Restore source before parity. Preserve immutable bytes of actual original binary and triplet through all scopes.",
+    "pre_run": "Before direct execution confirm one successful build invocation, exactly three app exe names and one root test compiler invocation, target ReleaseSafe x86_64-linux-musl, native_tests=true/source_revision exact; actual generated options/test_paths from same graph cache and triplet digests equal actual install. Validate exact fifteen filters and only seventeen defined test identities (including two exact anonymous roots), no extra or missing symbol. Confirm rootfs/toolchain/copy path constraints and pinned reference. Then run retained native unit exactly once.",
+    "host_ownership": "Same prior disposable AMD64 fixture UID/GID1000 CapEff0, private 0700 permissions for fixture work, separate host-owned stdout/status/raw receipt; after exit scoped regular-only copy and hash, no hardlink or cap/permission broadening; use corrected verified regular-byte native copy where staging tools. Exact artifact and source checkout hashes before/after, no newer donor or unpinned compiler."
+  },
+  "gates": {
+    "linked_unit": {
+      "named": [
+        {
+          "source": "apps/zxsh/src/tests.zig",
+          "name": "closed named spreads never publish a Unit or poisoned operand plan",
+          "compiled": "tests.test.closed named spreads never publish a Unit or poisoned operand plan"
+        },
+        {
+          "source": "apps/zxsh/src/tests.zig",
+          "name": "closed positional Error payload diagnostics preserve grouped conversion and written spans",
+          "compiled": "tests.test.closed positional Error payload diagnostics preserve grouped conversion and written spans"
+        },
+        {
+          "source": "apps/zxsh/src/tests.zig",
+          "name": "ordinary Error payload span holds still reject invalid values",
+          "compiled": "tests.test.ordinary Error payload span holds still reject invalid values"
+        },
+        {
+          "source": "apps/zxsh/src/parser.zig",
+          "name": "committed match groups report their written comma without unsupported fallback",
+          "compiled": "parser.test.committed match groups report their written comma without unsupported fallback"
+        },
+        {
+          "source": "apps/zxsh/src/parser.zig",
+          "name": "grouped scalar pattern tests reject every simple written alias",
+          "compiled": "parser.test.grouped scalar pattern tests reject every simple written alias"
+        },
+        {
+          "source": "apps/zxsh/src/tests.zig",
+          "name": "fieldless dynamic record list patterns preserve exact reference selection and aliases",
+          "compiled": "tests.test.fieldless dynamic record list patterns preserve exact reference selection and aliases"
+        },
+        {
+          "source": "apps/zxsh/src/tests.zig",
+          "name": "fieldless dynamic record list patterns retain conservative exhaustiveness and exact refusals",
+          "compiled": "tests.test.fieldless dynamic record list patterns retain conservative exhaustiveness and exact refusals"
+        },
+        {
+          "source": "apps/zxsh/src/tests.zig",
+          "name": "fieldless dynamic record list pattern scope never permits projected open fields",
+          "compiled": "tests.test.fieldless dynamic record list pattern scope never permits projected open fields"
+        },
+        {
+          "source": "apps/zxsh/src/tests.zig",
+          "name": "fieldless dynamic record predicate uses verified Any tag without material field projection",
+          "compiled": "tests.test.fieldless dynamic record predicate uses verified Any tag without material field projection"
+        },
+        {
+          "source": "apps/zxsh/src/tests.zig",
+          "name": "grouped qualified nominal error fields preserve variant and original alias identity",
+          "compiled": "tests.test.grouped qualified nominal error fields preserve variant and original alias identity"
+        },
+        {
+          "source": "apps/zxsh/src/tests.zig",
+          "name": "grouped qualified nominal error fields retain exact alias binding and primary diagnostics",
+          "compiled": "tests.test.grouped qualified nominal error fields retain exact alias binding and primary diagnostics"
+        },
+        {
+          "source": "apps/zxsh/src/tests.zig",
+          "name": "grouped qualified nominal error field scope refuses broader and malformed forms",
+          "compiled": "tests.test.grouped qualified nominal error field scope refuses broader and malformed forms"
+        },
+        {
+          "source": "apps/zxsh/src/loader.zig",
+          "name": "module graph origin evidence preserves alias identity and distinct acquisition kinds",
+          "compiled": "loader.test.module graph origin evidence preserves alias identity and distinct acquisition kinds"
+        },
+        {
+          "source": "apps/zxsh/src/loader.zig",
+          "name": "module graph fingerprint and file closure retain origin evidence",
+          "compiled": "loader.test.module graph fingerprint and file closure retain origin evidence"
+        },
+        {
+          "source": "apps/zxsh/src/loader.zig",
+          "name": "root-bound source refuses external and replaced roots before consuming bytes",
+          "compiled": "loader.test.root-bound source refuses external and replaced roots before consuming bytes"
+        }
+      ],
+      "anonymous": [
+        "tests.test_0",
+        "zxsh.test_0"
+      ],
+      "required_total": 17,
+      "require": "Actual 15 named+2 anonymous=17 exact unique numbered units, no skips/extra. Original five prior exact units all unexecuted in compile-red6ff and retained incl line-only correction; ten additional names source bound (7 tests root, 3 loader). All mandatory. The existing conservative-refusals named unit now also requires exact 2 and 3 binding diagnostics for the matching simple capture alternatives; no new unit selector or denominator change."
+    },
+    "grouped": {
+      "oracle": {
+        "commit": "08afb13f4e7612f4a9b6267bed07e6794216d0e6",
+        "path": "docs/evidence/zxsh-grouped-pattern-check-oracle.json",
+        "blob": "b2a6ed989a1317ddc1f52b619bad4a82b665d08b",
+        "sha256": "0b50093d974e0de41d27c5225d6ec898805f02015014a0e71ffa70718612cfa5"
+      },
+      "command": [
+        "check",
+        "--format",
+        "json",
+        "/dev/stdin"
+      ],
+      "rows": [
+        {
+          "id": "exact7",
+          "sha256": "2471db54d88ff2373220221711e1e51134f3a30825847e9f42b4a098f4b43597",
+          "status": 2,
+          "contract": "primary JSON exact to pinned Rust code/message/span/labels, no unsupported diagnostic, all raw secondary diagnostics retained as characterized hold; not full JSON parity",
+          "required_primary": {
+            "code": "parse.expected-token",
+            "severity": "error",
+            "message": "expected `)` after grouped pattern",
+            "file": "/dev/stdin",
+            "start_line": 1,
+            "start_column": 26,
+            "end_line": 1,
+            "end_column": 27,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 26,
+                "end_line": 1,
+                "end_column": 27,
+                "text": "expected `)` after grouped pattern"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        },
+        {
+          "id": "exact8",
+          "sha256": "c4289a5ebf4a8e21fa5661e904aead4580327739e8d627c121195ceea1e00ccf",
+          "status": 2,
+          "contract": "full ordered diagnostic JSON status and fields exact to new independently run pinned Rust",
+          "required_primary": {
+            "code": "parse.pattern-test-alternation",
+            "severity": "error",
+            "message": "group alternatives in a pattern test",
+            "file": "/dev/stdin",
+            "start_line": 1,
+            "start_column": 19,
+            "end_line": 1,
+            "end_column": 24,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 19,
+                "end_line": 1,
+                "end_column": 24,
+                "text": "write `(P | Q)`"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        },
+        {
+          "id": "exact9",
+          "sha256": "7b68b5b16e9193b1c67ee4e8cc2d331adc5bb9672777295c9e4b50fb3c23c56e",
+          "status": 2,
+          "contract": "full ordered diagnostic JSON status and fields exact to new independently run pinned Rust",
+          "required_primary": {
+            "code": "check.pattern-test-binding",
+            "severity": "error",
+            "message": "pattern tests cannot bind names; use `_` or a non-binding pattern",
+            "file": "/dev/stdin",
+            "start_line": 1,
+            "start_column": 23,
+            "end_line": 1,
+            "end_column": 28,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 23,
+                "end_line": 1,
+                "end_column": 28,
+                "text": "pattern tests cannot bind names; use `_` or a non-binding pattern"
+              }
+            ],
+            "notes": [
+              "to use the value, bind it with `if let PATTERN = VALUE { ... }`"
+            ],
+            "helps": [],
+            "fixes": []
+          }
+        },
+        {
+          "id": "exact10",
+          "sha256": "f380d6d0d6f26afb2c9edd24dd7cb3e292c298c3bcaf002e63ee0e5f63240b79",
+          "status": 2,
+          "contract": "full ordered diagnostic JSON status and fields exact to new independently run pinned Rust",
+          "required_primary": {
+            "code": "check.pattern-test-binding",
+            "severity": "error",
+            "message": "pattern tests cannot contain aliases",
+            "file": "/dev/stdin",
+            "start_line": 1,
+            "start_column": 20,
+            "end_line": 1,
+            "end_column": 30,
+            "labels": [
+              {
+                "style": "primary",
+                "file": "/dev/stdin",
+                "start_line": 1,
+                "start_column": 20,
+                "end_line": 1,
+                "end_column": 30,
+                "text": "pattern tests cannot contain aliases"
+              }
+            ],
+            "notes": [],
+            "helps": [],
+            "fixes": []
+          }
+        }
+      ],
+      "require": "actual b293 calibration against full captured oracle before evaluating candidate; status2 both; root original native test below mandatory full actual pass, no override. 22 additional calibration controls retained; new parser linked units cover exact five malformed groups, four alias cases, recovery and bounded positives. Do not rerun unrelated direct rows."
+    },
+    "closed_payload": {
+      "oracle": {
+        "commit": "5010485a285805bb5344ba36eee72292c4e67e48",
+        "path": "docs/evidence/bpoz-289-closed-payload-span-causal.json",
+        "blob": "462236db1d3ee9eebcc4f1f32f3c801b2036a253"
+      },
+      "command": [
+        "check",
+        "--format",
+        "json",
+        "/dev/stdin"
+      ],
+      "rows": [
+        {
+          "id": "closed-int-unit",
+          "sha256": "583ea0afe9790db92bbced369a554171149ad919701401df61bc4fef443abfcc",
+          "status": 2,
+          "contract": "strict full JSON ordered diagnostic/status; exact original pinned Rust and candidate, positive status0 no diagnostics"
+        },
+        {
+          "id": "closed-int-nested",
+          "sha256": "b7c666d2b0c332a7de8ceaa48dc42399d9cfa3aa1dab726af18f4f4d18b35b64",
+          "status": 2,
+          "contract": "strict full JSON ordered diagnostic/status; exact original pinned Rust and candidate, positive status0 no diagnostics"
+        },
+        {
+          "id": "closed-int-string",
+          "sha256": "76dabb303797179261c84d0d71e6485b6b102b9e00a7f6c2ab8712b2a2f979c4",
+          "status": 2,
+          "contract": "strict full JSON ordered diagnostic/status; exact original pinned Rust and candidate, positive status0 no diagnostics"
+        },
+        {
+          "id": "ordinary-int-unit",
+          "sha256": "ce321126af6f766444cc29d814c1a70a27563db7d85ecc4034c19bcb9a167ff9",
+          "status": 2,
+          "contract": "ordinary refusal-only held: status2 and original code+label, all raw span discrepancy preserved; no coordinate parity claimed"
+        },
+        {
+          "id": "ordinary-int-string",
+          "sha256": "542e8855e537e8dd3ca4f8af32e075f46b22316acc18f212bcd617ea108caf07",
+          "status": 2,
+          "contract": "ordinary refusal-only held: status2 and original code+label, all raw span discrepancy preserved; no coordinate parity claimed"
+        },
+        {
+          "id": "closed-uint-unit",
+          "sha256": "cd345f807abf6443e17a9b6acef3fac27df8e5d64567594eccdedd743909abc4",
+          "status": 2,
+          "contract": "strict full JSON ordered diagnostic/status; exact original pinned Rust and candidate, positive status0 no diagnostics"
+        },
+        {
+          "id": "closed-uint-valid",
+          "sha256": "e9e17596d91fc7ea38af497ed214a53fa2cbb8b514f0829461dcd58e504e7f35",
+          "status": 0,
+          "contract": "strict full JSON ordered diagnostic/status; exact original pinned Rust and candidate, positive status0 no diagnostics"
+        },
+        {
+          "id": "closed-int-valid",
+          "sha256": "6dd1d333c618226f51942af712e39d00b8ed611b8486944fa0eb85f7de1dd590",
+          "status": 0,
+          "contract": "strict full JSON ordered diagnostic/status; exact original pinned Rust and candidate, positive status0 no diagnostics"
+        },
+        {
+          "id": "closed-int-unknown",
+          "sha256": "cf1c8ce6313ea37196cb15387f131ffb02aafc8cf229389a3b3a8af49ef3022f",
+          "status": 2,
+          "contract": "strict full JSON ordered diagnostic/status; exact original pinned Rust and candidate, positive status0 no diagnostics"
+        },
+        {
+          "id": "closed-int-named",
+          "sha256": "f98b47a53141ad181d8b31ed46e0a32ca8546c93dc5a0d1adcadab90f68c54ff",
+          "status": 2,
+          "contract": "strict full JSON ordered diagnostic/status; exact original pinned Rust and candidate, positive status0 no diagnostics"
+        },
+        {
+          "id": "ordinary-named-int",
+          "sha256": "de55f2e0bb3c2da8173846d43d6781781bec6aed9d47e3c4f73ffae7a8ef8507",
+          "status": 2,
+          "contract": "ordinary refusal-only held: status2 and original code+label, all raw span discrepancy preserved; no coordinate parity claimed"
+        }
+      ],
+      "required_strict_count": 8,
+      "ordinary_held_refusal_count": 3,
+      "prior_actual_failed_direct": {
+        "receipt": {
+          "commit": "6310bb98a36db4963e222e146dd2f3316c66347d",
+          "path": ".github/proof/shared-focus/spread-receipt.json",
+          "blob": "8474d85afded194f63374471ec861194e1db4001"
+        },
+        "id": "poison-strict_negative_controls/typed-direct-unit-pipeline",
+        "source_sha256": "583ea0afe9790db92bbced369a554171149ad919701401df61bc4fef443abfcc",
+        "command": "run exact authored file directly with actual XSH and ZXSH, no check-only substitute",
+        "contract": "same strict old direct-gates normalized status/stdout/stderr (source path and actual binary path only); status2 with exact unparenthesized caret; independently revalidate pinned Rust expected. Other 84 spread rows not replayed."
+      }
+    },
+    "text": {
+      "manifest": {
+        "commit": "6310bb98a36db4963e222e146dd2f3316c66347d",
+        "path": ".github/proof/shared-focus/text-pattern-selection.json",
+        "blob": "28897b8517657f990f1d473803cf0ac92402ba07"
+      },
+      "row": {
+        "id": "original-08",
+        "label": "test_text_pattern_rejects_what_it_cannot_compile",
+        "source": "pure probe(line: Str, count: Int) -> Str {\n  if let f\"{a}{b}\" = line {\n    return a + b\n  }\n\n  if let f\"{n:>5}\" = line {\n    return n\n  }\n\n  if let f\"{n:05d} {m:q}\" = line {\n    return f\"{n}{m}\"\n  }\n\n  if let f\"{n:d}\" = count {\n    return f\"{n}\"\n  }\n\n  line\n}\n\nprint ${probe(\"x\", 1)}\n",
+        "sha256": "bb04873f5172a2ff2efcc057b35c518cb427f920f58561bef6276a93bcad6b81",
+        "expected": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[check.text-pattern]: two holes of a text pattern have no text between them\n  <SOURCE>:2:16\n    if let f\"{a}{b}\" = line {\n                 ^ where the hole before this one ends is ambiguous\nnote: write the text that separates them, or match one hole and split it afterwards\n\nerr[check.text-pattern]: unsupported spec `>5` in a text pattern hole\n  <SOURCE>:6:13\n    if let f\"{n:>5}\" = line {\n              ^^^^ a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\nnote: a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\n\nerr[check.text-pattern]: unsupported spec `05d` in a text pattern hole\n  <SOURCE>:10:13\n    if let f\"{n:05d} {m:q}\" = line {\n              ^^^^^ a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\nnote: a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\n\nerr[check.text-pattern]: unsupported spec `q` in a text pattern hole\n  <SOURCE>:10:21\n    if let f\"{n:05d} {m:q}\" = line {\n                      ^^^ a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\nnote: a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\n\nerr[check.text-pattern]: a text pattern matches a Str, but the value is Int\n  <SOURCE>:14:10\n    if let f\"{n:d}\" = count {\n           ^^^^^^^^ this pattern matches text\n"
+        }
+      },
+      "contract": "run actual pinned Rust and actual new ZXSH on exact source at the same absolute script path in fresh per-arm env per prior direct_row. Strict status/stdout/stderr exact; normalize only exact absolute authored source path to <SOURCE>; no timing/diagnostic normalization. Retain full raw. No other native13/direct54/lint/cache repetitions.",
+      "prior_calibration": {
+        "commit": "6310bb98a36db4963e222e146dd2f3316c66347d",
+        "path": "docs/evidence/bpoz301-text-span-and-cache-mode-reference.json",
+        "blob": "4215ee34a64c4faa67242996dd6dea95f55ce65f",
+        "sha256": "abe90eba3e50f450c361fff7116d86b729b977ad62f41dd6d2e657e6509b9683",
+        "rows": 19,
+        "classification": "actual pinned Rust calibration prior, retained not fresh; not expanded replay"
+      }
+    },
+    "native_exact": {
+      "selected": [
+        {
+          "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_reject_invalid_names_duplicates_and_incompatible_alternatives",
+          "fixture_blob": "9d057f2c158c89b41395f83e935daa22816f8dbc",
+          "previous": "unsupported due exact script7; full original ID must pass incl suffix"
+        },
+        {
+          "id": "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_support_static_error_payloads",
+          "fixture_blob": "8ec6d44596ec89ae1d55866fcf1886dddc859881",
+          "previous": "passed9ad, narrowly affected by checker diagnostic fix"
+        },
+        {
+          "id": "tests/xsh/list-pattern.xsh::test_list_pattern_exhaustiveness_is_conservative",
+          "fixture_blob": "d1a3f7bcc9b1a11e81eb30e836cfb256b82a4bf8",
+          "previous": "open-record conservatism held before fieldless dynamic record implementation"
+        },
+        {
+          "id": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns",
+          "fixture_blob": "9d057f2c158c89b41395f83e935daa22816f8dbc",
+          "previous": "grouped nominal family alias and inferred pure return previously unsupported"
+        }
+      ],
+      "command": [
+        "test",
+        "--jobs",
+        "1",
+        "--exact-ids-file",
+        "<actual exact single-ID file>",
+        "--events-jsonl",
+        "<private event output>"
+      ],
+      "require": "four selected exact original native IDs, each in isolated root actual pinned Rust and same graph-built zxsht, 8 invocations. All genuine case_started/finished, exact selected ID, passed, status0 and run_finished completed1, same run_id/schema, no missing extra or watchdog, captured stdout/stderr/events/both hashes. Use corrected regular-byte staging; never full fixture file selection. Text native original already passed unchanged9ad, direct original08 is required instead."
+    }
+  },
+  "retained_holds": {
+    "structural_four": {
+      "tests/xsh/list-pattern.xsh::test_list_pattern_exhaustiveness_is_conservative": "unsupported",
+      "tests/xsh/list-pattern.xsh::test_list_pattern_rejects_unsupported_subjects_and_bindings": "unsupported",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns": "unsupported",
+      "tests/xsh/pattern-aliases.xsh::test_pattern_alternatives_compare_resolved_type_aliases": "unsupported"
+    },
+    "held_native31": [
+      "tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections",
+      "core/tests/test-iw.xsh::test_dev_info_resolves_the_name_and_unknown_names_fail_like_iw",
+      "core/tests/test-iw.xsh::test_dev_lists_interfaces_under_their_phy",
+      "core/tests/test-iw.xsh::test_event_prints_subscribed_events_until_the_stream_ends",
+      "core/tests/test-iw.xsh::test_link_reports_connection_and_not_connected",
+      "core/tests/test-iw.xsh::test_list_and_phy_info_merge_a_split_wiphy_dump",
+      "core/tests/test-iw.xsh::test_missing_nl80211_family_and_unrecorded_requests_fail_loudly",
+      "core/tests/test-iw.xsh::test_phy_selectors_by_index_by_name_and_implicit_form",
+      "core/tests/test-iw.xsh::test_reg_get_for_a_wiphy_names_it_and_a_self_managed_domain",
+      "core/tests/test-iw.xsh::test_reg_get_prints_the_recorded_kernel_domain",
+      "core/tests/test-iw.xsh::test_reg_reload_sends_one_request",
+      "core/tests/test-iw.xsh::test_reg_set_sends_the_alpha2_and_reports_a_kernel_refusal",
+      "core/tests/test-iw.xsh::test_scan_abort_event_and_abort_command",
+      "core/tests/test-iw.xsh::test_scan_dump_prints_bss_blocks_in_iw_layout",
+      "core/tests/test-iw.xsh::test_scan_dump_reports_both_element_sets_and_status",
+      "core/tests/test-iw.xsh::test_scan_trigger_builds_the_request_from_every_option",
+      "core/tests/test-iw.xsh::test_scan_triggers_subscribes_waits_and_dumps",
+      "core/tests/test-iw.xsh::test_scan_u_flag_reaches_the_results_of_a_waited_scan",
+      "core/tests/test-iw.xsh::test_set_commands_send_one_request_each",
+      "core/tests/test-iw.xsh::test_station_dump_and_get_print_every_decoded_field",
+      "tests/xsh/stdlib/linux_netlink_fake.xsh::test_events_reach_only_sockets_that_joined_their_group",
+      "tests/xsh/stdlib/linux_netlink_fake.xsh::test_fixture_answers_family_lookups_and_requests",
+      "tests/xsh/stdlib/linux_netlink_fake.xsh::test_unrecorded_requests_and_bad_fixture_lines_fail_loudly",
+      "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_acknowledgement_carries_the_numbers_the_call_assigned",
+      "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_kernel_refusal_is_data_not_a_failure",
+      "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_missing_reply_expires_the_deadline_and_transport_failures_keep_their_errno",
+      "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_multipart_replies_are_rejected",
+      "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_reply_for_another_sequence_or_port_is_rejected",
+      "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_reply_larger_than_an_acknowledgement_can_be_is_rejected",
+      "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_truncated_and_inconsistent_replies_are_malformed",
+      "tests/xsh/stdlib/linux_netlink_route_request.xsh::test_unrecorded_requests_and_bad_lines_fail_loudly"
+    ],
+    "grouped_secondary_cascades": "direct primary exact only for malformed grouped comma, no secondary-diagnostic parity claim. Full original native script suite must still pass; mixed aliases and grouped is/iflet malformed commas outside repair.",
+    "unrun": "Remaining full named unit manifest (112 prior+4 new), 62 paired, 117 native and all original applet/module/rootfs/process/coverage/buildlib/repomod/spread85/text full gates preserved; no additive promotion based on focused proof. Previously passing old product scopes are evidence only, not new product green. BPOZ342 experimental release hold and #212 strict native proof independent. No default/reference/ratchet/production changes."
+  },
+  "execution": {
+    "scope_count": {
+      "units_named": 15,
+      "units_anonymous": 2,
+      "grouped_check_pairs": 4,
+      "closed_check_pairs": 11,
+      "closed_direct_interpreter_pairs": 1,
+      "text_direct_pairs": 1,
+      "native_exact_ids": 4
+    },
+    "separate_steps": "after shared product and unit retention/preflight, independent focused gates continue after earlier red only if exact product identity remains admitted. Strict full statuses retained. Final overall focused green needs 17 units, all required strict cases/refusal-only expected narrow outcomes, 4 original native pairs, actual artifact identity/hashes. Explicit held scopes never counted as fixed. No automatic retry; collect causal diagnostics then return to root.",
+    "authorization": "One exact coordinator-approved continuation after causal corrections and independent actual retained-product replays; no unrelated new source, repeat, promotion, or full denominator change."
+  },
+  "base_verified_subject": "9ad594730c90b181fdb5d8577b4d7c68a2dcfd5e",
+  "base_verified_subject_tree": "3ec92a61ba363d6cfa3023bd344c5071229c0059"
+}
