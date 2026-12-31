@@ -149,6 +149,7 @@ local/effects-violations	local:cases/effects-violations.xsh	[]
 local/propagate-statement-call	local:cases/propagate-statement-call.xsh	[]
 local/env-name	local:cases/env-name.xsh	[]
 local/command-question-words	local:cases/command-question-words.xsh	[]
+local/status-equality	local:cases/status-equality.xsh	[]
 local/command-value-call	local:cases/command-value-call.xsh	[]
 local/assert-value-call	local:cases/assert-value-call.xsh	[]
 local/propagate-top-level	local:cases/propagate-top-level.xsh	[]	{"ZXSH_PARITY_SIZE": "x"}
