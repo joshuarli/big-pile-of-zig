@@ -1,0 +1,57 @@
+name: ZXSH module graph native qualification product
+# Build only the exact candidate's verification triplet, separate from shipping.
+on:
+  push:
+    branches: [proof/zxsh-module-graph-e3da-native-product]
+    paths: [.github/workflows/zxsh-module-native-product.yml]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: zxsh-module-graph-e3da-native-product
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  REVISION: e3da6c236b72cc664929b8401e3b54cbc176fac3
+  TREE: a8bb0284c3caff32d6b66cb9a50ef69c2570fa88
+  XSH_PIN: b29303014216eda9e3ec3625f37d1b89d9003c34
+jobs:
+  product:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.REVISION }}
+          path: bpoz
+      - name: Build exact native verification triplet
+        working-directory: bpoz
+        run: |
+          test "$(uname -sm)" = 'Linux x86_64'
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(jq -er .target apps/zxsh/compat/pins.json)" = "$XSH_PIN"
+          test "$(git hash-object scripts/zxsh-parity.py)" = 641e54d68cf55791d545672a4e52513582728fb6
+          test "$(git hash-object apps/zxsh/parity/selection.tsv)" = d8e851b466a394af8b30558ff8ab04bc20dddfb5
+          test "$(git hash-object apps/zxsh/compat/progress/linux-x86-64-musl/$XSH_PIN/passing.txt)" = 12fca8a70d785302b1a3e73bf742afc3f8c3f9ae
+          mkdir "$RUNNER_TEMP/receipt"
+          ./zig build zxsh-build -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dzxsh-native-tests=true "-Dzxsh-source-revision=$REVISION" --prefix "$RUNNER_TEMP/verification" --summary all |& tee "$RUNNER_TEMP/receipt/build.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          (cd "$RUNNER_TEMP/verification/bin"; sha256sum zxsh zxsht xsh-test-helper) > "$RUNNER_TEMP/receipt/products.sha256"
+          python3 -I -B -c 'import sys; from pathlib import Path; sys.path.insert(0,"scripts"); from zxsh_native import require_musl; [require_musl(Path(sys.argv[1])/name) for name in ("zxsh","zxsht","xsh-test-helper")]' "$RUNNER_TEMP/verification/bin"
+          test "$("$RUNNER_TEMP/verification/bin/zxsh" --version)" = "xsh 0.0.1 ($REVISION)"
+          cp "$RUNNER_TEMP/verification/bin/"{zxsh,zxsht,xsh-test-helper} "$RUNNER_TEMP/receipt/"
+          (cd "$RUNNER_TEMP/receipt"; sha256sum -c products.sha256)
+          uname -a > "$RUNNER_TEMP/receipt/host"
+          ./zig version > "$RUNNER_TEMP/receipt/compiler"
+          test "$(cat "$RUNNER_TEMP/receipt/compiler")" = 0.17.1
+          jq -n --arg source "$REVISION" --arg tree "$TREE" --arg reference "$XSH_PIN" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg driver "$GITHUB_SHA" --arg runner "$RUNNER_NAME" '{schema:1,state:"verification-only",source:$source,tree:$tree,reference:$reference,run:$run,attempt:$attempt,driver:$driver,runner:$runner,target:"x86_64-linux-musl",optimize:"ReleaseSafe",native_tests:true}' > "$RUNNER_TEMP/receipt/product.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zxsh-module-graph-e3da-native-product
+          path: ${{ runner.temp }}/receipt/
+          if-no-files-found: error
