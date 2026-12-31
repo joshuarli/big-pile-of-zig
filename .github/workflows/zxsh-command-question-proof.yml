@@ -1,0 +1,84 @@
+name: ZXSH command word recovery proof
+on:
+  push:
+    branches: [proof/zxsh-command-question-a62b629]
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  SOURCE: a62b6290e8a6e63048a18b09cd771ab90d7d958c
+  TREE: ba16513e0c091226a56a79c309f82f95c80034fb
+jobs:
+  proof:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-command-question-a62b629' && github.run_attempt == 1
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Build exact native verification product once
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git hash-object apps/zxsh/src/parser.zig)" = a7079061e0f1e578e78e98149759475132add982
+          test "$(git hash-object apps/zxsh/parity/selection.tsv)" = 770cfb06fca1a51fe5d9691d37d3322bdeba5cdc
+          test "$(git hash-object apps/zxsh/parity/cases/command-question-words.xsh)" = ae8360a627615e059cf2a768deaff6fc282dd396
+          mkdir -p "$RUNNER_TEMP/receipt" "$RUNNER_TEMP/verification"
+          ./zig version | tee "$RUNNER_TEMP/receipt/compiler"
+          ./zig build zxsh-build -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dzxsh-native-tests=true "-Dzxsh-source-revision=$SOURCE" --prefix "$RUNNER_TEMP/verification" --summary all 2>&1 | tee "$RUNNER_TEMP/receipt/build.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          (cd "$RUNNER_TEMP/verification/bin"; sha256sum zxsh zxsht xsh-test-helper) > "$RUNNER_TEMP/receipt/products.sha256"
+          "$RUNNER_TEMP/verification/bin/zxsh" --version | tee "$RUNNER_TEMP/receipt/version"
+          grep -Fq "($SOURCE)" "$RUNNER_TEMP/receipt/version"
+          python3 -I -B -c 'import sys; from pathlib import Path; sys.path.insert(0,"scripts"); from zxsh_native import require_musl,require_static_linux; p=Path(sys.argv[1]); require_musl(p/"zxsh"); require_musl(p/"zxsht"); require_static_linux(p/"xsh-test-helper")' "$RUNNER_TEMP/verification/bin"
+          jq -n --arg source "$SOURCE" --arg tree "$TREE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg driver "$GITHUB_SHA" --arg runner "$RUNNER_NAME" '{schema:1,state:"verification-only",source:$source,tree:$tree,reference:"b29303014216eda9e3ec3625f37d1b89d9003c34",run:$run,attempt:$attempt,driver:$driver,runner:$runner,target:"x86_64-linux-musl",optimize:"ReleaseSafe",native_tests:true}' > "$RUNNER_TEMP/receipt/product.json"
+          uname -a > "$RUNNER_TEMP/receipt/host"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: command-question-native-product
+          path: |
+            ${{ runner.temp }}/verification/bin/*
+            ${{ runner.temp }}/receipt/*
+          if-no-files-found: error
+      - name: Compare exact recovered case and nearby positive parser controls
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          root="$RUNNER_TEMP/focused"; mkdir -p "$root"/{rust,zig,home,tmp}
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897/zip" > "$root/reference.zip"
+          printf '%s  %s\n' 5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5 "$root/reference.zip" | sha256sum -c -
+          unzip -p "$root/reference.zip" srv/zxsh-reference/xsh/target/x86_64-unknown-linux-musl/verification/xsh > "$root/xsh"
+          chmod 755 "$root/xsh"
+          printf '%s  %s\n' f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc "$root/xsh" | sha256sum -c -
+          for name in command-question-words propagate-statement-call propagate-value-call proof-pipeline-success path-command bpoz171/raw-command-word; do
+            source="apps/zxsh/parity/cases/$name.xsh"
+            id=${name//\//_}
+            for arm in rust zig; do
+              exe="$root/xsh"; if [ "$arm" = zig ]; then exe="$RUNNER_TEMP/verification/bin/zxsh"; fi
+              rc=0
+              env -i PATH=/usr/bin:/bin LC_ALL=C.UTF-8 TZ=UTC HOME="$root/home" TMPDIR="$root/tmp" ZXSH_PARITY_SIZE=41 "$exe" "$source" > "$root/$arm/$id.stdout" 2> "$root/$arm/$id.stderr" || rc=$?
+              printf '%s\n' "$rc" > "$root/$arm/$id.status"
+            done
+            cmp "$root/rust/$id.status" "$root/zig/$id.status"
+            test "$(cat "$root/rust/$id.status")" = 0
+            cmp "$root/rust/$id.stdout" "$root/zig/$id.stdout"
+            cmp "$root/rust/$id.stderr" "$root/zig/$id.stderr"
+            test ! -s "$root/rust/$id.stderr"
+            printf 'matched %s\n' "$name"
+          done
+          printf '%s  %s\n' 945d5b5d094dc28a9175fca30c0330049aea46da277f2e68425ce51717b93c1a "$root/rust/command-question-words.stdout" | sha256sum -c -
+          (cd "$RUNNER_TEMP/verification/bin"; sha256sum -c "$RUNNER_TEMP/receipt/products.sha256")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: command-question-focused-receipt
+          path: |
+            ${{ runner.temp }}/focused/rust/*
+            ${{ runner.temp }}/focused/zig/*
+          if-no-files-found: error
