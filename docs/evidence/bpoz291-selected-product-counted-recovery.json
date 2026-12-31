@@ -1,0 +1,224 @@
+{
+  "compiled": {
+    "id": 18223049893,
+    "sha256": "d572f6228037758d8691ffd805c6854652a1c7e30833290def32b49898a5f21f"
+  },
+  "hosted_negative_legacy_controls": {
+    "api": {
+      "identical_to_baseline": true,
+      "status": 2,
+      "stderr_sha256": "607cd3209e99802a9f07bc58a7e12108189ccd8742ab3c73400c6626cae5bba2",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "config": {
+      "identical_to_baseline": true,
+      "status": 2,
+      "stderr_sha256": "19185ca22648891ff40582d4d76fc2b1ef7338d063012ec5cb6ec473b31fbc6e",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "import": {
+      "identical_to_baseline": true,
+      "status": 2,
+      "stderr_sha256": "19185ca22648891ff40582d4d76fc2b1ef7338d063012ec5cb6ec473b31fbc6e",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "json": {
+      "identical_to_baseline": true,
+      "status": 2,
+      "stderr_sha256": "19185ca22648891ff40582d4d76fc2b1ef7338d063012ec5cb6ec473b31fbc6e",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "list": {
+      "identical_to_baseline": true,
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "9b04254343b0985bb273c081c052bc819ce8689297b4940c793095f04e9785ee"
+    },
+    "missing": {
+      "identical_to_baseline": true,
+      "status": 2,
+      "stderr_sha256": "cfc57382b4a493ab6d17fe0414328ae75846954ec6b2a72a2ffd4232ac1d7f64",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "nested-child": {
+      "identical_to_baseline": true,
+      "status": 2,
+      "stderr_sha256": "19185ca22648891ff40582d4d76fc2b1ef7338d063012ec5cb6ec473b31fbc6e",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "nonclosed": {
+      "identical_to_baseline": true,
+      "status": 2,
+      "stderr_sha256": "19185ca22648891ff40582d4d76fc2b1ef7338d063012ec5cb6ec473b31fbc6e",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "ordinary-static-json": {
+      "identical_to_baseline": true,
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "134521f2e3e8e0a1ec92d3fb466ccc01d8be49fc25db976d5a6995cb4093b539"
+    },
+    "ordinary-static-text": {
+      "identical_to_baseline": true,
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "dcedb894c899d17f6d042ccd421d58d2092f9acda8873c629d6a3bbd551567f0"
+    },
+    "same-line": {
+      "identical_to_baseline": true,
+      "status": 2,
+      "stderr_sha256": "1673c5c886feefece6d507d5fb2bffe3b4f941f067c1e2b765e1d9c28b44f122",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "scratch-inside-project": {
+      "identical_to_baseline": true,
+      "status": 2,
+      "stderr_sha256": "19185ca22648891ff40582d4d76fc2b1ef7338d063012ec5cb6ec473b31fbc6e",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "hosted_raw": {
+    "all_crc": true,
+    "id": 18222239303,
+    "member_count": 200,
+    "sha256": "15582cb4bbfec5d186d9ce2d67b2d1988119ec310704089afab50c8bca6c3bb5"
+  },
+  "hosted_result": "red; original fixture, actual external raw worker and native counted tests passed; direct counted provenance failed before test execution because cwd was not a Git checkout",
+  "hosted_run": 52706978168,
+  "limits": "No full integrated or shipping claim. Hosted run remains red. Local counted evidence is an independent supplemental pass, not a manufactured original workflow success. Reconcile exact source onto current main and qualify normal integrated gates before merge.",
+  "local_exact_counted_replay": {
+    "result": {
+      "candidate_sha256": "bcd12482bf1bb757565d176d40c5cc0781b6d7be9d8f4024791cca09d3e2487e",
+      "checks": {
+        "counted-v1": true,
+        "empty-reader": true,
+        "empty-trace": true,
+        "failed-assert": true,
+        "failed-worker": true,
+        "legacy": true,
+        "marker-only": true,
+        "stale-reader": true,
+        "unsupported-if": true,
+        "unsupported-import": true
+      },
+      "completed": [
+        "legacy",
+        "stale-reader",
+        "empty-reader",
+        "counted-v1",
+        "marker-only",
+        "empty-trace",
+        "unsupported-if",
+        "unsupported-import",
+        "failed-assert",
+        "failed-worker"
+      ],
+      "reference_sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+      "scope": "focused direct coverage wire; no failure-wire parity or shipping claim",
+      "source": "826c0f43d1837a7fd255f62353f3bffc35d2ac11",
+      "source_sha256": "f7a90285f6963a0cb9a59f2b990e05e167a35a196714ce04be077649ae895405"
+    },
+    "result_sha256": "107644880476c0f22cbbbd1223c6d2f029b494b92ea199825f1ee400cb737bf6",
+    "scope": "independent native Linux x86_64 uid1000 CapEff0, not the original OCI; no rebuild, exact checkout HEAD and clean pre/post, unchanged binary hashes",
+    "script_git_blob": "bfe761ec4d4af7af854f20e44be53a89ceaad4c7",
+    "script_sha256": "f61f22e247089dc922ed868f47afdbccf809a71e1005aa7cadcd313c0dc1c0b9",
+    "status": 0,
+    "status_records": {
+      "counted-v1-rust/status": {
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "status": "0"
+      },
+      "counted-v1-zig/status": {
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "status": "0"
+      },
+      "empty-reader-rust/status": {
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "status": "0"
+      },
+      "empty-reader-zig/status": {
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "status": "0"
+      },
+      "empty-trace/status": {
+        "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3",
+        "status": "2"
+      },
+      "failed-assert-rich/status": {
+        "sha256": "1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2",
+        "status": "3"
+      },
+      "failed-assert-rust/status": {
+        "sha256": "1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2",
+        "status": "3"
+      },
+      "failed-assert-zig/status": {
+        "sha256": "1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2",
+        "status": "3"
+      },
+      "failed-worker-rich/status": {
+        "sha256": "1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2",
+        "status": "3"
+      },
+      "failed-worker-rust/status": {
+        "sha256": "1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2",
+        "status": "3"
+      },
+      "failed-worker-zig/status": {
+        "sha256": "1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2",
+        "status": "3"
+      },
+      "legacy-rust/status": {
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "status": "0"
+      },
+      "legacy-zig/status": {
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "status": "0"
+      },
+      "marker-only/status": {
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "status": "0"
+      },
+      "stale-reader-rust/status": {
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "status": "0"
+      },
+      "stale-reader-zig/status": {
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "status": "0"
+      },
+      "unsupported-if-rich/status": {
+        "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3",
+        "status": "2"
+      },
+      "unsupported-if-rust/status": {
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "status": "0"
+      },
+      "unsupported-if-zig/status": {
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "status": "0"
+      },
+      "unsupported-import-rich/status": {
+        "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3",
+        "status": "2"
+      },
+      "unsupported-import-rust/status": {
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "status": "0"
+      },
+      "unsupported-import-zig/status": {
+        "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "status": "0"
+      }
+    }
+  },
+  "reference": {
+    "id": 17962940897,
+    "sha256": "5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5"
+  },
+  "schema": 1,
+  "source": "826c0f43d1837a7fd255f62353f3bffc35d2ac11",
+  "tree": "386e44dce39226ab1a8ff79c53c0c1e40d0137df"
+}
