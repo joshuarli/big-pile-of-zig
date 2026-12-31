@@ -7,6 +7,8 @@
 //! what each `use` resolved to.
 
 const std = @import("std");
+const builtin = @import("builtin");
+const rootfs = @import("rootfs");
 const ast = @import("ast.zig");
 const diag = @import("diag.zig");
 const parser = @import("parser.zig");
@@ -22,6 +24,17 @@ pub const Target = union(enum) {
     cycle,
 };
 
+/// Evidence for the spelling in `File.absolute`, not a filesystem authority.
+/// Ordinary path observation is distinct from a root-confined file descriptor;
+/// synthetic and builtin sources do not establish a filesystem origin.
+pub const OriginKind = enum(u8) {
+    synthetic = 0,
+    realpath_observed = 1,
+    lexical_fallback = 2,
+    descriptor = 3,
+    builtin = 4,
+};
+
 pub const File = struct {
     /// As diagnostics print it.
     display: []const u8,
@@ -32,9 +45,12 @@ pub const File = struct {
     /// module's identity, and the prefix of its callables' names in a call
     /// path.
     absolute: []const u8,
+    origin: OriginKind = .synthetic,
     text: []const u8,
     invalid_utf8_offset: ?u32 = null,
     embedded: ?Embedded = null,
+    library: ?Library = null,
+    graph_edges: []GraphEdge = &.{},
     /// One per top-level `use`, in source order.
     imports: []Target,
 };
@@ -53,6 +69,7 @@ pub const ConfigFile = struct {
 pub const ImportPath = struct {
     path: []const u8,
     file: u32,
+    canonical: ?[]const u8 = null,
 };
 
 pub const Loaded = struct {
@@ -188,14 +205,16 @@ pub const LoadResult = union(enum) {
     project_error: []const u8,
 };
 
-/// Identifies the resolved closure, including import edges and every file's
-/// bytes, so a cached program is invalidated when an import changes.
+/// Identifies the resolved closure, including import edges, every file's
+/// bytes and the evidence for its identity spelling. A cached module image
+/// cannot mistake a lexical fallback for a later canonical observation.
 pub fn fingerprint(loaded: Loaded) [32]u8 {
     var hash: std.crypto.hash.sha2.Sha256 = .init(.{});
     const file_count: u64 = @intCast(loaded.files.len);
     hash.update(std.mem.asBytes(&file_count));
     for (loaded.files) |file| {
         hashField(&hash, file.absolute);
+        hash.update(&.{@intFromEnum(file.origin)});
         hashField(&hash, file.text);
         const import_count: u64 = @intCast(file.imports.len);
         hash.update(std.mem.asBytes(&import_count));
@@ -280,6 +299,7 @@ fn appendEmbedded(arena: std.mem.Allocator, files: *std.ArrayList(File)) Error!u
             .display = path,
             .import_path = path,
             .absolute = path,
+            .origin = .builtin,
             .text = module.text(),
             .imports = &.{},
             .embedded = module,
@@ -287,6 +307,24 @@ fn appendEmbedded(arena: std.mem.Allocator, files: *std.ArrayList(File)) Error!u
     }
     return first;
 }
+
+/// User-importable libraries, at the pinned XSH compatibility revision.
+pub const Library = enum {
+    git,
+    redact,
+
+    fn named(segments: []const []const u8) ?Library {
+        if (segments.len != 2 or !std.mem.eql(u8, segments[0], "stdlib")) return null;
+        return std.meta.stringToEnum(Library, segments[1]);
+    }
+
+    fn text(self: Library) []const u8 {
+        return switch (self) {
+            .git => @embedFile("stdlib/git.xsh"),
+            .redact => @embedFile("stdlib/redact.xsh"),
+        };
+    }
+};
 
 pub fn isStandard(name: []const u8) bool {
     var lines = std.mem.tokenizeScalar(u8, standard_names, '\n');
@@ -402,11 +440,12 @@ pub const Graph = struct {
             slot.value_ptr.*.* = .{ .search = search.items };
         }
         const project = slot.value_ptr.*;
-        const key = try identity(arena, self.io, entry_abs);
+        const observed = try identityInfo(arena, self.io, entry_abs);
+        const key = observed.path;
         const index: u32 = for (project.files.items, 0..) |file, i| {
             if (std.mem.eql(u8, file.absolute, key)) break @intCast(i);
         } else new: {
-            try project.files.append(arena, .{ .display = try diagnosticPath(arena, self.cwd, path), .import_path = path, .absolute = key, .text = text, .imports = &.{} });
+            try project.files.append(arena, .{ .display = try diagnosticPath(arena, self.cwd, path), .import_path = path, .absolute = key, .origin = observed.kind, .text = text, .imports = &.{} });
             break :new @intCast(project.files.items.len - 1);
         };
         var import_paths: std.ArrayList(ImportPath) = .empty;
@@ -421,7 +460,7 @@ pub const Graph = struct {
             const uses = try discoverUses(state.allocator(), try parsing.parse(state.allocator(), &file));
             const imports = try arena.alloc(Target, uses.len);
             for (uses, imports) |segments, *target| {
-                target.* = try resolve(arena, self.io, self.cwd, &project.files, importer, segments, project.search, &import_paths, &absent_paths);
+                target.* = try resolve(arena, self.io, self.cwd, &project.files, importer, segments, project.search, &import_paths, &absent_paths, null, null);
             }
             project.files.items[importer].imports = imports;
         }
@@ -483,7 +522,8 @@ pub fn load(
     const entry_abs = try absolute(arena, cwd, entry_path);
     const display = try diagnosticPath(arena, cwd, entry_path);
     if (!std.unicode.utf8ValidateSlice(entry_text)) return .{ .loaded = try alone(arena, display, entry_text) };
-    try files.append(arena, .{ .display = display, .import_path = entry_path, .absolute = try identity(arena, io, entry_abs), .text = entry_text, .imports = &.{} });
+    const observed = try identityInfo(arena, io, entry_abs);
+    try files.append(arena, .{ .display = display, .import_path = entry_path, .absolute = observed.path, .origin = observed.kind, .text = entry_text, .imports = &.{} });
 
     var search: std.ArrayList([]const u8) = .empty;
     var config_files: std.ArrayList(ConfigFile) = .empty;
@@ -502,7 +542,7 @@ pub fn load(
         const uses = try discoverUses(arena, try closure.parse(arena, &files.items[next]));
         const imports = try arena.alloc(Target, uses.len);
         for (uses, imports) |segments, *target| {
-            target.* = try resolve(arena, io, cwd, &files, next, segments, search.items, &import_paths, &absent_paths);
+            target.* = try resolve(arena, io, cwd, &files, next, segments, search.items, &import_paths, &absent_paths, null, null);
         }
         files.items[next].imports = imports;
     }
@@ -558,8 +598,12 @@ fn resolve(
     search: []const []const u8,
     import_paths: *std.ArrayList(ImportPath),
     absent_paths: *std.ArrayList([]const u8),
+    root: ?RootBoundary,
+    found: ?*?[]const u8,
 ) Error!Target {
     if (segments.len == 1 and isStandard(segments[0])) return .standard;
+    const library = Library.named(segments);
+    var copies: std.ArrayList(ImportPath) = .empty;
     const relative = try std.mem.concat(arena, u8, &.{ try std.mem.join(arena, "/", segments), ".xsh" });
     const importer_file = files.items[importer];
     const beside = std.fs.path.dirname(importer_file.import_path) orelse "";
@@ -574,27 +618,226 @@ fn resolve(
         } else false) continue;
         try candidates.append(arena, candidate);
         const path = try absolute(arena, cwd, candidate);
-        const key = try identity(arena, io, path);
-        for (files.items, 0..) |existing, index| {
+        const observed = try identityInfo(arena, io, path);
+        const key = observed.path;
+        if (root) |boundary| {
+            if (relativeBelow(boundary.path, key) == null) return .{ .read_error = try std.fmt.allocPrint(arena, "module is outside the module root: `{s}`", .{key}) };
+        }
+        if (library == null and root == null) for (files.items, 0..) |existing, index| {
             if (!std.mem.eql(u8, existing.absolute, key)) continue;
             try import_paths.append(arena, .{ .path = path, .file = @intCast(index) });
             return .{ .module = @intCast(index) };
-        }
-        const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(64 * 1024 * 1024)) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.FileNotFound, error.NotDir => {
+        };
+        const read: RootRead = if (root) |boundary| try readBelowRoot(arena, io, boundary, path) else read: {
+            const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(64 * 1024 * 1024)) catch |failure| switch (failure) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.FileNotFound, error.NotDir => break :read .absent,
+                else => break :read .{ .failure = @errorName(failure) },
+            };
+            break :read .{ .source = .{ .text = bytes, .canonical = key, .origin = observed.kind } };
+        };
+        const input = switch (read) {
+            .absent => {
                 try absent_paths.append(arena, path);
                 continue;
             },
-            else => return .{ .read_error = try std.fmt.allocPrint(arena, "`{s}`: {s}", .{ candidate, @errorName(err) }) },
+            .failure => |message| return .{ .read_error = try std.fmt.allocPrint(arena, "`{s}`: {s}", .{ candidate, message }) },
+            .source => |input| input,
         };
+        if (library) |lib| {
+            if (!std.mem.eql(u8, input.text, lib.text())) return .{ .read_error = try std.fmt.allocPrint(arena, "`stdlib.{0t}` is `stdlib/{0t}.xsh` inside this XSH executable, and `{1s}` is another module of that name; rename the file", .{ lib, candidate }) };
+            try copies.append(arena, .{ .path = path, .file = 0, .canonical = input.canonical });
+            continue;
+        }
+        if (found) |out| out.* = candidate;
+        for (files.items, 0..) |existing, index| {
+            if (!std.mem.eql(u8, existing.absolute, input.canonical)) continue;
+            try import_paths.append(arena, .{ .path = path, .file = @intCast(index) });
+            return .{ .module = @intCast(index) };
+        }
         const display = try diagnosticPath(arena, cwd, candidate);
         const index: u32 = @intCast(files.items.len);
-        try files.append(arena, .{ .display = display, .import_path = candidate, .absolute = key, .text = text, .imports = &.{} });
+        try files.append(arena, .{ .display = display, .import_path = candidate, .absolute = input.canonical, .origin = input.origin, .text = input.text, .imports = &.{} });
         try import_paths.append(arena, .{ .path = path, .file = index });
         return .{ .module = index };
     }
+    if (library) |lib| {
+        const key = try std.fmt.allocPrint(arena, "<xsh-library:{t}>", .{lib});
+        const index: u32 = for (files.items, 0..) |file, i| {
+            if (std.mem.eql(u8, file.absolute, key)) break @intCast(i);
+        } else new: {
+            try files.append(arena, .{ .display = key, .import_path = key, .absolute = key, .origin = .builtin, .text = lib.text(), .library = lib, .imports = &.{} });
+            break :new @intCast(files.items.len - 1);
+        };
+        for (copies.items) |copy| try import_paths.append(arena, .{ .path = copy.path, .file = index, .canonical = copy.canonical });
+        return .{ .module = index };
+    }
     return .{ .missing = candidates.items };
+}
+
+/// One resolved edge, retaining the spelling that won the shared search.
+pub const GraphEdge = struct {
+    found: ?[]const u8 = null,
+    cycle: ?[]const u8 = null,
+};
+
+pub const RootGraph = struct {
+    loaded: Loaded,
+    entries: []const u32,
+};
+
+pub const RootResult = union(enum) {
+    graph: RootGraph,
+    failure: []const u8,
+};
+
+const RootRead = union(enum) {
+    source: struct { text: []const u8, canonical: []const u8, origin: OriginKind },
+    absent,
+    failure: []const u8,
+};
+
+/// The plain path of a file below a canonical root, not the root itself.
+pub fn graphRelative(root: []const u8, path: []const u8) ?[]const u8 {
+    const relative = relativeBelow(root, path) orelse return null;
+    if (std.mem.eql(u8, relative, ".")) return null;
+    return relative;
+}
+
+pub fn readError(failure: anyerror) []const u8 {
+    return switch (failure) {
+        error.FileNotFound => "No such file or directory (os error 2)",
+        error.NotDir => "Not a directory (os error 20)",
+        error.IsDir => "Is a directory (os error 21)",
+        error.AccessDenied, error.PermissionDenied => "Permission denied (os error 13)",
+        else => @errorName(failure),
+    };
+}
+
+const RootBoundary = struct {
+    path: []const u8,
+    fd: std.posix.fd_t,
+};
+
+/// Canonical spelling is only a discovery/diagnostic hint. Every source is
+/// actually acquired beneath the same held root descriptor, O_PATH-pinned and
+/// admitted as regular before reopening that inode read-only. Even a concurrent
+/// substitution with a FIFO or device cannot be opened for I/O.
+fn readBelowRoot(arena: std.mem.Allocator, io: std.Io, root: RootBoundary, path: []const u8) Error!RootRead {
+    const before = std.Io.Dir.cwd().realPathFileAlloc(io, path, arena) catch |failure| switch (failure) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.FileNotFound, error.NotDir => return .absent,
+        else => return .{ .failure = readError(failure) },
+    };
+    const relative = graphRelative(root.path, before) orelse return .{ .failure = try std.fmt.allocPrint(arena, "module is outside the module root: `{s}`", .{before}) };
+    const fd = rootfs.confine.openRegular(root.fd, relative) catch |failure| switch (failure) {
+        error.FileNotFound, error.NotDir => return .absent,
+        error.NotRegular => return .{ .failure = "not a regular source file" },
+        error.RegularOpenUnavailable => return .{ .failure = "regular source acquisition unavailable on this platform or proc mount" },
+        error.IdentityChanged => return .{ .failure = "source descriptor identity changed" },
+        else => return .{ .failure = readError(failure) },
+    };
+    const file: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = true } };
+    defer file.close(io);
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const canonical_len = file.realPath(io, &path_buffer) catch |failure| return .{ .failure = readError(failure) };
+    const canonical = path_buffer[0..canonical_len];
+    if (graphRelative(root.path, canonical) == null) return .{ .failure = try std.fmt.allocPrint(arena, "module is outside the module root: `{s}`", .{canonical}) };
+    var buffer: [8192]u8 = undefined;
+    var reader = file.reader(io, &buffer);
+    const bytes = reader.interface.allocRemaining(arena, .limited(64 * 1024 * 1024)) catch |failure| switch (failure) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return .{ .failure = readError(failure) },
+    };
+    return .{ .source = .{ .text = bytes, .canonical = try arena.dupe(u8, canonical), .origin = .descriptor } };
+}
+
+/// Root-only discovery uses the execution loader's source parser and import
+/// resolver but omits environment/project roots, type checking and execution.
+/// A DFS preserves the first physical identity's importer spelling, including
+/// when multiple entries or contained aliases name one file.
+pub fn loadRootGraph(arena: std.mem.Allocator, io: std.Io, root: []const u8, entries: []const []const u8) Error!RootResult {
+    if (comptime builtin.os.tag != .linux or @sizeOf(c_long) != 8)
+        return .{ .failure = "regular source acquisition unavailable on this platform\n" };
+    const anchor = rootfs.Root.openSearchable(root) catch |failure|
+        return .{ .failure = try std.fmt.allocPrint(arena, "cannot open module root `{s}`: {s}\n", .{ root, readError(failure) }) };
+    defer anchor.close();
+    const root_file: std.Io.File = .{ .handle = anchor.fd, .flags = .{ .nonblocking = false } };
+    var root_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const root_len = root_file.realPath(io, &root_buffer) catch |failure|
+        return .{ .failure = try std.fmt.allocPrint(arena, "cannot authenticate module root `{s}`: {s}\n", .{ root, readError(failure) }) };
+    if (!std.mem.eql(u8, root, root_buffer[0..root_len])) return .{ .failure = "module root identity changed\n" };
+    const boundary: RootBoundary = .{ .path = root, .fd = anchor.fd };
+    var files: std.ArrayList(File) = .empty;
+    var closure: ParseClosure = .{};
+    defer closure.deinit();
+    var entry_ids: std.ArrayList(u32) = .empty;
+    var order: std.ArrayList(u32) = .empty;
+    var observations: std.ArrayList(ImportPath) = .empty;
+    var absent: std.ArrayList([]const u8) = .empty;
+    var stack: std.ArrayList(GraphFrame) = .empty;
+    for (entries) |entry| {
+        const path = try std.fs.path.join(arena, &.{ root, entry });
+        const input = switch (try readBelowRoot(arena, io, boundary, path)) {
+            .source => |input| input,
+            .absent => return .{ .failure = try std.fmt.allocPrint(arena, "cannot read entry `{s}`: No such file or directory (os error 2)\n", .{entry}) },
+            .failure => |reason| return .{ .failure = try std.fmt.allocPrint(arena, "cannot read entry `{s}`: {s}\n", .{ entry, reason }) },
+        };
+        const index: u32 = for (files.items, 0..) |file, i| {
+            if (std.mem.eql(u8, file.absolute, input.canonical)) break @intCast(i);
+        } else new: {
+            const stat = std.Io.Dir.cwd().statFile(io, path, .{ .follow_symlinks = false }) catch null;
+            const importer = if (stat != null and stat.?.kind == .sym_link) input.canonical else path;
+            try files.append(arena, .{ .display = importer, .import_path = importer, .absolute = input.canonical, .origin = input.origin, .text = input.text, .imports = &.{} });
+            const id: u32 = @intCast(files.items.len - 1);
+            try pushGraphFrame(arena, &closure, &files, &stack, id);
+            break :new id;
+        };
+        try entry_ids.append(arena, index);
+        while (stack.items.len != 0) {
+            const frame = stack.getLast();
+            if (frame.next == frame.uses.len) {
+                _ = stack.pop();
+                try order.append(arena, frame.file);
+                continue;
+            }
+            stack.items[stack.items.len - 1].next += 1;
+            const i = frame.next;
+            const edges = files.items[frame.file].graph_edges;
+            const target = try resolve(arena, io, root, &files, frame.file, frame.uses[i], &.{root}, &observations, &absent, boundary, &edges[i].found);
+            files.items[frame.file].imports[i] = target;
+            if (target != .module) continue;
+            const id = target.module;
+            for (stack.items, 0..) |active, depth| {
+                if (active.file != id) continue;
+                var members: std.ArrayList([]const u8) = .empty;
+                for (stack.items[depth..]) |member| try members.append(arena, try std.fmt.allocPrint(arena, "`{s}`", .{files.items[member.file].display}));
+                try members.append(arena, try std.fmt.allocPrint(arena, "`{s}`", .{files.items[id].display}));
+                edges[i].cycle = try std.mem.join(arena, " imports ", members.items);
+                files.items[frame.file].imports[i] = .cycle;
+                break;
+            } else if (id >= closure.parsed.items.len) {
+                try pushGraphFrame(arena, &closure, &files, &stack, id);
+            }
+        }
+    }
+    return .{ .graph = .{ .loaded = try closure.finish(arena, files.items, order.items), .entries = entry_ids.items } };
+}
+
+const GraphFrame = struct {
+    file: u32,
+    uses: []const []const []const u8,
+    next: usize = 0,
+};
+
+fn pushGraphFrame(arena: std.mem.Allocator, closure: *ParseClosure, files: *std.ArrayList(File), stack: *std.ArrayList(GraphFrame), id: u32) Error!void {
+    const file = &files.items[id];
+    const program = try closure.parse(arena, file);
+    const uses = try discoverUses(arena, if (closure.parsed.items[id].diagnostics.len == 0) program else null);
+    file.imports = try arena.alloc(Target, uses.len);
+    file.graph_edges = try arena.alloc(GraphEdge, uses.len);
+    @memset(file.graph_edges, .{});
+    try stack.append(arena, .{ .file = id, .uses = uses });
 }
 
 /// `path` with symbolic links resolved, allocated in `arena`, or `path`
@@ -602,10 +845,17 @@ fn resolve(
 /// path for any canonicalization failure, and a missing file is reported
 /// when it is read.
 fn identity(arena: std.mem.Allocator, io: std.Io, path: []const u8) error{OutOfMemory}![]const u8 {
-    return std.Io.Dir.cwd().realPathFileAlloc(io, path, arena) catch |err| switch (err) {
-        error.OutOfMemory => error.OutOfMemory,
-        else => path,
+    return (try identityInfo(arena, io, path)).path;
+}
+
+const Origin = struct { path: []const u8, kind: OriginKind };
+
+fn identityInfo(arena: std.mem.Allocator, io: std.Io, path: []const u8) error{OutOfMemory}!Origin {
+    const canonical = std.Io.Dir.cwd().realPathFileAlloc(io, path, arena) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return .{ .path = path, .kind = .lexical_fallback },
     };
+    return .{ .path = canonical, .kind = .realpath_observed };
 }
 
 /// XSH_MODULE_PATH for the xsh children of the tests in `entry_path`: the
@@ -904,4 +1154,126 @@ test "diagnostic source paths preserve basenames and written parent components" 
     for (cases) |case| {
         try testing.expectEqualStrings(case.display, try diagnosticPath(arena, "/workspace", case.path));
     }
+}
+
+test "root-bound source refuses external and replaced roots before consuming bytes" {
+    if (comptime builtin.os.tag != .linux or @sizeOf(c_long) != 8) return error.SkipZigTest;
+    const testing = std.testing;
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDir(io, "root", .default_dir);
+    try tmp.dir.writeFile(io, .{ .sub_path = "root/inside.xsh", .data = "print \"inside\"\n" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "outside.xsh", .data = "unread outside sentinel\n" });
+    try tmp.dir.symLink(io, "inside.xsh", "root/alias.xsh", .{});
+    try tmp.dir.symLink(io, "../outside.xsh", "root/external.xsh", .{});
+    const path = try tmp.dir.realPathFileAlloc(io, "root", arena);
+    const anchor = try rootfs.Root.openSearchable(path);
+    defer anchor.close();
+    const boundary: RootBoundary = .{ .path = path, .fd = anchor.fd };
+    const alias = try std.fs.path.join(arena, &.{ path, "alias.xsh" });
+    const admitted = try readBelowRoot(arena, io, boundary, alias);
+    try testing.expect(admitted == .source);
+    try testing.expectEqualStrings("print \"inside\"\n", admitted.source.text);
+    try testing.expectEqual(OriginKind.descriptor, admitted.source.origin);
+
+    const external = try std.fs.path.join(arena, &.{ path, "external.xsh" });
+    const refused = try readBelowRoot(arena, io, boundary, external);
+    try testing.expect(refused == .failure);
+    try testing.expect(std.mem.indexOf(u8, refused.failure, "module is outside the module root") != null);
+    try testing.expect(std.mem.indexOf(u8, refused.failure, "outside.xsh") != null);
+    try testing.expect(std.mem.indexOf(u8, refused.failure, "unread outside sentinel") == null);
+
+    // Replace the ambient root pathname while retaining the original anchor.
+    // The old inode can be pinned, but no bytes may be read after its actual
+    // resolved location leaves the named root.
+    try tmp.dir.rename("root", tmp.dir, "moved", io);
+    try tmp.dir.createDir(io, "root", .default_dir);
+    try tmp.dir.writeFile(io, .{ .sub_path = "root/inside.xsh", .data = "print \"replacement\"\n" });
+    const original_path = try std.fs.path.join(arena, &.{ path, "inside.xsh" });
+    const replaced = try readBelowRoot(arena, io, boundary, original_path);
+    try testing.expect(replaced == .failure);
+    try testing.expect(std.mem.indexOf(u8, replaced.failure, "module is outside the module root") != null);
+}
+
+test "module graph origin evidence preserves alias identity and distinct acquisition kinds" {
+    const testing = std.testing;
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const cwd = try tmp.dir.realPathFileAlloc(io, ".", arena);
+    try tmp.dir.writeFile(io, .{ .sub_path = "xsht-config.ini", .data = "" });
+    const entry = "use origin\nuse shared_alias\nuse left.common\nuse right.common\n";
+    try tmp.dir.writeFile(io, .{ .sub_path = "entry.xsh", .data = entry });
+    const declaration = "export const marker = 1\n";
+    try tmp.dir.writeFile(io, .{ .sub_path = "origin.xsh", .data = declaration });
+    try tmp.dir.symLink(io, "origin.xsh", "shared_alias.xsh", .{});
+    try tmp.dir.createDir(io, "left", .default_dir);
+    try tmp.dir.createDir(io, "right", .default_dir);
+    try tmp.dir.writeFile(io, .{ .sub_path = "left/common.xsh", .data = declaration });
+    try tmp.dir.writeFile(io, .{ .sub_path = "right/common.xsh", .data = declaration });
+    const graph = (try load(arena, io, cwd, "entry.xsh", entry, null)).loaded;
+    try testing.expectEqual(@as(usize, 4), graph.files.len);
+    try testing.expectEqual(OriginKind.realpath_observed, graph.files[0].origin);
+    try testing.expectEqual(OriginKind.realpath_observed, graph.files[1].origin);
+    try testing.expectEqualStrings(try tmp.dir.realPathFileAlloc(io, "origin.xsh", arena), graph.files[1].absolute);
+    try testing.expectEqual(@as(u32, 1), graph.files[0].imports[0].module);
+    try testing.expectEqual(graph.files[0].imports[0].module, graph.files[0].imports[1].module);
+    try testing.expectEqual(@as(usize, 4), graph.import_paths.len);
+    try testing.expectEqual(graph.import_paths[0].file, graph.import_paths[1].file);
+    try testing.expect(!std.mem.eql(u8, graph.import_paths[0].path, graph.import_paths[1].path));
+    const left = graph.files[graph.files[0].imports[2].module];
+    const right = graph.files[graph.files[0].imports[3].module];
+    try testing.expectEqual(OriginKind.realpath_observed, left.origin);
+    try testing.expectEqual(OriginKind.realpath_observed, right.origin);
+    try testing.expectEqualStrings(left.text, right.text);
+    try testing.expectEqualStrings(std.fs.path.basename(left.absolute), std.fs.path.basename(right.absolute));
+    try testing.expect(!std.mem.eql(u8, left.absolute, right.absolute));
+    const missing_path = try std.fs.path.join(arena, &.{ cwd, "absent.xsh" });
+    const missing = try identityInfo(arena, io, missing_path);
+    try testing.expectEqual(OriginKind.lexical_fallback, missing.kind);
+    try testing.expectEqualStrings(missing_path, missing.path);
+    const fallback_graph = (try load(arena, io, cwd, "absent.xsh", "let marker = 1\n", null)).loaded;
+    try testing.expectEqual(OriginKind.lexical_fallback, fallback_graph.files[0].origin);
+    try testing.expectEqualStrings(missing_path, fallback_graph.files[0].absolute);
+    const supplied = try alone(arena, missing_path, "let marker = 1\n");
+    try testing.expectEqual(OriginKind.synthetic, supplied.files[0].origin);
+    try testing.expectEqualStrings(missing_path, supplied.files[0].absolute);
+    const embedded = try alone(arena, "synthetic.xsh", "use template\n");
+    try testing.expectEqual(@as(usize, 2), embedded.files.len);
+    try testing.expectEqual(OriginKind.synthetic, embedded.files[0].origin);
+    try testing.expectEqual(OriginKind.builtin, embedded.files[1].origin);
+}
+
+test "module graph fingerprint and file closure retain origin evidence" {
+    const testing = std.testing;
+    var state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    // These in-memory substitutions isolate the provenance tag as the only
+    // change. They do not claim that a synthetic path acquired authority.
+    const graph = try alone(arena, "/synthetic/module.xsh", "let marker = 1\n");
+    var changed = graph;
+    const mutable_files = try arena.dupe(File, graph.files);
+    changed.files = mutable_files;
+    var fingerprints: [std.enums.values(OriginKind).len][32]u8 = undefined;
+    for (std.enums.values(OriginKind), 0..) |kind, i| {
+        mutable_files[0].origin = kind;
+        fingerprints[i] = fingerprint(changed);
+        for (fingerprints[0..i]) |prior| try testing.expect(!std.mem.eql(u8, &prior, &fingerprints[i]));
+        const closure = try fileClosure(arena, changed, 0);
+        try testing.expectEqual(kind, closure.loaded.files[closure.file].origin);
+        try testing.expectEqualStrings(graph.files[0].absolute, closure.loaded.files[closure.file].absolute);
+        try testing.expectEqual(OriginKind.synthetic, closure.loaded.files[0].origin);
+        const reparsed = (try reparse(arena, changed, &.{changed.files[0].text})).?;
+        try testing.expectEqual(kind, reparsed.files[0].origin);
+        try testing.expectEqualSlices(u8, &fingerprints[i], &fingerprint(reparsed));
+    }
+    try testing.expectEqual(OriginKind.synthetic, graph.files[0].origin);
 }

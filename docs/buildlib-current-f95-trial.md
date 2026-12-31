@@ -1,11 +1,26 @@
 # Current Buildlib trial: module-graph blocker
 
-BPOZ-339 is the next consumer qualification step after the b293 reference promotion.
-The experimental trial remains pinned to `d319a678ca0fd423f745a537fe3870c5d174c2a0`;
-production stays with Buildlib's pinned Rust XSH/XSHT
-`1e120b4f4ded33c6279bcdfa881cb00241e5298c`.
+BPOZ-339 is the next consumer implementation and qualification step after the b293
+reference promotion. The existing opt-in Buildlib trial now uses the published
+`f95f0d4047e7d72aabe1813d836346b7701e498c` archive via
+[Buildlib #211](https://github.com/laputa-systems/buildlib/pull/211), merged as
+`fbc60d78fb003b8314c4cc1ed1fd2599426ac943`. Its main branch
+[comparison](https://github.com/laputa-systems/buildlib/actions/runs/52901965544)
+matched **614/628 native cases and 10/10 commands**, with exactly 14 known
+differences, no NEW/GONE, and a saved release cache. Twelve nested
+package/bootstrap/setup cases are missing `xsht module-graph`; the other
+two are unsupported `module.path` and a different archive refusal diagnostic.
+Production remains on Buildlib's locked Rust XSH/XSHT `05cec99bc39763b404473e53a82a91b471a5f492`.
 
-## Exact proof
+This integration slice brings the hermetic module graph and regular-file
+acquisition to BPOZ main independently of the broad #226 convergence branch.
+It does not publish or promote a successor archive; BPOZ-342 still gates that.
+The post-pin oracle's fixture blob is unchanged at XSH master
+`6bfee0967a2d1020d6071af23c0c384d4eda1560` (1,018 commits ahead of b293).
+The module graph command was not in the b293 reference, so its current-consumer
+qualification remains separate from the immutable native ratchet.
+
+## Historical exact proof (pre-adoption)
 
 [Run 52539828907](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52539828907),
 job `162554470706`, [artifact 18151398676](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52539828907/artifacts/18151398676)
@@ -36,7 +51,11 @@ pair-identity refusal test and all ten old commands already match.
 Implement the schema-1 graph via ZXSH's own loader, with an explicit hermetic root
 and real runtime revision. Replay the nine [current Rust controls](https://github.com/laputa-systems/xsh/blob/1e120b4f4ded33c6279bcdfa881cb00241e5298c/tests/xsh/module-graph.xsh)
 (blob `5f5d45c39507ed0e223c0321f1ef7fd92d6f378e`), the actual seven-module graph,
-all 11 NEW cases, and the current comparison at 588/588 plus 10/10 with no NEW.
+all previously identified nested cases, and the latest bound consumer comparison.
+The current 628-case denominator has twelve module-graph-dependent failures;
+require their closure, keep other known failures exact, and report all NEW/GONE.
+The two other differences remain separate compatibility gaps, not a waiver or
+completion of the ticket's full consumer acceptance.
 Remove only actually GONE allowlist entries; if Buildlib moves, bind and qualify the
 new denominator. This post-b293 consumer work does not change the canonical
 ratchet. Do not move the Buildlib trial until the exact product is published and
