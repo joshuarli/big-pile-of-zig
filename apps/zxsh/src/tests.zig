@@ -35016,6 +35016,17 @@ test "fieldless dynamic record list patterns preserve exact reference selection 
 test "fieldless dynamic record list patterns retain conservative exhaustiveness and exact refusals" {
     const Finding = struct { code: []const u8, message: []const u8, label: []const u8, start: u32, end: u32, note: ?[]const u8 };
     const cases = [_]struct { source: []const u8, findings: []const Finding }{
+        // The exact previously divergent grouped list pattern test and a
+        // third identical arm: every written illegal capture is reported.
+        .{ .source = "let result = [1] is ([value] | [value])\n", .findings = &.{
+            .{ .code = "check.pattern-test-binding", .message = "pattern tests cannot bind names; use `_` or a non-binding pattern", .label = "pattern tests cannot bind names; use `_` or a non-binding pattern", .start = 22, .end = 27, .note = "to use the value, bind it with `if let PATTERN = VALUE { ... }`" },
+            .{ .code = "check.pattern-test-binding", .message = "pattern tests cannot bind names; use `_` or a non-binding pattern", .label = "pattern tests cannot bind names; use `_` or a non-binding pattern", .start = 32, .end = 37, .note = "to use the value, bind it with `if let PATTERN = VALUE { ... }`" },
+        } },
+        .{ .source = "let result = [1] is ([a] | [a] | [a])\n", .findings = &.{
+            .{ .code = "check.pattern-test-binding", .message = "pattern tests cannot bind names; use `_` or a non-binding pattern", .label = "pattern tests cannot bind names; use `_` or a non-binding pattern", .start = 22, .end = 23, .note = "to use the value, bind it with `if let PATTERN = VALUE { ... }`" },
+            .{ .code = "check.pattern-test-binding", .message = "pattern tests cannot bind names; use `_` or a non-binding pattern", .label = "pattern tests cannot bind names; use `_` or a non-binding pattern", .start = 28, .end = 29, .note = "to use the value, bind it with `if let PATTERN = VALUE { ... }`" },
+            .{ .code = "check.pattern-test-binding", .message = "pattern tests cannot bind names; use `_` or a non-binding pattern", .label = "pattern tests cannot bind names; use `_` or a non-binding pattern", .start = 34, .end = 35, .note = "to use the value, bind it with `if let PATTERN = VALUE { ... }`" },
+        } },
         // original-empty-only
         .{ .source = "pure selected(values: List[Int]) -> Int { match values { [] => 0 } }\n", .findings = &.{
             .{ .code = "check.non-exhaustive-match", .message = "list match requires a catchall or complete length partition", .label = "list match requires a catchall or complete length partition", .start = 48, .end = 54, .note = null },

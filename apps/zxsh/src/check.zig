@@ -11734,6 +11734,23 @@ const Checker = struct {
                         const first = alternation.patterns[0].list;
                         if (!try self.checkListPatternSubject(first, subject)) return .poison;
                         const item = self.listPatternItem(subject);
+                        // Simple alternatives with the same single capture are
+                        // all invalid in a pattern test. Diagnose each written
+                        // capture without declaring a binding or admitting the
+                        // match; other shapes retain their existing checks.
+                        if (match.pattern_test and self.isList(subject) and first.elements.len == 1 and
+                            first.elements[0] == .binding and !first.rest and first.tail == null and first.alias == null and first.conditional == null)
+                        {
+                            const same_capture = for (alternation.patterns[1..]) |alternative| {
+                                const alternative_list = alternative.list;
+                                if (alternative_list.rest or alternative_list.tail != null or alternative_list.alias != null or alternative_list.conditional != null or
+                                    !self.samePlaces(alternative_list, first)) break false;
+                            } else true;
+                            if (same_capture) {
+                                for (alternation.patterns) |alternative| try self.patternTestBinding(alternative.list.elements[0].binding);
+                                return .poison;
+                            }
+                        }
                         const plans = try self.arena.alloc([]const Ref, alternation.patterns.len);
                         plans[0] = (try self.bindListPattern(first, subject, item, match.pattern_test)) orelse return .poison;
                         var moved = false;
