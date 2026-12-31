@@ -11591,6 +11591,31 @@ const Checker = struct {
             const result_type = try self.facts.table.result(self.arena, .any);
             try self.facts.erased_result_matches.put(self.arena, expression.id, .{ .narrowed = result_type, .checked = try self.facts.table.result(self.arena, result_type) });
         }
+        // A grouped `is` test is parsed as separate match arms followed by
+        // a synthetic wildcard. Collect the written simple captures before
+        // normal arm checking stops at the first invalid binding.
+        if (match.pattern_test and self.isList(subject) and match.arms.len >= 3 and match.arms[match.arms.len - 1].wildcard) {
+            const written = match.arms[0 .. match.arms.len - 1];
+            const first_shape = written[0].structural_pattern;
+            if (first_shape != null and first_shape.? == .list) {
+                const first = first_shape.?.list;
+                if (first.elements.len == 1 and first.elements[0] == .binding and
+                    !first.rest and first.tail == null and first.alias == null and first.conditional == null)
+                {
+                    const same_capture = for (written) |arm| {
+                        const shape = arm.structural_pattern orelse break false;
+                        if (shape != .list) break false;
+                        const list = shape.list;
+                        if (list.rest or list.tail != null or list.alias != null or list.conditional != null or
+                            !self.samePlaces(list, first)) break false;
+                    } else true;
+                    if (same_capture) {
+                        for (written) |arm| try self.patternTestBinding(arm.structural_pattern.?.list.elements[0].binding);
+                        return .poison;
+                    }
+                }
+            }
+        }
         const constructed: ?struct { ok: Type, err: Type } = if (erased_result)
             .{ .ok = .any, .err = try self.facts.table.errorValue(self.arena) }
         else if (hasConstructorArm(match.arms)) switch (self.facts.table.desc(subject)) {
@@ -11734,23 +11759,6 @@ const Checker = struct {
                         const first = alternation.patterns[0].list;
                         if (!try self.checkListPatternSubject(first, subject)) return .poison;
                         const item = self.listPatternItem(subject);
-                        // Simple alternatives with the same single capture are
-                        // all invalid in a pattern test. Diagnose each written
-                        // capture without declaring a binding or admitting the
-                        // match; other shapes retain their existing checks.
-                        if (match.pattern_test and self.isList(subject) and first.elements.len == 1 and
-                            first.elements[0] == .binding and !first.rest and first.tail == null and first.alias == null and first.conditional == null)
-                        {
-                            const same_capture = for (alternation.patterns[1..]) |alternative| {
-                                const alternative_list = alternative.list;
-                                if (alternative_list.rest or alternative_list.tail != null or alternative_list.alias != null or alternative_list.conditional != null or
-                                    !self.samePlaces(alternative_list, first)) break false;
-                            } else true;
-                            if (same_capture) {
-                                for (alternation.patterns) |alternative| try self.patternTestBinding(alternative.list.elements[0].binding);
-                                return .poison;
-                            }
-                        }
                         const plans = try self.arena.alloc([]const Ref, alternation.patterns.len);
                         plans[0] = (try self.bindListPattern(first, subject, item, match.pattern_test)) orelse return .poison;
                         var moved = false;
@@ -12609,6 +12617,10 @@ const Checker = struct {
                 const family = (try self.errorPatternFamily(pattern)) orelse return self.unsupported(pattern.span, "this error match pattern");
                 if (family != subject.*) {
                     const message = "error variant pattern does not match value type";
+                    // Rust treats an unguarded rejected grouped alternative as
+                    // exhaustive for diagnostic recovery only. Guarded arms
+                    // still report the missing variants.
+                    if (arm.grouped_error_fields and unguarded) self.rejected_pattern_catch_all = true;
                     return self.err("check.pattern-type", message, pattern.span, message);
                 }
                 break :name pattern.kind.field.name;

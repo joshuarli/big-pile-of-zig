@@ -35206,6 +35206,12 @@ test "grouped qualified nominal error fields retain exact alias binding and prim
         .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\nerror Other = B(message: Str)\npure f(value: E) -> Str { match value { (E.A {message} | Other.B {message}) as original => message } }\n", .findings = &.{
             .{ .code = "check.pattern-type", .message = "error variant pattern does not match value type", .label = "error variant pattern does not match value type", .start = 161, .end = 178 },
         } },
+        // A foreign family under a guard still requires exhaustiveness;
+        // rejection recovery must not silently cover guarded patterns.
+        .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\nerror Other = B(message: Str)\npure f(value: E) -> Str { match value { (E.A {message} | Other.B {message}) as original if true => message } }\n", .findings = &.{
+            .{ .code = "check.pattern-type", .message = "error variant pattern does not match value type", .label = "error variant pattern does not match value type", .start = 161, .end = 178 },
+            .{ .code = "check.match-value-exhaustive", .message = "value-producing match must be exhaustive: missing variant(s) `A, B`", .label = "value-producing match must be exhaustive: missing variant(s) `A, B`", .start = 136, .end = 141 },
+        } },
         // unknown-payload-field
         .{ .source = "error E = A(message: Str) : NotFound | B(message: Str) : PermissionDenied\npure f(value: E) -> Str { match value { (E.A {unknown: label} | E.B {message: label}) as original => label } }\n", .findings = &.{
             .{ .code = "check.pattern-field", .message = "unknown error payload field", .label = "unknown error payload field", .start = 120, .end = 134 },
