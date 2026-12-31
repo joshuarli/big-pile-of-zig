@@ -1,0 +1,220 @@
+name: ZXSH current module-graph proof
+
+# Isolated packaging and consumer check. It cannot publish or change a pin.
+on:
+  push:
+    branches: [proof/zxsh-module-graph-18cec804]
+    paths: [.github/workflows/zxsh-module-graph-proof.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zxsh-module-graph-18cec804
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+env:
+  REVISION: 18cec804c884f16e0a942e98a1cca1b303094827
+  TREE: 75c5da31f30ae0862d4d47cf96c88bae96d7230c
+  XSH_PIN: b29303014216eda9e3ec3625f37d1b89d9003c34
+  BUILDLIB_REVISION: fbc60d78fb003b8314c4cc1ed1fd2599426ac943
+  RUST_REVISION: 05cec99bc39763b404473e53a82a91b471a5f492
+
+jobs:
+  package:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    outputs:
+      sha256: ${{ steps.archive.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.REVISION }}
+          path: bpoz
+      - name: Build the exact versioned distribution
+        working-directory: bpoz
+        run: |
+          test "$(uname -sm)" = 'Linux x86_64'
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(jq -er .target apps/zxsh/compat/pins.json)" = "$XSH_PIN"
+          mkdir "$RUNNER_TEMP/package"
+          ./zig build zxsh-experimental "-Dzxsh-source-revision=$REVISION" --summary all |& tee "$RUNNER_TEMP/package/build.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - name: Record immutable archive identity
+        id: archive
+        working-directory: bpoz
+        run: |
+          name="zxsh-experimental-$REVISION-x86_64-linux-musl.tar.gz"
+          dest="$RUNNER_TEMP/package"
+          cp "zig-out/experimental/$name" "$dest/$name"
+          (cd "$dest"; sha256sum "$name" > SHA256SUMS)
+          sha=$(cut -d' ' -f1 "$dest/SHA256SUMS")
+          tar -xOzf "$dest/$name" manifest.json > "$dest/manifest.json"
+          jq -e --arg revision "$REVISION" --arg pin "$XSH_PIN" '
+            .version == ("experimental-" + $revision) and .xsh == $pin and .zig == "0.17.1" and
+            .target == "x86_64-linux-musl" and .cpu == "x86-64-v3+aes+pclmul+adx" and
+            .optimize == "ReleaseSafe" and .native_tests == false and
+            (.sha256 | keys) == ["xsh-test-helper","zxsh","zxsht"]
+          ' "$dest/manifest.json" >/dev/null
+          jq -n --arg sha "$sha" --arg name "$name" --arg revision "$REVISION" --arg tree "$TREE" \
+            --arg xsh "$XSH_PIN" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            --argjson bytes "$(wc -c < "$dest/$name")" \
+            '{schema:1,state:"staged-only",source:$revision,tree:$tree,xsh:$xsh,archive:$name,bytes:$bytes,sha256:$sha,run:$run,attempt:$attempt}' \
+            > "$dest/archive.json"
+          printf 'sha256=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zxsh-module-graph-archive-18cec804
+          path: ${{ runner.temp }}/package/
+          if-no-files-found: error
+
+  verify:
+    needs: package
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ env.REVISION }}
+          path: bpoz
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: laputa-systems/buildlib
+          persist-credentials: false
+          ref: ${{ env.BUILDLIB_REVISION }}
+          path: buildlib
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: zxsh-module-graph-archive-18cec804
+          path: ${{ runner.temp }}/package
+      - name: Admit exact archive and current consumer
+        id: admit
+        working-directory: bpoz
+        env:
+          TRUSTED_ARCHIVE_SHA: ${{ needs.package.outputs.sha256 }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          test "$(git -C ../buildlib rev-parse HEAD)" = "$BUILDLIB_REVISION"
+          test "$(git -C ../buildlib rev-parse 'HEAD^{tree}')" = 519ba39426374070277ca66aa652313f5ad3d3ea
+          test "$(git -C ../buildlib hash-object scripts/compare_zxsh.xsh)" = a80fab2a0862bef047e984ed4cda51566136bb84
+          test "$(git -C ../buildlib hash-object scripts/zxsh-differences.txt)" = 68678c79f5c3431eba211dc1463e25f89ad2e636
+          test "$(git hash-object tests/gates/zxsh-module-graph/module-graph.xsh)" = 5f5d45c39507ed0e223c0321f1ef7fd92d6f378e
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test -z "$(git -C ../buildlib status --porcelain --untracked-files=all)"
+          mkdir "$RUNNER_TEMP/evidence"
+          report="$RUNNER_TEMP/evidence"
+          archive="$RUNNER_TEMP/package/zxsh-experimental-$REVISION-x86_64-linux-musl.tar.gz"
+          [[ "$TRUSTED_ARCHIVE_SHA" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$TRUSTED_ARCHIVE_SHA" "$archive" | sha256sum -c -
+          python3 -I scripts/zxsh-experimental.py unpack "$archive" "$RUNNER_TEMP/candidate" --sha256 "$TRUSTED_ARCHIVE_SHA" --revision "$REVISION" --xsh "$XSH_PIN"
+          python3 -I -B -c 'import sys; from pathlib import Path; sys.path.insert(0,"scripts"); from zxsh_native import require_musl; [require_musl(Path(sys.argv[1])/name) for name in ("zxsh","zxsht","xsh-test-helper")]' "$RUNNER_TEMP/candidate"
+          test "$("$RUNNER_TEMP/candidate/zxsh" --version)" = "xsh 0.0.1 ($REVISION)"
+          (cd "$RUNNER_TEMP/candidate"; sha256sum zxsh zxsht xsh-test-helper) > "$report/archive-tools.sha256"
+          cp "$RUNNER_TEMP/package/archive.json" "$RUNNER_TEMP/package/manifest.json" "$report/"
+          (cd ../buildlib; sh bootstrap/xsh-products "$report/rust-products.json") > "$report/rust-products.env"
+          jq -e --arg source "$RUST_REVISION" '.source == $source and .build == "release" and .target == "x86_64-unknown-linux-musl" and .linkage == "static" and .patch == "none" and .sha256.xsh == "ca17fa96165b9581f0fb806fa0bdbecdd30b523227a07e91d249e6afc5c89854" and .sha256.xsht == "cdfae08cada4293a236110a73ff60d85030d2b41bdb3860a2f6d6324503d9783"' "$report/rust-products.json"
+          . "$report/rust-products.env"
+          printf '%s  %s\n' ca17fa96165b9581f0fb806fa0bdbecdd30b523227a07e91d249e6afc5c89854 "$XSH" cdfae08cada4293a236110a73ff60d85030d2b41bdb3860a2f6d6324503d9783 "$XSHT" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/rust-pair" "$RUNNER_TEMP/zig-pair"
+          cp "$XSH" "$RUNNER_TEMP/rust-pair/xsh"
+          cp "$XSHT" "$RUNNER_TEMP/rust-pair/xsht"
+          cp "$RUNNER_TEMP/candidate/zxsh" "$RUNNER_TEMP/zig-pair/xsh"
+          cp "$RUNNER_TEMP/candidate/zxsh" "$RUNNER_TEMP/zig-pair/zxsh"
+          cp "$RUNNER_TEMP/candidate/zxsht" "$RUNNER_TEMP/zig-pair/xsht"
+          cp "$RUNNER_TEMP/candidate/xsh-test-helper" "$RUNNER_TEMP/zig-pair/xsh-test-helper"
+          uname -a > "$report/host"
+      - name: Current actual graph, exact schema and revision
+        if: ${{ !cancelled() && steps.admit.outcome == 'success' }}
+        run: |
+          report="$RUNNER_TEMP/evidence"
+          for arm in rust zig; do
+            pair="$RUNNER_TEMP/$arm-pair"
+            "$pair/xsht" module-graph --root buildlib/src/buildlib/xsh --entry tool_install.xsh --format json >"$report/$arm.tool.json" 2>"$report/$arm.tool.stderr"
+            "$pair/xsht" module-graph --root buildlib --entry scripts/package_xsh.xsh --format json >"$report/$arm.package.json" 2>"$report/$arm.package.stderr"
+          done
+          for graph in tool package; do
+            test ! -s "$report/rust.$graph.stderr" && test ! -s "$report/zig.$graph.stderr"
+            jq -e --arg r "$RUST_REVISION" '.schema_version==1 and .runtime_revision==$r' "$report/rust.$graph.json"
+            jq -e --arg r "$REVISION" '.schema_version==1 and .runtime_revision==$r' "$report/zig.$graph.json"
+            diff -u <(jq -S 'del(.runtime_revision)' "$report/rust.$graph.json") <(jq -S 'del(.runtime_revision)' "$report/zig.$graph.json")
+          done
+          jq -e '(.modules | map(.path))==["elf_file.xsh","http_status.xsh","image_bytes.xsh","lock_text.xsh","targets.xsh","tool_cache.xsh","tool_install.xsh"]' "$report/rust.tool.json"
+      - name: Unmodified nine-case upstream fixture, retain every outcome
+        if: ${{ !cancelled() && steps.admit.outcome == 'success' }}
+        run: |
+          report="$RUNNER_TEMP/evidence"
+          for arm in rust zig; do
+            pair="$RUNNER_TEMP/$arm-pair"
+            mkdir "$RUNNER_TEMP/$arm-home" "$RUNNER_TEMP/$arm-tmp" "$report/$arm"
+            status=0
+            (cd bpoz/tests/gates/zxsh-module-graph; PATH="$pair:$PATH" HOME="$RUNNER_TEMP/$arm-home" TMPDIR="$RUNNER_TEMP/$arm-tmp" "$pair/xsht" test --jobs 1 --events-jsonl "$report/$arm/upstream.events.jsonl" ./module-graph.xsh) >"$report/$arm/upstream.stdout" 2>"$report/$arm/upstream.stderr" || status=$?
+            printf '%s\n' "$status" >"$report/$arm/upstream.status"
+            cat "$report/$arm/upstream.stdout" "$report/$arm/upstream.stderr"
+          done
+          for arm in rust zig; do
+            test "$(cat "$report/$arm/upstream.status")" = 0
+            jq -es '[.[]|select(.event=="case_finished")]|length == 9 and all(.outcome == "passed")' "$report/$arm/upstream.events.jsonl"
+          done
+      - name: Actual twelve nested cases in both current consumer products
+        if: ${{ !cancelled() && steps.admit.outcome == 'success' }}
+        run: |
+          report="$RUNNER_TEMP/evidence"
+          mkdir -p buildlib/.work/tmp
+          awk -F '\t' '$2 ~ /BPOZ-339/ { sub(/^test tests\/xsh\//, "./", $1); print $1 }' buildlib/scripts/zxsh-differences.txt > "$report/nested.relative.ids"
+          test "$(wc -l < "$report/nested.relative.ids")" = 12
+          for arm in rust zig; do
+            pair="$RUNNER_TEMP/$arm-pair"
+            status=0
+            (cd buildlib/tests/xsh; PATH="$pair:$PATH" HOME="$RUNNER_TEMP/$arm-home" TMPDIR="$GITHUB_WORKSPACE/buildlib/.work/tmp" env -u XSH -u XSHT "$pair/xsht" test --jobs 1 --events-jsonl "$report/$arm/nested.events.jsonl" --exact-ids-file "$report/nested.relative.ids") >"$report/$arm/nested.stdout" 2>"$report/$arm/nested.stderr" || status=$?
+            printf '%s\n' "$status" >"$report/$arm/nested.status"
+            cat "$report/$arm/nested.stdout" "$report/$arm/nested.stderr"
+          done
+          for arm in rust zig; do
+            test "$(cat "$report/$arm/nested.status")" = 0
+            jq -es '[.[]|select(.event=="case_finished")]|length == 12 and all(.outcome == "passed")' "$report/$arm/nested.events.jsonl"
+          done
+      - name: Unmodified whole current consumer comparison
+        if: ${{ !cancelled() && steps.admit.outcome == 'success' }}
+        run: |
+          report="$RUNNER_TEMP/evidence"
+          mkdir -p buildlib/.work/tmp
+          cd buildlib
+          status=0
+          TMPDIR="$PWD/.work/tmp" "$RUNNER_TEMP/rust-pair/xsh" scripts/compare_zxsh.xsh -- "$RUNNER_TEMP/rust-pair/xsh" "$RUNNER_TEMP/rust-pair/xsht" "$RUNNER_TEMP/candidate/zxsh" "$RUNNER_TEMP/candidate/zxsht" >"$report/compare.stdout" 2>"$report/compare.stderr" || status=$?
+          printf '%s\n' "$status" >"$report/compare.status"
+          cat "$report/compare.stdout" "$report/compare.stderr"
+          python3 -I -B - "$report" <<'PY'
+          import pathlib,re,sys,json
+          report=pathlib.Path(sys.argv[1]); out=(report/"compare.stdout").read_text()
+          known={line.split("\t",1)[0]:line.split("\t",1)[1] for line in pathlib.Path("scripts/zxsh-differences.txt").read_text().splitlines() if line and not line.startswith("#")}
+          required={k for k,v in known.items() if "BPOZ-339" in v}
+          gone={line[6:].removesuffix(" now matches; remove it from scripts/zxsh-differences.txt") for line in out.splitlines() if line.startswith("GONE: ")}
+          listed={line[8:].split(": ",1)[0] for line in out.splitlines() if line.startswith("listed: ")}
+          new=[line for line in out.splitlines() if line.startswith("NEW: ")]
+          matches=re.findall(r"Buildlib fbc60d78fb003b8314c4cc1ed1fd2599426ac943: (\d+) of (\d+) native test cases and (\d+) of (\d+) commands match\.",out)
+          status=int((report/"compare.status").read_text())
+          ok=(len(required)==12 and len(known)==14 and required<=gone and not new and gone|listed==set(known) and not gone&listed and len(matches)==1 and tuple(map(int,matches[0]))==(628-len(listed),628,10,10) and status==1)
+          (report/"compare-verdict.json").write_text(json.dumps(dict(accepted=ok,actual_summary=matches,status=status,required=sorted(required),gone=sorted(gone),listed=sorted(listed),new=new),indent=2)+"\n")
+          assert ok
+          PY
+      - name: Verify no product or source mutation
+        if: ${{ !cancelled() && steps.admit.outcome == 'success' }}
+        run: |
+          (cd "$RUNNER_TEMP/candidate"; sha256sum -c "$RUNNER_TEMP/evidence/archive-tools.sha256")
+          test -z "$(git -C bpoz status --porcelain --untracked-files=all)"
+          test -z "$(git -C buildlib status --porcelain --untracked-files=all)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: zxsh-module-graph-proof-18cec804
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: warn
