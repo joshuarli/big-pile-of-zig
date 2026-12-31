@@ -312,7 +312,7 @@ fn reopenRegular(pin: PinnedRegular) RegularOpenError!posix.fd_t {
     const proc = try openOwnProcFdDir();
     defer closeFd(proc);
     var buffer: [32]u8 = undefined;
-    const name = std.fmt.bufPrint(&buffer, "{d}", .{pin.fd}) catch unreachable;
+    const name = std.mem.print(&buffer, "{d}", .{pin.fd}) catch unreachable;
     const entry = sysstat.fromName(proc, name) catch return error.RegularOpenUnavailable;
     if (entry.mode & posix.S.IFMT != posix.S.IFLNK) return error.RegularOpenUnavailable;
     const path_flags: posix.O = .{ .PATH = true, .CLOEXEC = true };

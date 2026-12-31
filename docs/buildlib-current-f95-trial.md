@@ -20,6 +20,42 @@ The post-pin oracle's fixture blob is unchanged at XSH master
 The module graph command was not in the b293 reference, so its current-consumer
 qualification remains separate from the immutable native ratchet.
 
+## Standalone integration candidate, December 31
+
+The staged-only archive for source `18cec804c884f16e0a942e98a1cca1b303094827`
+(tree `75c5da31f30ae0862d4d47cf96c88bae96d7230c`) was built and checked in
+[run 52907060484](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52907060484).
+Archive SHA-256 `5fd90749c2e211d04239128a0f6f8cf7b2fa9afa574ac69d36baff0b4dfd7aa0`;
+[raw verification artifact](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52907060484/artifacts/18306102385)
+ZIP SHA-256 `acdc35e2210480815e28b54991471fd20625cf04cde12898422fc19f99288c36`.
+The unchanged full Buildlib comparison against `fbc60d78fb003b8314c4cc1ed1fd2599426ac943`
+reported **626/628 native cases and 10/10 commands**; all twelve required
+module-graph differences were GONE, the two unrelated listed gaps remained,
+and no NEW differences appeared. The verification job remained red.
+
+The independent native AMD64 artifact replay authenticated all three extracted
+static binaries against the archive manifest, and used the same Buildlib tree
+`519ba39426374070277ca66aa652313f5ad3d3ea` and pinned Rust pair. A JSON exact-ID
+selection and ordinary regular executable aliases corrected the focused
+consumer runner precondition; the twelve nested cases passed 12/12 on both
+arms. Replaying the unchanged nine-case donor blob under a standard tests/
+discovery directory gave Rust 9/9 and ZXSH 7/9. The remaining differences are
+explicit holds:
+
+- The entry symlink outside the root is refused before opening external
+  source. The donor expects the name of a subsequent import from that outside
+  source. Do not read external module contents to manufacture that diagnostic.
+- The graph command already reports cycle members, but normal script
+  execution reports the original b293 cycle diagnostic without members.
+  Direct replay with the exact b293 verification executable confirmed that
+  the canonical reference also omits this note; the current post-pin Rust
+  executable includes it. This is not a canonical-reference regression.
+
+Neither difference is waived. Ordinary CI also remains red (new deprecated
+print alias in rootfs and an unchanged walk allocation-failure test); the
+rootfs alias is corrected in the follow-up source, for which these binary
+receipts are not a new qualification. No release or ratchet promotion.
+
 ## Historical exact proof (pre-adoption)
 
 [Run 52539828907](https://github.com/joshuarli/big-pile-of-zig/actions/runs/52539828907),
