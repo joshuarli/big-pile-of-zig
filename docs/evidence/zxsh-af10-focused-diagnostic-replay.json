@@ -1,0 +1,70 @@
+{
+  "schema": "zxsh-focused-diagnostic-replay-v1",
+  "source": "af10e33d9623ca62c22d631c9f49cd57a30e90b6",
+  "tree": "df48f8258884d14d134222d9c9e298836606dcea",
+  "run": 52902497291,
+  "job": 163780371965,
+  "workflow_conclusion": "failure",
+  "validation_failure": {
+    "file": ".github/proof/diagnostic-focus/run-scope.sh",
+    "blob": "03219a55d2d5acc3fe7a138964b7f621cf997e09",
+    "expected": "native) expected=2",
+    "actual": 4,
+    "classification": "stale denominator: raw native status 0, result accepted, final aggregate step succeeded; do not rerun or weaken the gate"
+  },
+  "artifacts": {
+    "focused": {
+      "id": 18305361895,
+      "bytes": 400616,
+      "sha256": "ef034e94de15f8a5fdcb4a6544161c942985634e8db43fdfa5c1229d95e17bc5",
+      "crc": "all members verified"
+    },
+    "product": {
+      "id": 18305146681,
+      "bytes": 55685869,
+      "sha256": "d500a4fe43a29c0f891b43f79f522735cde201984f12c939d70159eae4cdaff2"
+    },
+    "unit": {
+      "id": 18305341278,
+      "bytes": 23890698,
+      "sha256": "73c1f633274d30f0adaea80e4952a0ca2c2b185cd8f42708facb953823698110"
+    }
+  },
+  "qualifications": {
+    "linked": {
+      "count": 17,
+      "status": 0,
+      "accepted": true
+    },
+    "grouped": {
+      "count": 4,
+      "status": 0,
+      "accepted": true
+    },
+    "closed": {
+      "count": 12,
+      "status": 0,
+      "accepted": true
+    },
+    "text": {
+      "count": 1,
+      "status": 0,
+      "accepted": true
+    },
+    "native": {
+      "count": 4,
+      "status": 0,
+      "accepted": true,
+      "independent_raw_event_streams": 8,
+      "fixture_blobs_verified": 4,
+      "product_hashes_unchanged": true
+    }
+  },
+  "products": {
+    "zxsh": "5ebc4aacf955118ef8d9b4ea16c4f593fc65bcf7896a764eb27771ebbe11e67e",
+    "zxsht": "bf84801add41a1e718a5d1cf0662f873f32ca72fa8d7c1eb31682f6c5274a2d6",
+    "xsh-test-helper": "7c7bc4c7be664c30f85498b3bca7ab40e3063296baf0ed97207381a57ff54240"
+  },
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "disposition": "Focused source-bound outcomes pass. Raw event IDs, order, termination, counts, fixture Git blobs and product/reference identities independently checked. Historical overall CI remains red. No main integration, full inventory, ratchet or release promotion; prior 31 native holds remain."
+}
