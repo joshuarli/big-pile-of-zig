@@ -4892,7 +4892,7 @@ const Parser = struct {
                 }
                 return self.unsupported(pipe.span, "redirections and pipelines");
             }
-            if (mode == .spawn and (c == '|' or c == '?')) break;
+            if (mode == .spawn and (c == '|' or propagates(text_all, pos))) break;
             if (mode == .byte_pipeline and !grouped and c == '|' and self.commandTokenAt(pos).tag == .pipe_gt) break;
             if (mode != .ordinary and c == '|') {
                 if (grouped or kind != .run or self.commandTokenAt(pos).tag != .pipe) return self.unsupported(.{ .start = pos, .end = pos + 1 }, "redirections and pipelines");
@@ -4900,7 +4900,7 @@ const Parser = struct {
             }
             if ((mode == .statement or mode == .pipeline_statement) and !grouped and statementQuestion(text_all, pos)) break;
             if (kind == .run and c == ')' and self.parenthesized_expr_depth > 0) break;
-            if (self.run_capture_head != null and !self.run_stream_form and c == '?') break;
+            if (self.run_capture_head != null and !self.run_stream_form and propagates(text_all, pos)) break;
             if (c == '#') {
                 while (pos < text_all.len and text_all[pos] != '\n') pos += 1;
                 if (grouped) {
@@ -5208,7 +5208,7 @@ const Parser = struct {
                 else => typed,
             };
             if (pos.* < t.len and !self.commandWordEnds(t[pos.*], mode) and t[pos.*] != ')' and t[pos.*] != ']' and
-                !(self.run_capture_head != null and t[pos.*] == '?')) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a typed argument");
+                !(t[pos.*] == '?' and (self.run_capture_head != null or !propagates(t, pos.*)))) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a typed argument");
             try parts.append(self.arena, .{ .value = e });
             return .{ .span = typed.span, .parts = try parts.toOwnedSlice(self.arena), .bare = .other };
         }
@@ -5286,6 +5286,11 @@ const Parser = struct {
                     return self.parseSplice(pos, mode, grouped);
                 },
                 '?' => {
+                    if (!propagates(t, pos.*)) {
+                        try buffer.appendSlice(self.arena, "??");
+                        pos.* += 2;
+                        continue;
+                    }
                     if ((mode == .statement or mode == .pipeline_statement) and !grouped and pos.* != start and statementQuestion(t, pos.*)) break;
                     if (self.spawn_command) break;
                     if (self.run_capture_head != null and !self.run_stream_form and !self.runWordOwnsGuard() and hasGuardedSuffix(t, pos.*)) break;
@@ -5381,7 +5386,7 @@ const Parser = struct {
         if (self.runWordOwnsGuard() and hasGuardedSuffix(t, pos.*))
             return self.fail("parse.expected-terminator", "expected statement terminator", self.commandTokenAt(pos.* + 1).span, "expected statement terminator");
         if (pos.* < t.len and !commandWordEnd(t[pos.*], mode) and !(self.parenthesized_expr_depth > 0 and t[pos.*] == ')')) {
-            const command_try = t[pos.*] == '?' and (mode == .spawn or self.run_capture_head != null or
+            const command_try = t[pos.*] == '?' and (!propagates(t, pos.*) or mode == .spawn or self.run_capture_head != null or
                 ((mode == .statement or mode == .pipeline_statement) and !grouped and statementQuestion(t, pos.*)));
             if (!command_try) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a splice");
         }
@@ -9323,6 +9328,12 @@ fn qualifiedVariantFollows(start: lexer.Lexer) bool {
         if (next.tag != .dot or probe.next().tag != .ident) return false;
         segments += 1;
     }
+}
+
+/// Whether the text at `pos` is a `?` that can follow a command. XSH reads `??` as
+/// one token, and in a command that is a word's text.
+fn propagates(text: []const u8, pos: u32) bool {
+    return text[pos] == '?' and (pos + 1 == text.len or text[pos + 1] != '?');
 }
 
 fn statementQuestion(text: []const u8, pos: u32) bool {
