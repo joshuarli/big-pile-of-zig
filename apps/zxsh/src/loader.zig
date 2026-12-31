@@ -1260,10 +1260,11 @@ test "module graph fingerprint and file closure retain origin evidence" {
     // change. They do not claim that a synthetic path acquired authority.
     const graph = try alone(arena, "/synthetic/module.xsh", "let marker = 1\n");
     var changed = graph;
-    changed.files = try arena.dupe(File, graph.files);
+    const mutable_files = try arena.dupe(File, graph.files);
+    changed.files = mutable_files;
     var fingerprints: [std.enums.values(OriginKind).len][32]u8 = undefined;
     for (std.enums.values(OriginKind), 0..) |kind, i| {
-        changed.files[0].origin = kind;
+        mutable_files[0].origin = kind;
         fingerprints[i] = fingerprint(changed);
         for (fingerprints[0..i]) |prior| try testing.expect(!std.mem.eql(u8, &prior, &fingerprints[i]));
         const closure = try fileClosure(arena, changed, 0);
