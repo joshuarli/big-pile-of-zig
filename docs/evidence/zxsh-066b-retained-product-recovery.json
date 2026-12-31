@@ -1,0 +1,1087 @@
+{
+  "actual_loader_test": {
+    "actual_status": 0,
+    "actual_stdout": "1/3 loader.test.root-bound source refuses external and replaced roots before consuming bytes...OK\n2/3 loader.test.module graph origin evidence preserves alias identity and distinct acquisition kinds...OK\n3/3 loader.test.module graph fingerprint and file closure retain origin evidence...OK\nAll 3 tests passed.\n",
+    "compiler_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+    "pinned_zig_wrapper": true,
+    "source": "96c8c6471e1df396e224705f9eb3e1b3fb5e64dd",
+    "tree": "08f0858b9c59327e67ca3d6cda973422f3f8b857",
+    "unit_binary_sha256": "d6f91f0364f5c6db564d4d61a5acb09c259831c2db5aa0e08bb4080e7152052d",
+    "unit_bytes": 10518992
+  },
+  "classification": "supplemental native AMD64 retained-product replay, not exact OCI or complete linked graph qualification",
+  "direct_results": [
+    {
+      "accepted": true,
+      "calibrated": true,
+      "candidate": 2,
+      "candidate_diagnostics": [
+        {
+          "code": "parse.expected-token",
+          "end_column": 27,
+          "end_line": 1,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 27,
+              "end_line": 1,
+              "file": "/dev/stdin",
+              "start_column": 26,
+              "start_line": 1,
+              "style": "primary",
+              "text": "expected `)` after grouped pattern"
+            }
+          ],
+          "message": "expected `)` after grouped pattern",
+          "notes": [],
+          "severity": "error",
+          "start_column": 26,
+          "start_line": 1
+        }
+      ],
+      "id": "exact7",
+      "reference": 2,
+      "reference_diagnostics": [
+        {
+          "code": "parse.expected-token",
+          "end_column": 27,
+          "end_line": 1,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 27,
+              "end_line": 1,
+              "file": "/dev/stdin",
+              "start_column": 26,
+              "start_line": 1,
+              "style": "primary",
+              "text": "expected `)` after grouped pattern"
+            }
+          ],
+          "message": "expected `)` after grouped pattern",
+          "notes": [],
+          "severity": "error",
+          "start_column": 26,
+          "start_line": 1
+        },
+        {
+          "code": "parse.expected-token",
+          "end_column": 30,
+          "end_line": 1,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 30,
+              "end_line": 1,
+              "file": "/dev/stdin",
+              "start_column": 29,
+              "start_line": 1,
+              "style": "primary",
+              "text": "expected `=>` in match arm"
+            }
+          ],
+          "message": "expected `=>` in match arm",
+          "notes": [],
+          "severity": "error",
+          "start_column": 29,
+          "start_line": 1
+        },
+        {
+          "code": "parse.expected-expression",
+          "end_column": 30,
+          "end_line": 1,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 30,
+              "end_line": 1,
+              "file": "/dev/stdin",
+              "start_column": 29,
+              "start_line": 1,
+              "style": "primary",
+              "text": "expected expression"
+            }
+          ],
+          "message": "expected expression",
+          "notes": [],
+          "severity": "error",
+          "start_column": 29,
+          "start_line": 1
+        }
+      ],
+      "source_sha256": "2471db54d88ff2373220221711e1e51134f3a30825847e9f42b4a098f4b43597"
+    },
+    {
+      "accepted": true,
+      "calibrated": true,
+      "candidate": 2,
+      "candidate_diagnostics": [
+        {
+          "code": "parse.pattern-test-alternation",
+          "end_column": 24,
+          "end_line": 1,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 24,
+              "end_line": 1,
+              "file": "/dev/stdin",
+              "start_column": 19,
+              "start_line": 1,
+              "style": "primary",
+              "text": "write `(P | Q)`"
+            }
+          ],
+          "message": "group alternatives in a pattern test",
+          "notes": [],
+          "severity": "error",
+          "start_column": 19,
+          "start_line": 1
+        }
+      ],
+      "id": "exact8",
+      "reference": 2,
+      "reference_diagnostics": [
+        {
+          "code": "parse.pattern-test-alternation",
+          "end_column": 24,
+          "end_line": 1,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 24,
+              "end_line": 1,
+              "file": "/dev/stdin",
+              "start_column": 19,
+              "start_line": 1,
+              "style": "primary",
+              "text": "write `(P | Q)`"
+            }
+          ],
+          "message": "group alternatives in a pattern test",
+          "notes": [],
+          "severity": "error",
+          "start_column": 19,
+          "start_line": 1
+        }
+      ],
+      "source_sha256": "c4289a5ebf4a8e21fa5661e904aead4580327739e8d627c121195ceea1e00ccf"
+    },
+    {
+      "accepted": false,
+      "calibrated": true,
+      "candidate": 2,
+      "candidate_diagnostics": [
+        {
+          "code": "check.pattern-test-binding",
+          "end_column": 28,
+          "end_line": 1,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 28,
+              "end_line": 1,
+              "file": "/dev/stdin",
+              "start_column": 23,
+              "start_line": 1,
+              "style": "primary",
+              "text": "pattern tests cannot bind names; use `_` or a non-binding pattern"
+            }
+          ],
+          "message": "pattern tests cannot bind names; use `_` or a non-binding pattern",
+          "notes": [
+            "to use the value, bind it with `if let PATTERN = VALUE { ... }`"
+          ],
+          "severity": "error",
+          "start_column": 23,
+          "start_line": 1
+        }
+      ],
+      "id": "exact9",
+      "reference": 2,
+      "reference_diagnostics": [
+        {
+          "code": "check.pattern-test-binding",
+          "end_column": 28,
+          "end_line": 1,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 28,
+              "end_line": 1,
+              "file": "/dev/stdin",
+              "start_column": 23,
+              "start_line": 1,
+              "style": "primary",
+              "text": "pattern tests cannot bind names; use `_` or a non-binding pattern"
+            }
+          ],
+          "message": "pattern tests cannot bind names; use `_` or a non-binding pattern",
+          "notes": [
+            "to use the value, bind it with `if let PATTERN = VALUE { ... }`"
+          ],
+          "severity": "error",
+          "start_column": 23,
+          "start_line": 1
+        },
+        {
+          "code": "check.pattern-test-binding",
+          "end_column": 38,
+          "end_line": 1,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 38,
+              "end_line": 1,
+              "file": "/dev/stdin",
+              "start_column": 33,
+              "start_line": 1,
+              "style": "primary",
+              "text": "pattern tests cannot bind names; use `_` or a non-binding pattern"
+            }
+          ],
+          "message": "pattern tests cannot bind names; use `_` or a non-binding pattern",
+          "notes": [
+            "to use the value, bind it with `if let PATTERN = VALUE { ... }`"
+          ],
+          "severity": "error",
+          "start_column": 33,
+          "start_line": 1
+        }
+      ],
+      "source_sha256": "7b68b5b16e9193b1c67ee4e8cc2d331adc5bb9672777295c9e4b50fb3c23c56e"
+    },
+    {
+      "accepted": true,
+      "calibrated": true,
+      "candidate": 2,
+      "candidate_diagnostics": [
+        {
+          "code": "check.pattern-test-binding",
+          "end_column": 30,
+          "end_line": 1,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 30,
+              "end_line": 1,
+              "file": "/dev/stdin",
+              "start_column": 20,
+              "start_line": 1,
+              "style": "primary",
+              "text": "pattern tests cannot contain aliases"
+            }
+          ],
+          "message": "pattern tests cannot contain aliases",
+          "notes": [],
+          "severity": "error",
+          "start_column": 20,
+          "start_line": 1
+        },
+        {
+          "code": "check.pattern-test-binding",
+          "end_column": 43,
+          "end_line": 1,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 43,
+              "end_line": 1,
+              "file": "/dev/stdin",
+              "start_column": 33,
+              "start_line": 1,
+              "style": "primary",
+              "text": "pattern tests cannot contain aliases"
+            }
+          ],
+          "message": "pattern tests cannot contain aliases",
+          "notes": [],
+          "severity": "error",
+          "start_column": 33,
+          "start_line": 1
+        }
+      ],
+      "id": "exact10",
+      "reference": 2,
+      "reference_diagnostics": [
+        {
+          "code": "check.pattern-test-binding",
+          "end_column": 30,
+          "end_line": 1,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 30,
+              "end_line": 1,
+              "file": "/dev/stdin",
+              "start_column": 20,
+              "start_line": 1,
+              "style": "primary",
+              "text": "pattern tests cannot contain aliases"
+            }
+          ],
+          "message": "pattern tests cannot contain aliases",
+          "notes": [],
+          "severity": "error",
+          "start_column": 20,
+          "start_line": 1
+        },
+        {
+          "code": "check.pattern-test-binding",
+          "end_column": 43,
+          "end_line": 1,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 43,
+              "end_line": 1,
+              "file": "/dev/stdin",
+              "start_column": 33,
+              "start_line": 1,
+              "style": "primary",
+              "text": "pattern tests cannot contain aliases"
+            }
+          ],
+          "message": "pattern tests cannot contain aliases",
+          "notes": [],
+          "severity": "error",
+          "start_column": 33,
+          "start_line": 1
+        }
+      ],
+      "source_sha256": "f380d6d0d6f26afb2c9edd24dd7cb3e292c298c3bcaf002e63ee0e5f63240b79"
+    },
+    {
+      "accepted": true,
+      "calibrated": true,
+      "candidate": 2,
+      "candidate_diagnostics": [
+        {
+          "code": "check.type-mismatch",
+          "end_column": 50,
+          "end_line": 2,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 50,
+              "end_line": 2,
+              "file": "/dev/stdin",
+              "start_column": 21,
+              "start_line": 2,
+              "style": "primary",
+              "text": "expected Int, found Unit"
+            }
+          ],
+          "message": "type mismatch",
+          "notes": [],
+          "severity": "error",
+          "start_column": 21,
+          "start_line": 2
+        }
+      ],
+      "id": "closed-int-unit",
+      "reference": 2,
+      "reference_diagnostics": [
+        {
+          "code": "check.type-mismatch",
+          "end_column": 50,
+          "end_line": 2,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 50,
+              "end_line": 2,
+              "file": "/dev/stdin",
+              "start_column": 21,
+              "start_line": 2,
+              "style": "primary",
+              "text": "expected Int, found Unit"
+            }
+          ],
+          "message": "type mismatch",
+          "notes": [],
+          "severity": "error",
+          "start_column": 21,
+          "start_line": 2
+        }
+      ],
+      "source_sha256": "583ea0afe9790db92bbced369a554171149ad919701401df61bc4fef443abfcc"
+    },
+    {
+      "accepted": true,
+      "calibrated": true,
+      "candidate": 2,
+      "candidate_diagnostics": [
+        {
+          "code": "check.type-mismatch",
+          "end_column": 51,
+          "end_line": 2,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 51,
+              "end_line": 2,
+              "file": "/dev/stdin",
+              "start_column": 22,
+              "start_line": 2,
+              "style": "primary",
+              "text": "expected Int, found Unit"
+            }
+          ],
+          "message": "type mismatch",
+          "notes": [],
+          "severity": "error",
+          "start_column": 22,
+          "start_line": 2
+        }
+      ],
+      "id": "closed-int-nested",
+      "reference": 2,
+      "reference_diagnostics": [
+        {
+          "code": "check.type-mismatch",
+          "end_column": 51,
+          "end_line": 2,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 51,
+              "end_line": 2,
+              "file": "/dev/stdin",
+              "start_column": 22,
+              "start_line": 2,
+              "style": "primary",
+              "text": "expected Int, found Unit"
+            }
+          ],
+          "message": "type mismatch",
+          "notes": [],
+          "severity": "error",
+          "start_column": 22,
+          "start_line": 2
+        }
+      ],
+      "source_sha256": "b7c666d2b0c332a7de8ceaa48dc42399d9cfa3aa1dab726af18f4f4d18b35b64"
+    },
+    {
+      "accepted": true,
+      "calibrated": true,
+      "candidate": 2,
+      "candidate_diagnostics": [
+        {
+          "code": "check.type-mismatch",
+          "end_column": 26,
+          "end_line": 2,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 26,
+              "end_line": 2,
+              "file": "/dev/stdin",
+              "start_column": 21,
+              "start_line": 2,
+              "style": "primary",
+              "text": "expected Int, found Str"
+            }
+          ],
+          "message": "type mismatch",
+          "notes": [],
+          "severity": "error",
+          "start_column": 21,
+          "start_line": 2
+        }
+      ],
+      "id": "closed-int-string",
+      "reference": 2,
+      "reference_diagnostics": [
+        {
+          "code": "check.type-mismatch",
+          "end_column": 26,
+          "end_line": 2,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 26,
+              "end_line": 2,
+              "file": "/dev/stdin",
+              "start_column": 21,
+              "start_line": 2,
+              "style": "primary",
+              "text": "expected Int, found Str"
+            }
+          ],
+          "message": "type mismatch",
+          "notes": [],
+          "severity": "error",
+          "start_column": 21,
+          "start_line": 2
+        }
+      ],
+      "source_sha256": "76dabb303797179261c84d0d71e6485b6b102b9e00a7f6c2ab8712b2a2f979c4"
+    },
+    {
+      "accepted": true,
+      "calibrated": true,
+      "candidate": 2,
+      "candidate_diagnostics": [
+        {
+          "code": "check.type-mismatch",
+          "end_column": 51,
+          "end_line": 2,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 51,
+              "end_line": 2,
+              "file": "/dev/stdin",
+              "start_column": 20,
+              "start_line": 2,
+              "style": "primary",
+              "text": "expected Int, found Unit"
+            }
+          ],
+          "message": "type mismatch",
+          "notes": [],
+          "severity": "error",
+          "start_column": 20,
+          "start_line": 2
+        }
+      ],
+      "id": "ordinary-int-unit",
+      "reference": 2,
+      "reference_diagnostics": [
+        {
+          "code": "check.type-mismatch",
+          "end_column": 50,
+          "end_line": 2,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 50,
+              "end_line": 2,
+              "file": "/dev/stdin",
+              "start_column": 21,
+              "start_line": 2,
+              "style": "primary",
+              "text": "expected Int, found Unit"
+            }
+          ],
+          "message": "type mismatch",
+          "notes": [],
+          "severity": "error",
+          "start_column": 21,
+          "start_line": 2
+        }
+      ],
+      "source_sha256": "ce321126af6f766444cc29d814c1a70a27563db7d85ecc4034c19bcb9a167ff9"
+    },
+    {
+      "accepted": true,
+      "calibrated": true,
+      "candidate": 2,
+      "candidate_diagnostics": [
+        {
+          "code": "check.type-mismatch",
+          "end_column": 27,
+          "end_line": 2,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 27,
+              "end_line": 2,
+              "file": "/dev/stdin",
+              "start_column": 20,
+              "start_line": 2,
+              "style": "primary",
+              "text": "expected Int, found Str"
+            }
+          ],
+          "message": "type mismatch",
+          "notes": [],
+          "severity": "error",
+          "start_column": 20,
+          "start_line": 2
+        }
+      ],
+      "id": "ordinary-int-string",
+      "reference": 2,
+      "reference_diagnostics": [
+        {
+          "code": "check.type-mismatch",
+          "end_column": 26,
+          "end_line": 2,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 26,
+              "end_line": 2,
+              "file": "/dev/stdin",
+              "start_column": 21,
+              "start_line": 2,
+              "style": "primary",
+              "text": "expected Int, found Str"
+            }
+          ],
+          "message": "type mismatch",
+          "notes": [],
+          "severity": "error",
+          "start_column": 21,
+          "start_line": 2
+        }
+      ],
+      "source_sha256": "542e8855e537e8dd3ca4f8af32e075f46b22316acc18f212bcd617ea108caf07"
+    },
+    {
+      "accepted": true,
+      "calibrated": true,
+      "candidate": 2,
+      "candidate_diagnostics": [
+        {
+          "code": "check.type-mismatch",
+          "end_column": 50,
+          "end_line": 2,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 50,
+              "end_line": 2,
+              "file": "/dev/stdin",
+              "start_column": 21,
+              "start_line": 2,
+              "style": "primary",
+              "text": "expected UInt, found Unit"
+            }
+          ],
+          "message": "type mismatch",
+          "notes": [],
+          "severity": "error",
+          "start_column": 21,
+          "start_line": 2
+        }
+      ],
+      "id": "closed-uint-unit",
+      "reference": 2,
+      "reference_diagnostics": [
+        {
+          "code": "check.type-mismatch",
+          "end_column": 50,
+          "end_line": 2,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 50,
+              "end_line": 2,
+              "file": "/dev/stdin",
+              "start_column": 21,
+              "start_line": 2,
+              "style": "primary",
+              "text": "expected UInt, found Unit"
+            }
+          ],
+          "message": "type mismatch",
+          "notes": [],
+          "severity": "error",
+          "start_column": 21,
+          "start_line": 2
+        }
+      ],
+      "source_sha256": "cd345f807abf6443e17a9b6acef3fac27df8e5d64567594eccdedd743909abc4"
+    },
+    {
+      "accepted": true,
+      "calibrated": true,
+      "candidate": 0,
+      "candidate_diagnostics": [],
+      "id": "closed-uint-valid",
+      "reference": 0,
+      "reference_diagnostics": [],
+      "source_sha256": "e9e17596d91fc7ea38af497ed214a53fa2cbb8b514f0829461dcd58e504e7f35"
+    },
+    {
+      "accepted": true,
+      "calibrated": true,
+      "candidate": 0,
+      "candidate_diagnostics": [],
+      "id": "closed-int-valid",
+      "reference": 0,
+      "reference_diagnostics": [],
+      "source_sha256": "6dd1d333c618226f51942af712e39d00b8ed611b8486944fa0eb85f7de1dd590"
+    },
+    {
+      "accepted": true,
+      "calibrated": true,
+      "candidate": 2,
+      "candidate_diagnostics": [
+        {
+          "code": "check.unresolved-name",
+          "end_column": 28,
+          "end_line": 2,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 28,
+              "end_line": 2,
+              "file": "/dev/stdin",
+              "start_column": 21,
+              "start_line": 2,
+              "style": "primary",
+              "text": "unresolved name"
+            }
+          ],
+          "message": "unresolved name `unknown`",
+          "notes": [],
+          "severity": "error",
+          "start_column": 21,
+          "start_line": 2
+        }
+      ],
+      "id": "closed-int-unknown",
+      "reference": 2,
+      "reference_diagnostics": [
+        {
+          "code": "check.unresolved-name",
+          "end_column": 28,
+          "end_line": 2,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 28,
+              "end_line": 2,
+              "file": "/dev/stdin",
+              "start_column": 21,
+              "start_line": 2,
+              "style": "primary",
+              "text": "unresolved name"
+            }
+          ],
+          "message": "unresolved name `unknown`",
+          "notes": [],
+          "severity": "error",
+          "start_column": 21,
+          "start_line": 2
+        }
+      ],
+      "source_sha256": "cf1c8ce6313ea37196cb15387f131ffb02aafc8cf229389a3b3a8af49ef3022f"
+    },
+    {
+      "accepted": true,
+      "calibrated": true,
+      "candidate": 2,
+      "candidate_diagnostics": [
+        {
+          "code": "check.type-mismatch",
+          "end_column": 56,
+          "end_line": 2,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 56,
+              "end_line": 2,
+              "file": "/dev/stdin",
+              "start_column": 20,
+              "start_line": 2,
+              "style": "primary",
+              "text": "expected Int, found Unit"
+            }
+          ],
+          "message": "type mismatch",
+          "notes": [],
+          "severity": "error",
+          "start_column": 20,
+          "start_line": 2
+        }
+      ],
+      "id": "closed-int-named",
+      "reference": 2,
+      "reference_diagnostics": [
+        {
+          "code": "check.type-mismatch",
+          "end_column": 56,
+          "end_line": 2,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 56,
+              "end_line": 2,
+              "file": "/dev/stdin",
+              "start_column": 20,
+              "start_line": 2,
+              "style": "primary",
+              "text": "expected Int, found Unit"
+            }
+          ],
+          "message": "type mismatch",
+          "notes": [],
+          "severity": "error",
+          "start_column": 20,
+          "start_line": 2
+        }
+      ],
+      "source_sha256": "f98b47a53141ad181d8b31ed46e0a32ca8546c93dc5a0d1adcadab90f68c54ff"
+    },
+    {
+      "accepted": true,
+      "calibrated": true,
+      "candidate": 2,
+      "candidate_diagnostics": [
+        {
+          "code": "check.type-mismatch",
+          "end_column": 56,
+          "end_line": 2,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 56,
+              "end_line": 2,
+              "file": "/dev/stdin",
+              "start_column": 25,
+              "start_line": 2,
+              "style": "primary",
+              "text": "expected Int, found Unit"
+            }
+          ],
+          "message": "type mismatch",
+          "notes": [],
+          "severity": "error",
+          "start_column": 25,
+          "start_line": 2
+        }
+      ],
+      "id": "ordinary-named-int",
+      "reference": 2,
+      "reference_diagnostics": [
+        {
+          "code": "check.type-mismatch",
+          "end_column": 56,
+          "end_line": 2,
+          "file": "/dev/stdin",
+          "fixes": [],
+          "helps": [],
+          "labels": [
+            {
+              "end_column": 56,
+              "end_line": 2,
+              "file": "/dev/stdin",
+              "start_column": 20,
+              "start_line": 2,
+              "style": "primary",
+              "text": "expected Int, found Unit"
+            }
+          ],
+          "message": "type mismatch",
+          "notes": [],
+          "severity": "error",
+          "start_column": 20,
+          "start_line": 2
+        }
+      ],
+      "source_sha256": "de55f2e0bb3c2da8173846d43d6781781bec6aed9d47e3c4f73ffae7a8ef8507"
+    },
+    {
+      "accepted": true,
+      "calibrated": true,
+      "candidate": {
+        "status": 2,
+        "stderr": "err[check.type-mismatch]: type mismatch\n  <script>:2:21\n  let result = E.Bad(([1] |> each { |x| let _ = x }), ...{message:\"no\"})\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Int, found Unit\n",
+        "stdout": ""
+      },
+      "id": "poison-strict_negative_controls/typed-direct-unit-pipeline",
+      "reference": {
+        "status": 2,
+        "stderr": "err[check.type-mismatch]: type mismatch\n  <script>:2:21\n  let result = E.Bad(([1] |> each { |x| let _ = x }), ...{message:\"no\"})\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Int, found Unit\n",
+        "stdout": ""
+      }
+    },
+    {
+      "accepted": true,
+      "calibrated": true,
+      "candidate": {
+        "status": 2,
+        "stderr": "err[check.text-pattern]: two holes of a text pattern have no text between them\n  <SOURCE>:2:16\n    if let f\"{a}{b}\" = line {\n                 ^ where the hole before this one ends is ambiguous\nnote: write the text that separates them, or match one hole and split it afterwards\n\nerr[check.text-pattern]: unsupported spec `>5` in a text pattern hole\n  <SOURCE>:6:13\n    if let f\"{n:>5}\" = line {\n              ^^^^ a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\nnote: a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\n\nerr[check.text-pattern]: unsupported spec `05d` in a text pattern hole\n  <SOURCE>:10:13\n    if let f\"{n:05d} {m:q}\" = line {\n              ^^^^^ a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\nnote: a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\n\nerr[check.text-pattern]: unsupported spec `q` in a text pattern hole\n  <SOURCE>:10:21\n    if let f\"{n:05d} {m:q}\" = line {\n                      ^^^ a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\nnote: a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\n\nerr[check.text-pattern]: a text pattern matches a Str, but the value is Int\n  <SOURCE>:14:10\n    if let f\"{n:d}\" = count {\n           ^^^^^^^^ this pattern matches text\n",
+        "stdout": ""
+      },
+      "id": "original-08",
+      "reference": {
+        "status": 2,
+        "stderr": "err[check.text-pattern]: two holes of a text pattern have no text between them\n  <SOURCE>:2:16\n    if let f\"{a}{b}\" = line {\n                 ^ where the hole before this one ends is ambiguous\nnote: write the text that separates them, or match one hole and split it afterwards\n\nerr[check.text-pattern]: unsupported spec `>5` in a text pattern hole\n  <SOURCE>:6:13\n    if let f\"{n:>5}\" = line {\n              ^^^^ a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\nnote: a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\n\nerr[check.text-pattern]: unsupported spec `05d` in a text pattern hole\n  <SOURCE>:10:13\n    if let f\"{n:05d} {m:q}\" = line {\n              ^^^^^ a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\nnote: a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\n\nerr[check.text-pattern]: unsupported spec `q` in a text pattern hole\n  <SOURCE>:10:21\n    if let f\"{n:05d} {m:q}\" = line {\n                      ^^^ a spec is one of `s`, `d`, `x`, `o`, `b`, `f`, `e`, `g`\nnote: a hole takes no width, fill, alignment, sign, or precision: it matches the shortest text and then converts it\n\nerr[check.text-pattern]: a text pattern matches a Str, but the value is Int\n  <SOURCE>:14:10\n    if let f\"{n:d}\" = count {\n           ^^^^^^^^ this pattern matches text\n",
+        "stdout": ""
+      }
+    }
+  ],
+  "native_exact": [
+    {
+      "accepted": true,
+      "arm": "rust",
+      "case": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_reject_invalid_names_duplicates_and_incompatible_alternatives",
+      "status": 0,
+      "stderr": ""
+    },
+    {
+      "accepted": true,
+      "arm": "zig",
+      "case": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_reject_invalid_names_duplicates_and_incompatible_alternatives",
+      "status": 0,
+      "stderr": ""
+    },
+    {
+      "accepted": true,
+      "arm": "rust",
+      "case": "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_support_static_error_payloads",
+      "status": 0,
+      "stderr": ""
+    },
+    {
+      "accepted": true,
+      "arm": "zig",
+      "case": "tests/xsh/named-argument-spreading.xsh::test_named_argument_spreads_support_static_error_payloads",
+      "status": 0,
+      "stderr": ""
+    },
+    {
+      "accepted": true,
+      "arm": "rust",
+      "case": "tests/xsh/list-pattern.xsh::test_list_pattern_exhaustiveness_is_conservative",
+      "status": 0,
+      "stderr": ""
+    },
+    {
+      "accepted": true,
+      "arm": "zig",
+      "case": "tests/xsh/list-pattern.xsh::test_list_pattern_exhaustiveness_is_conservative",
+      "status": 0,
+      "stderr": ""
+    },
+    {
+      "accepted": true,
+      "arm": "rust",
+      "case": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns",
+      "status": 0,
+      "stderr": ""
+    },
+    {
+      "accepted": true,
+      "arm": "zig",
+      "case": "tests/xsh/pattern-aliases.xsh::test_pattern_aliases_preserve_nominal_error_identity_and_inferred_returns",
+      "status": 0,
+      "stderr": ""
+    }
+  ],
+  "native_raw_receipt_hashes": {
+    "0-rust/events.jsonl": "4d0a149add2e2a3403563184d9895d0f9055c72b5ba3b3fc2636498dbf723e4b",
+    "0-rust/status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "0-rust/stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "0-rust/stdout": "6689252b3045ebbff8aa823d3c2fa1d64a553bafb0b701219213741b753a783f",
+    "0-zig/events.jsonl": "bc793206e002ae1ced124de7cb086af4fb0481d75482e57bc348e9a130a3972c",
+    "0-zig/status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "0-zig/stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "0-zig/stdout": "90164ca49aee9ca0d2dd0d11507cb26ef3c61023f6ae16550da0773626643759",
+    "1-rust/events.jsonl": "adf5d37a0fa8d66929553128b21b22c738ea553be7e9e4d28521b6e99935becd",
+    "1-rust/status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "1-rust/stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "1-rust/stdout": "4148363d9c8b86629366278e314eca35843e63071f8f0542ba853e1c6547d260",
+    "1-zig/events.jsonl": "d09cc7491085c78e8ff141fa430c6ee5d1c8290e7732034106eb82a8ffd4df12",
+    "1-zig/status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "1-zig/stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "1-zig/stdout": "2235c3d96895f0944736110e95dd4b581abb1013bf6980d994f00c1b685bd2ce",
+    "2-rust/events.jsonl": "82ba9db336ee1dbdf4e39acc49a5392eaf41b51152fb0de481a2de6efc59cda8",
+    "2-rust/status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "2-rust/stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "2-rust/stdout": "a6f2be4129d304f2e8d7ead64226116b2a8a45fa53719f6e8f097148897052dc",
+    "2-zig/events.jsonl": "cb5c2c7e60a44d8b5917f9f947598160c42c11620e5573538d69ffebdcd5a2f5",
+    "2-zig/status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "2-zig/stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "2-zig/stdout": "fe526c73b7fafb0bf163a1cc7890c9a40105ff946914e1b3f38df4dc4d7dbff7",
+    "3-rust/events.jsonl": "fbe18d69f200fb78be711cc8c63a5da0f2e35604474db4206e890fa50089c5b7",
+    "3-rust/status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "3-rust/stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "3-rust/stdout": "487a621695ed0cbf95bca84a117a1c2a285f834e9ca4bb475b12c81b85461368",
+    "3-zig/events.jsonl": "7820b3b3ec22b3e01025ccde036ac3c2c6adf2698460c8150cc32d7e404324f8",
+    "3-zig/status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "3-zig/stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "3-zig/stdout": "2135a4c999c7d868b844653590da528fb651af42a9632ace142cd4f2f76d3402"
+  },
+  "old_product_archive": {
+    "build_status": 1,
+    "crc_members": 18,
+    "id": 18222772279,
+    "native_product_hashes": {
+      "xsh-test-helper": "fe0eaa18e7b8a11eca55fe386276f1f7e4e11128395c0d541a3cfe32d5626cff",
+      "zxsh": "1f8af16f75e1eaea3ff792978dd9f395d8965e589b4f1a350f9cb01f7dde39ab",
+      "zxsht": "7603bbd3a3f3493975479fe1c6f04270e4d94de8809de0e0e06a96bea2617a9c"
+    },
+    "sha256": "7edd4d704e107451cddd2101003597fa0ad76dca841cf9e8a3c39e368700497c"
+  },
+  "old_source": "066bdf2d3406e497fee8f4d9683ba656f0c2419b",
+  "old_tree": "45204c870779945c739395832689b42c63a79794",
+  "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "remaining_exact9": {
+    "cause": "bindListPattern stops on first diagnostic so later identical single-capture arms are not visited",
+    "checker_blob": "79a08c37d613c30b42a9fe8d4fdee5f20e9df70a",
+    "new_source": "d59de4ab208efbcd0157e23563def6e76c1cc60c",
+    "new_tree": "623b04d949833d661069af980e2a665e97c8c4b5",
+    "scope": "same single simple list capture per arm, valid List subject, no rest/alias/conditional, diagnostics only; preserves existing other paths",
+    "tests_blob": "b7c6cb9d69621e6178bd89ca5dc44a130ed30ea3",
+    "verification": "pinned wrapper AST checks only; complete actual linked graph required"
+  },
+  "schema": 1
+}
