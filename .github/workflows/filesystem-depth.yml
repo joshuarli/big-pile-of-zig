@@ -1,0 +1,46 @@
+name: ZXSH native filesystem precondition diagnosis
+on:
+  push:
+    branches: [proof/zxsh-module-graph-fs-precondition]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+jobs:
+  diagnose:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-module-graph-fs-precondition' && github.run_attempt == 1
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/proof
+      - name: Ordinary native filesystem precondition
+        run: |
+          test "$(uname -s):$(uname -m)" = Linux:x86_64
+          test "$(id -u)" != 0
+          mkdir -p "$RUNNER_TEMP/depth-receipts" "$GITHUB_WORKSPACE/depth-scratch"
+          sha256sum .github/proof/filesystem-depth.py > "$RUNNER_TEMP/depth-receipts/probe.sha256"
+          findmnt -n -o TARGET,FSTYPE -T "$GITHUB_WORKSPACE/depth-scratch" > "$RUNNER_TEMP/depth-receipts/host-mount"
+          stat -f -c '%T %i' "$GITHUB_WORKSPACE/depth-scratch" >> "$RUNNER_TEMP/depth-receipts/host-mount"
+          DEPTH_SCRATCH="$GITHUB_WORKSPACE/depth-scratch" python3 -I .github/proof/filesystem-depth.py | tee "$RUNNER_TEMP/depth-receipts/host.jsonl"
+      - name: Same precondition in the unmodified canonical image
+        run: |
+          image=oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f
+          docker pull "$image"
+          docker image inspect --format '{{.Id}} {{json .RepoDigests}}' "$image" > "$RUNNER_TEMP/depth-receipts/image"
+          docker run --rm --init --platform linux/amd64 --user "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE/depth-scratch:/srv/bpoz-q/bpoz/.work/tmp/diagnostic" \
+            -v "$GITHUB_WORKSPACE/.github/proof/filesystem-depth.py:/filesystem-depth.py:ro" \
+            --env DEPTH_SCRATCH=/srv/bpoz-q/bpoz/.work/tmp/diagnostic "$image" sh -ec '
+              stat -f -c "%T %i" /srv/bpoz-q/bpoz/.work/tmp/diagnostic
+              python3.15 -I /filesystem-depth.py
+            ' | tee "$RUNNER_TEMP/depth-receipts/container.jsonl"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: filesystem-depth-precondition
+          path: ${{ runner.temp }}/depth-receipts/
+          if-no-files-found: error
