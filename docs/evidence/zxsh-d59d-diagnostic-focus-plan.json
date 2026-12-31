@@ -1,20 +1,20 @@
 {
   "schema": "zxsh-066b-focused-diagnostic-plan-v1",
   "classification": "inert combined diagnostic proof, source-only until one admitted graph",
-  "source": "d59de4ab208efbcd0157e23563def6e76c1cc60c",
-  "tree": "623b04d949833d661069af980e2a665e97c8c4b5",
+  "source": "af10e33d9623ca62c22d631c9f49cd57a30e90b6",
+  "tree": "df48f8258884d14d134222d9c9e298836606dcea",
   "source_delta": {
-    "parent": "96c8c6471e1df396e224705f9eb3e1b3fb5e64dd",
-    "parent_tree": "08f0858b9c59327e67ca3d6cda973422f3f8b857",
+    "parent": "f2a0353e3222494cce4750fd2e466f20c645a315",
+    "parent_tree": "ba5dd8762410ee000ec306e97b1308cab81e812c",
     "only_parent_delta": {
       "apps/zxsh/src/check.zig": {
-        "blob": "79a08c37d613c30b42a9fe8d4fdee5f20e9df70a",
-        "adds": 17,
-        "removes": 0
+        "blob": "4c051936b7fe06567c382f2013e11d00bf60602e",
+        "adds": 29,
+        "removes": 17
       },
       "apps/zxsh/src/tests.zig": {
-        "blob": "b7c6cb9d69621e6178bd89ca5dc44a130ed30ea3",
-        "adds": 11,
+        "blob": "0c0eb49df2524cb9262e442fdc37a0a91d060aac",
+        "adds": 6,
         "removes": 0
       }
     },
@@ -26,13 +26,13 @@
         "blob": "9053bffd6180520bb75e3e09baf7b546b230c009"
       },
       "apps/zxsh/src/check.zig": {
-        "blob": "79a08c37d613c30b42a9fe8d4fdee5f20e9df70a"
+        "blob": "4c051936b7fe06567c382f2013e11d00bf60602e"
       },
       "apps/zxsh/src/lower.zig": {
         "blob": "35d6a62fbe293de095b8254b2958aac062a2e20f"
       },
       "apps/zxsh/src/tests.zig": {
-        "blob": "b7c6cb9d69621e6178bd89ca5dc44a130ed30ea3"
+        "blob": "0c0eb49df2524cb9262e442fdc37a0a91d060aac"
       },
       "apps/zxsh/src/loader.zig": {
         "blob": "b181d19eff0808524fc2d76830ceb1294e8b9683"
@@ -244,7 +244,7 @@
         "zxsh.test_0"
       ],
       "required_total": 17,
-      "require": "Actual 15 named+2 anonymous=17 exact unique numbered units, no skips/extra. Original five prior exact units all unexecuted in compile-red6ff and retained incl line-only correction; ten additional names source bound (7 tests root, 3 loader). All mandatory. The existing conservative-refusals named unit now also requires exact 2 and 3 binding diagnostics for the matching simple capture alternatives; no new unit selector or denominator change."
+      "require": "Actual 15 named+2 anonymous=17 exact unique numbered units, no skips/extra. Original five prior exact units all unexecuted in compile-red6ff and retained incl line-only correction; ten additional names source bound (7 tests root, 3 loader). All mandatory. The existing conservative-refusals named unit now also requires exact 2 and 3 binding diagnostics for the matching simple capture alternatives; no new unit selector or denominator change. Existing grouped nominal error diagnostics test additionally preserves exact guarded foreign-family exhaustiveness; original unguarded case must remain exact."
     },
     "grouped": {
       "oracle": {
@@ -598,5 +598,16 @@
     "authorization": "One exact coordinator-approved continuation after causal corrections and independent actual retained-product replays; no unrelated new source, repeat, promotion, or full denominator change."
   },
   "base_verified_subject": "9ad594730c90b181fdb5d8577b4d7c68a2dcfd5e",
-  "base_verified_subject_tree": "3ec92a61ba363d6cfa3023bd344c5071229c0059"
+  "base_verified_subject_tree": "3ec92a61ba363d6cfa3023bd344c5071229c0059",
+  "recovery_d59": {
+    "run": 52895754590,
+    "source": "d59de4ab208efbcd0157e23563def6e76c1cc60c",
+    "raw_product": 18301553997,
+    "raw_product_sha256": "a17dc28d03592dda45d496ae4fe48f48781c27fa6ee9482420508105480126a5",
+    "raw_unit": 18301797542,
+    "raw_evidence": 18301778381,
+    "raw_evidence_sha256": "b58ab2229a61594067d1272ee1066fa23f76e075dd969b289c470ddd5c545c6d",
+    "actual": "graph admitted; 15/17 linked units, 16/17 direct matched/refusal contracts, 4/4 exact native both arms; final red",
+    "causes": "Parser lowers grouped is-list patterns to separate arms plus wildcard, not structural alternation; foreign grouped nominal field alternative caused spurious exhaustiveness. Exact pinned Rust and emitted candidate replay of 21 fixture rows identified both. Corrected source reports each simple written capture before checking arms; existing rejected-pattern catchall for unguarded grouped foreign family only; guarded foreign control added. AST checks pass; no linked qualification yet."
+  }
 }
