@@ -21,7 +21,15 @@ pub fn build(b: *std.Build) !void {
     if (!(try developmentMode(b))) return;
 
     const test_step = b.step("test", "Run confinement, publication and recorded XSH cases");
-    const run_module_tests = b.addRunArtifact(b.addTest(.{ .root_module = mod }));
+    // The regular-file confinement tests exercise rootfs's existing libc
+    // openat/statx calls directly. Keep this link requirement on the test.
+    const module_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("src/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    }) });
+    const run_module_tests = b.addRunArtifact(module_tests);
     test_step.dependOn(&run_module_tests.step);
 
     const zio = b.dependency("zio", .{ .target = target, .optimize = optimize });
