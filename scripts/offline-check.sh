@@ -4,9 +4,22 @@ cd "$(dirname "$0")/.."
 repo="$PWD"
 
 work="$repo/.work/tmp/offline"
+: "${BPOZ_DRIFT_XSH:?offline-check: set BPOZ_DRIFT_XSH to the pinned Rust XSH executable}"
+case "$BPOZ_DRIFT_XSH" in
+    "$work"/*) echo 'offline-check: runtime must not be inside the disposable offline directory' >&2; exit 1 ;;
+    /*) ;;
+    *) echo 'offline-check: BPOZ_DRIFT_XSH must be absolute' >&2; exit 1 ;;
+esac
+tests/gates/linux/qualification-runtime.sh verify tests/gates/linux/qualification.xsh-runtime.lock "$BPOZ_DRIFT_XSH"
 rm -rf "$work"
 mkdir -p "$work/sentinel" "$work/checkout" "$work/relocated" "$work/corrupt" \
     "$work/cache/checkout" "$work/cache/relocated"
+cp "$BPOZ_DRIFT_XSH" "$work/xsh"
+chmod 0555 "$work/xsh"
+tests/gates/linux/qualification-runtime.sh verify tests/gates/linux/qualification.xsh-runtime.lock "$work/xsh"
+BPOZ_DRIFT_XSH="$work/xsh"
+export BPOZ_DRIFT_XSH
+unset XSH_MODULE_PATH
 
 rg_exe=$(command -v rg)
 python_exe=$(command -v python3)

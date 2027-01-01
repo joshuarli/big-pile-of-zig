@@ -1,5 +1,5 @@
 #!/bin/sh
-# Differential controls for successful empty and failed xsht help pages.
+# Frozen Python-output controls for successful empty and failed help pages.
 set -eu
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 [ "$#" -eq 1 ] || { echo 'usage: test-zxsh-drift-help.sh PINNED_XSH' >&2; exit 2; }
@@ -61,15 +61,8 @@ ORACLE
 done
 export XSH_REPO="$repo"
 compare() {
-    python3 -I "$root/scripts/zxsh-drift.py" --base "$base" --head "$head" --json > "$tmp/python"
     "$runtime" "$root/scripts/zxsh-drift.xsh" -- --base "$base" --head "$head" --json > "$tmp/xsh"
-    cmp "$tmp/python" "$tmp/xsh"
-    python3 -I - "$tmp/xsh" "$1" <<'PY'
-import json, sys
-with open(sys.argv[1], encoding='utf-8') as f:
-    changed = json.load(f)['xsht']['help_changed']
-assert changed == ([] if sys.argv[2] == 'matching' else ['common']), changed
-PY
+    "$runtime" "$root/scripts/test-zxsh-drift-report.xsh" -- "$tmp/xsh" "$base" "$head" "$left" "$right" "$triple" "$1"
     printf 'drift help %s control passed\n' "$1"
 }
 compare matching

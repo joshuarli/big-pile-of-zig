@@ -290,10 +290,10 @@ options:
   --json            write one stable schema-1 JSON object to stdout
 
 examples:
-  python3 -I scripts/zxsh-drift.py
-  python3 -I scripts/zxsh-drift.py --check-distance
-  python3 -I scripts/zxsh-drift.py --head origin/master --replay .work/tmp/xsh-oracle-check.log
-  python3 -I scripts/zxsh-drift.py --base 065c8f98 --head 1cfc3c26 --json
+  scripts/qualification-xsh.sh scripts/zxsh-drift.xsh
+  scripts/qualification-xsh.sh scripts/zxsh-drift.xsh --check-distance
+  scripts/qualification-xsh.sh scripts/zxsh-drift.xsh --head origin/master --replay .work/tmp/xsh-oracle-check.log
+  scripts/qualification-xsh.sh scripts/zxsh-drift.xsh --base 065c8f98 --head 1cfc3c26 --json
 
 exit status: 0 comparison produced, 1 missing or inconsistent input,
 2 usage error. Only --check-distance fails for drift.

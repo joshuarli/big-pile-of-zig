@@ -26,7 +26,7 @@ proc check() {
   let imported = process.run(process.command_argv("git", ["git", "fast-import", "--quiet"], cwd: repo, stdin: bytes.from_text(history)))?
   assert imported.exited_with(0), "git fast-import failed"
   let helper = process.script_path()?.resolve()?.parent() / "zxsh-drift.xsh"
-  let runtime = p"/proc/self/exe".resolve()?
+  let runtime = fp"{e"BPOZ_DRIFT_XSH"?}".resolve()?
   let harness = Harness(runtime: runtime.display(), script: helper.display(), repo: repo.display())
   run_case(harness, ["--check-distance", "--base", "upstream", "--head", "upstream"], 0, " 0 commits")
   run_case(harness, ["--check-distance", "--base", "upstream~249", "--head", "upstream"], 0, " 249 commits")

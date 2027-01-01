@@ -11,7 +11,11 @@ case "$script" in
         ;;
 esac
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
-[ "$(uname -s)" = Linux ] || die 'native Linux qualification runtime required'
+case "$(uname -s)" in Linux|Darwin) ;; *) die 'native Linux or Darwin qualification runtime required' ;; esac
+# Buildlib uses sha256sum; macOS supplies the equivalent shasum by default.
+if ! command -v sha256sum >/dev/null 2>&1; then
+    sha256sum() { shasum -a 256 "$@"; }
+fi
 umask 077
 stage=$(mktemp -d "${TMPDIR:-/tmp}/bpoz-qualification-xsh.XXXXXXXX")
 trap 'rm -rf "$stage"' 0
