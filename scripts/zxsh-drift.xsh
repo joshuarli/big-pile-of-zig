@@ -228,7 +228,8 @@ proc compare(root: Path, repo: Path, options: Options) -> Result[Report] {
   let left_help = help_pages(root, base)?
   let right_help = help_pages(root, head)?
   let common = [name for name in left_help.names if name in right_help.names]
-  let changed = [name for name in [@common, "--help"] if (left_help.pages.get(name) ?? "") != (right_help.pages.get(name) ?? "")] |> unique_sorted(_)
+  # A failed help query is absent, not an empty successful page.
+  let changed = [name for name in [@common, "--help"] if ((name in left_help.pages) != (name in right_help.pages)) or ((left_help.pages.get(name) ?? "") != (right_help.pages.get(name) ?? ""))] |> unique_sorted(_)
   let source = source_changes(root, repo, base_revision, head_revision)?
   let semantic = git(root, repo, ["diff", "--name-only", base_revision, head_revision, "--", "src/sema", "src/syntax", "src/runtime", "crates/xsh-registry", "formal/Xsh"])? |> lines(_)
   let api = api_compare(root, base, head)?
