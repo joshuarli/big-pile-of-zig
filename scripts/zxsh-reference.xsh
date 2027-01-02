@@ -321,30 +321,21 @@ proc inventory(repo: Path, revision: Str, root: Path, name: Str) {
   let before = json.decode(previous_ref)?.require(ReferenceHashes)?
   let description = root / f"{name}.provenance.json"
   description.write(provenance(revision, root, name)? + "\n")
-  # The existing inventory oracle remains the independently verified implementation;
-  # this port changes the command orchestration, never the recorded outcomes.
-  checked(
-    [
-      "python3",
-      "-I",
-      f"{repo}/scripts/zxsh-inventory.py",
-      "--target",
-      revision,
-      "--xsht",
-      f"{artifact_dir(root)}/xsht",
-      "--linux-events",
-      f"{root}/{name}.jsonl",
-      "--reference-provenance",
-      description.display(),
-    ],
-  )
-  let after = json.decode((target / "reference.json").read_text()?)?.require(ReferenceHashes)?
-  fail "the committed inventory has other outcomes" unless previous_tests == (target / "tests.tsv").read_text()?
-  # A structural type check preserves the other receipt fields, including volatile event hashes.
+  # Generate into private output first. Keep the existing committed-outcome
+  # and product-identity comparisons before replacing the reference receipt.
+  let temporary = fs.tempdir_in(root)?
+  defer { temporary.close() }
+  let staged = temporary.host_path()? / "inventory"
+  inventory_preview(root / "xsh", staged, revision, root / f"{name}.jsonl", description)
+  let new_ref = (staged / "reference.json").read_text()?
+  let after = json.decode(new_ref)?.require(ReferenceHashes)?
+  fail "the committed inventory has other outcomes" unless previous_tests == (staged / "tests.tsv").read_text()?
   fail "the committed inventory is of other binaries (xsh_sha256)" unless before.xsh_sha256 == after.xsh_sha256
   fail "the committed inventory is of other binaries (xsht_sha256)" unless before.xsht_sha256 == after.xsht_sha256
   fail "the committed inventory is of other binaries (xsh_test_helper_sha256)" unless before.xsh_test_helper_sha256 == after.xsh_test_helper_sha256
-  print ((target / "reference.json").read_text()?)
+  # tests.tsv was compared byte-for-byte and is already the required content.
+  (target / "reference.json").write(new_ref)
+  print $new_ref
 }
 
 proc exact_file(root: Path, name: Str) -> Result[Path, Error] {
@@ -416,8 +407,8 @@ proc load_ledger(path: Path) -> Result[Ledger] {
   {outcomes: outcomes, count_text: count_text, selected: finished.selected, counts: finished.counts}
 }
 
-# Private output only. The Python inventory producer remains the active,
-# independent oracle until this preview is qualified and explicitly adopted.
+# Shared private-output generator. The retained Python implementation is
+# the independent test oracle; no changes to native admission or promotion.
 type NativeProvenance = {revision: Str, build: Map[Any], toolchain: Map[Any], environment: Map[Any]}
 type ScratchRun = {tmpdir: Str}
 type Scratch = {native_run: ScratchRun}
