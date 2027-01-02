@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "fixture": "oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f",
+  "controls": {
+    "artifact": 18158917484,
+    "zip_bytes": 503427,
+    "zip_sha256": "d76fc6477df6fc6ff8f5aef1c8b7df363e8f9e9659ea7dfd56d27fadddc08da9",
+    "members": 488,
+    "workloads": {
+      "byte-at-262144": {
+        "source_sha256": "6f28d2a0fa521b7da078dd7e6dfac66a5c7f9e6679b3f120e52e9132b4d2ef1e",
+        "stdin_sha256": "1bc885f9caaae4f08008064629910ba0c04e058d0e5d784e923cd8cc84dd9dde",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "status": 0
+      },
+      "byte-iter-262144": {
+        "source_sha256": "ac11409c73d93d1db9a2b6d66e68b709210f2ce7863630c010d0f531bfad0b2f",
+        "stdin_sha256": "1bc885f9caaae4f08008064629910ba0c04e058d0e5d784e923cd8cc84dd9dde",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "status": 0
+      },
+      "range-sum-262144": {
+        "source_sha256": "b5edd2bd3e191bf064a0abd96bc767deb0add49e5da07fb36edaf5d52127eeda",
+        "stdin_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "status": 0
+      }
+    }
+  },
+  "original_counts": {
+    "artifact": 18109463204,
+    "zip_bytes": 52624,
+    "zip_sha256": "35db6b11e9a49209435fab4ec6c0b9d70676010f6209f709695c647b9236c1a1",
+    "members": 191
+  },
+  "baseline": {
+    "source": "7a091b2c1ef55f1330291661565b3791ab18abe8",
+    "tree": "ecc7d0b7fb6b3c86912419c1ad5d56a2a56cea2f"
+  },
+  "candidate": {
+    "source": "f9f6fc306dda82902d39fb4ddb31e2f35990673b",
+    "tree": "bc4f7ee017604948ef7da23cb5abe2e2618127a0"
+  },
+  "zig_archive_sha256": "ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335",
+  "zig_binary_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35",
+  "inputs": {
+    "stdin-64.bin": "e2cef7f5e77775dd349f245e99fa2a155a26fca47490e4eed284f4cb1ebfb4b6",
+    "stdin-4096.bin": "b084337f261a2c591aee73d70d395a9a1435f74db8b515d5c4aa57d5790f4197"
+  },
+  "input_generator_sha256": "5bbbda18d32ddbe54b892ec8437de3b0db99e660da594f07acb669c3b5d484eb"
+}

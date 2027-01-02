@@ -1,0 +1,151 @@
+name: BPOZ305 observation-free ReleaseFast guest diagnostic
+# Staging branches have no trigger. The coordinator may create exactly one
+# dedicated proof branch after reviewing capacity; no default branch event.
+on:
+  push:
+    branches:
+      - proof/bpoz305-observation-free-qualification
+      - proof/bpoz305-observation-free-guest-native
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: bpoz305-observation-free-proof
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  FIXTURE: oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f
+jobs:
+  serial-native:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 55
+    steps:
+      - name: Create isolated receipt directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/bpoz305-scalar/evidence" "$RUNNER_TEMP/bpoz305-scalar/download"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/proof
+          path: controller
+      - name: Authenticate proof adapter; formal mode holds without exclusive host
+        timeout-minutes: 2
+        run: |
+          proof="$RUNNER_TEMP/bpoz305-scalar"
+          cd controller
+          printf '%s  %s\n' \
+            e011bf2af1042d76812bb893a2c507238f400a890de8da5e3bc63365d2e568d7 .github/proof/bpoz305-matched-three-arm.py \
+            845102bc2a7880eabc683068649968659952b1190a71651ea2c86d54b562d395 .github/proof/bpoz305-scalar-guest.py \
+            ecb3233ae23e2bde1c1d11b4df47844a1f743b3da77dc1b3ee12aed7cd278018 .github/proof/bpoz305-scalar-guest.lock.json \
+            6cfe41c619a8f90eaa459ca8c08f69c617c4583d27d03d2cbbd11e362f6b4e66 .github/proof/bpoz305-scalar-build.sh \
+            | sha256sum -c -
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git rev-parse HEAD HEAD^{tree} > "$proof/evidence/controller-revision"
+          cp .github/proof/bpoz305-scalar-guest.lock.json "$proof/evidence/lock.json"
+          test "$(uname -sm)" = 'Linux x86_64'
+          test "$(id -u)" != 0
+          { uname -a; id; cat /proc/self/cgroup; cat /proc/loadavg; grep -E '^(CapEff|Cpus_allowed_list|Mems_allowed_list):' /proc/self/status; } > "$proof/evidence/runner-host.txt"
+          case "$GITHUB_REF_NAME" in
+            proof/bpoz305-observation-free-qualification)
+              # Stock hosted VM has no independently established exclusivity.
+              python3 -I -B .github/proof/bpoz305-scalar-guest.py "$proof" .github/proof/bpoz305-scalar-guest.lock.json
+              exit 1
+              ;;
+            proof/bpoz305-observation-free-guest-native) ;;
+            *) exit 1 ;;
+          esac
+      - name: Quiet guest preflight before spending build capacity
+        timeout-minutes: 5
+        run: |
+          proof="$RUNNER_TEMP/bpoz305-scalar"
+          controller="$GITHUB_WORKSPACE/controller/.github/proof"
+          docker pull --platform linux/amd64 "$FIXTURE"
+          test "$(docker image inspect --format '{{.Architecture}}' "$FIXTURE")" = amd64
+          docker image inspect --format '{{json .RepoDigests}}' "$FIXTURE" | tee "$proof/evidence/fixture-digests.json"
+          jq -e --arg wanted "$FIXTURE" 'index($wanted) != null' "$proof/evidence/fixture-digests.json" >/dev/null
+          docker image inspect --format '{{.Id}} {{.Architecture}} {{.RepoDigests}}' "$FIXTURE" > "$proof/evidence/fixture"
+          docker run --rm --init --platform linux/amd64 --network none --cap-drop=ALL \
+            --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+            -v "$proof:$proof" -v "$controller:$controller:ro" -w "$proof" "$FIXTURE" \
+            python3.15 -I -B "$controller/bpoz305-scalar-guest.py" --self-test \
+            | tee "$proof/evidence/analyzer-controls.log"
+          docker run --rm --init --platform linux/amd64 --network none --cap-drop=ALL \
+            --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+            -v "$proof:$proof" -v "$controller:$controller:ro" -w "$proof" "$FIXTURE" \
+            python3.15 -I -B "$controller/bpoz305-scalar-guest.py" --phase preflight --mode guest-diagnostic \
+              "$proof" "$controller/bpoz305-scalar-guest.lock.json" \
+            |& tee "$proof/evidence/guest-preflight.log"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+          fetch-depth: 5
+          ref: f9f6fc306dda82902d39fb4ddb31e2f35990673b
+          path: candidate
+      - name: Materialize exact baseline and archived witnesses once
+        timeout-minutes: 4
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          proof="$RUNNER_TEMP/bpoz305-scalar"
+          candidate="$GITHUB_WORKSPACE/candidate"
+          base="$GITHUB_WORKSPACE/product-baseline"
+          test "$(git -C "$candidate" rev-parse HEAD)" = f9f6fc306dda82902d39fb4ddb31e2f35990673b
+          test "$(git -C "$candidate" rev-parse HEAD^{tree})" = bc4f7ee017604948ef7da23cb5abe2e2618127a0
+          git -C "$candidate" merge-base --is-ancestor 7a091b2c1ef55f1330291661565b3791ab18abe8 HEAD
+          git -C "$candidate" worktree add --detach "$base" 7a091b2c1ef55f1330291661565b3791ab18abe8
+          test "$(git -C "$base" rev-parse HEAD^{tree})" = ecc7d0b7fb6b3c86912419c1ad5d56a2a56cea2f
+          cp "$candidate/apps/zxsh/src/scalar_plan_fixtures/prepare-stdin.xsh" "$proof/generator.xsh"
+          cp "$proof/generator.xsh" "$proof/evidence/generator.xsh"
+          for id in 18158917484 18109463204; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$proof/download/$id.zip"
+          done
+          printf '%s  %s\n' \
+            d76fc6477df6fc6ff8f5aef1c8b7df363e8f9e9659ea7dfd56d27fadddc08da9 "$proof/download/18158917484.zip" \
+            35db6b11e9a49209435fab4ec6c0b9d70676010f6209f709695c647b9236c1a1 "$proof/download/18109463204.zip" \
+            | sha256sum -c -
+          cp "$proof"/download/*.zip "$proof/evidence/"
+      - name: Build matched native static A/O/N once, sequentially
+        timeout-minutes: 35
+        run: |
+          proof="$RUNNER_TEMP/bpoz305-scalar"
+          controller="$GITHUB_WORKSPACE/controller/.github/proof"
+          candidate="$GITHUB_WORKSPACE/candidate"
+          base="$GITHUB_WORKSPACE/product-baseline"
+          docker run --rm --init --platform linux/amd64 --network none --cap-drop=ALL \
+            --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+            -v "$proof:$proof" -v "$controller:$controller:ro" \
+            -v "$candidate:$candidate" -v "$base:$base" -w "$proof" "$FIXTURE" \
+            sh "$controller/bpoz305-scalar-build.sh" "$proof" "$base" "$candidate"
+      - name: Re-admit actual guest after build and compare, never formal acceptance
+        timeout-minutes: 12
+        run: |
+          proof="$RUNNER_TEMP/bpoz305-scalar"
+          controller="$GITHUB_WORKSPACE/controller/.github/proof"
+          status=0
+          docker run --rm --init --platform linux/amd64 --network none --cap-drop=ALL \
+            --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+            -v "$proof:$proof" -v "$controller:$controller:ro" -w "$proof" "$FIXTURE" \
+            python3.15 -I -B "$controller/bpoz305-scalar-guest.py" --phase run --mode guest-diagnostic \
+              "$proof" "$controller/bpoz305-scalar-guest.lock.json" \
+            |& tee "$proof/evidence/controller.log" || status=$?
+          printf '%s\n' "$status" > "$proof/evidence/controller.status"
+          test "$status" = 0
+      - name: Mark incomplete infrastructure as held
+        if: always()
+        run: |
+          proof="$RUNNER_TEMP/bpoz305-scalar"
+          mkdir -p "$proof/evidence"
+          if [ ! -f "$proof/evidence/result.json" ]; then
+            printf '%s\n' '{"disposition":"HOLD_INFRASTRUCTURE","formal_acceptance":"HOLD_HOST","physical_exclusivity":"not established","detail":"no complete controller result"}' > "$proof/evidence/result.json"
+          fi
+      - name: Retain complete raw receipts, even on hold
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bpoz305-observation-free-guest-raw
+          path: ${{ runner.temp }}/bpoz305-scalar/evidence/
+          if-no-files-found: error
