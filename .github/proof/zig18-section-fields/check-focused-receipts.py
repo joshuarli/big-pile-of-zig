@@ -1,0 +1,56 @@
+"""Check unchanged BPOZ qualification-receipt graph evidence for both arms."""
+import collections
+import json
+import pathlib
+import sys
+
+LANES = (
+    "test-unit-fastmem",
+    "test-unit-encoding",
+    "test-unit-utf",
+    "test-unit-uring",
+    "test-unit-ziglint",
+)
+REV = "3bec27eb1127f5879bbb40f2d3d3cfbeb9bcc9cb"
+
+
+def read(path, arm, nonce):
+    data = json.loads(pathlib.Path(path).read_bytes())
+    assert data["schema"] == "bpoz.linux.test-execution.v1"
+    assert data["revision"] == REV
+    assert data["target"] == "x86_64-linux-musl"
+    assert data["profile"] == f"zig18-focused-{arm}"
+    assert data["invocation"] == f"{nonce}-{arm}"
+    assert tuple(row["name"] for row in data["lanes"]) == LANES
+    runs = data["runs"]
+    assert runs and [row["id"] for row in runs] == list(range(len(runs)))
+    for run in runs:
+        assert run["kind"] in ("test", "driver", "command")
+        assert run["cached"] is False
+        assert run["disposition"] == "accepted"
+        assert isinstance(run["name"], str) and run["name"]
+    seen = set()
+    shape = {}
+    for lane in data["lanes"]:
+        ids = lane["runs"]
+        assert ids and len(ids) == len(set(ids))
+        assert all(type(i) is int and 0 <= i < len(runs) for i in ids)
+        seen.update(ids)
+        kinds = collections.Counter(runs[i]["kind"] for i in ids)
+        assert kinds["test"] > 0
+        shape[lane["name"]] = kinds
+        print(f"{arm} {lane['name']}: {len(ids)} uncached execution nodes {dict(kinds)}")
+    assert seen == set(range(len(runs)))
+    return shape
+
+
+def main():
+    assert len(sys.argv) == 4
+    stable = read(sys.argv[1], "stable", sys.argv[3])
+    dev = read(sys.argv[2], "dev", sys.argv[3])
+    assert stable == dev, (stable, dev)
+    print("Both actual native qualification receipts match all five original lane execution shapes")
+
+
+if __name__ == "__main__":
+    main()

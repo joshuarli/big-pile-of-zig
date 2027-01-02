@@ -1,4 +1,4 @@
-name: Zig 0.18 AArch64 CPU discovery-only proof (verified archive cache)
+name: Zig 0.18 focused native package qualification (verified archive cache)
 
 # Inert until the exact review commit is approved and this unique ref created.
 on:
@@ -34,7 +34,7 @@ env:
 jobs:
   discovery:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - name: Initialize acquisition receipt
         run: |
@@ -100,7 +100,7 @@ jobs:
             !/toolchain/zig-0.17.1-aarch64-apple-darwin.tar.xz
             !/toolchain/zig-0.17.1-aarch64-unknown-linux-musl.tar.xz
 
-      - name: Authenticate exact CPU delta, CPU-model HOLD, and prior evidence
+      - name: Authenticate exact candidate and completed discovery gate
         timeout-minutes: 7
         env:
           GH_TOKEN: ${{ github.token }}
@@ -170,6 +170,27 @@ jobs:
           grep -F 'panic: attempt to unwrap error: UnknownCpuModel' receipt/prior-cpu-error.txt
           grep -F '/candidate/libs/fastmem/build.zig:1050' receipt/prior-cpu-error.txt
           printf '%s\n' 'prior CPU model failure authenticated; stable56 and donor seeds preserved' | tee -a receipt/prior-cpu-admission.txt
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18457316928/zip" >inputs/discovery-pass.zip
+          printf '%s  %s\n' 2686763ee51713984a7338c11d2b26d112bd05d1365e845e8cb086f62ac50575 inputs/discovery-pass.zip | sha256sum -c - | tee receipt/discovery-pass-admission.txt
+          prior=inputs/discovery-pass.zip
+          unzip -p "$prior" source.txt >receipt/discovery-pass-source.txt
+          printf '%s  %s\n' 2581e07a1ee51e296414bf19e9839251e46f20345fa7a48e0dca29f67246ee15 receipt/discovery-pass-source.txt | sha256sum -c - | tee -a receipt/discovery-pass-admission.txt
+          grep -Fx 'driver=f64994bc1364440c224c39e2f7024e721069e7a1' receipt/discovery-pass-source.txt
+          grep -Fx "candidate=$CANDIDATE" receipt/discovery-pass-source.txt
+          grep -Fx "candidate_tree=$CANDIDATE_TREE" receipt/discovery-pass-source.txt
+          test "$(unzip -p "$prior" disposition)" = DISCOVERY_PASS_ONLY
+          for exitfile in driver.exit container.exit stable-cpu-control.exit dev-cpu-control.exit stable-candidate-inventory.exit stable-inventory-compare.exit development-inventory.exit development-inventory-compare.exit dev-aro-fetch.exit dev-translate-fetch.exit; do
+            test "$(unzip -p "$prior" "$exitfile")" = 0
+          done
+          unzip -p "$prior" dev-acquisition.txt | grep -Fx 'cache_hit=true'
+          for list in prior.expected.steps stable-candidate.steps development.steps; do
+            unzip -p "$prior" "$list" >"receipt/discovery-pass-$list"
+            cmp inputs/expected.steps "receipt/discovery-pass-$list"
+            test "$(wc -l <"receipt/discovery-pass-$list")" = 56
+          done
+          unzip -p "$prior" compiler-sha256.txt >receipt/discovery-pass-compiler-sha256.txt
+          printf '%s  %s\n' ae1b88b2da8277ad11cd4e6da2359d03e7adfab0c98ed174f40530e52325043c receipt/discovery-pass-compiler-sha256.txt | sha256sum -c - | tee -a receipt/discovery-pass-admission.txt
+          printf '%s\n' 'exact prior stable and dev 56-step discovery and CPU controls authenticated' | tee -a receipt/discovery-pass-admission.txt
           fetch() {
             local file=$1 bytes=$2 sha=$3 url=$4 transport_seconds=${5:-90}
             curl --proto '=https' -fsSL --max-time "$transport_seconds" -o "inputs/$file" "$url"
@@ -180,7 +201,7 @@ jobs:
           printf '%s  %s\n' 261029d23b9fcfa9d8f5f6addac84b3527e76c539f2e5529ad001d42b0f027ab dev.tar.xz >>inputs/SHA256SUMS
           fetch translate-c.tar.gz 160674 d4e9c91a43c664cae1fafebe98b787a3d588cd510b5fe763ce3c47bb9da12055 'https://codeberg.org/ziglang/translate-c/archive/97e75c54c6a70c7edd0f80ed138c7501f7e6bfdb.tar.gz'
           fetch aro.tar.gz 985945 52846b9446b81326f71c055db28a97c6cdd0ed0e5b97d27c319c8f6cb014f4c4 'https://codeberg.org/ziglang/arocc/archive/fdc1952d75806512b1230095b37129f21903876c.tar.gz'
-          printf '%s  %s\n' 09770d785e66c831456e17d200209031a90b3a87a75062ac409db211a6e917bb prior-provider.zip e27cd32eb97b4a5bcc689f587b8ceca212a8390ea0c736d014b0ed3a4b450bca expected.steps 142231c7dba284332a8fa38345ee3cd6c0e22a04218d95ea047a7cf4860dfc3e prior-discovery.zip 735082c438728385f48edbf0d154c35fdeb6aec48ea4866754a42e8664409002 prior-package-api-discovery.zip 79df47655e8d33bad1f18bb6b2c1515eee7f1489330df3e59add74478e1840d3 prior-cpu.zip >>inputs/SHA256SUMS
+          printf '%s  %s\n' 09770d785e66c831456e17d200209031a90b3a87a75062ac409db211a6e917bb prior-provider.zip e27cd32eb97b4a5bcc689f587b8ceca212a8390ea0c736d014b0ed3a4b450bca expected.steps 142231c7dba284332a8fa38345ee3cd6c0e22a04218d95ea047a7cf4860dfc3e prior-discovery.zip 735082c438728385f48edbf0d154c35fdeb6aec48ea4866754a42e8664409002 prior-package-api-discovery.zip 79df47655e8d33bad1f18bb6b2c1515eee7f1489330df3e59add74478e1840d3 prior-cpu.zip 2686763ee51713984a7338c11d2b26d112bd05d1365e845e8cb086f62ac50575 discovery-pass.zip >>inputs/SHA256SUMS
           (cd inputs && sha256sum -c SHA256SUMS) | tee receipt/input-admission.txt
           cp inputs/SHA256SUMS receipt/
           printf '%s  %s\n' ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335 candidate/toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz | sha256sum -c - | tee receipt/stable-admission.txt
@@ -194,11 +215,12 @@ jobs:
           grep -q '^linux/amd64 sha256:' receipt/image.txt
           tr ' ' '\n' <receipt/image.txt | grep -Fx "$FIXTURE_IMAGE"
 
-      - name: Run native CPU controls then exact stable and dev package discovery
-        timeout-minutes: 12
+      - name: Run five original native unit lanes and original ARM byte check
+        timeout-minutes: 28
         run: |
           status=0
           docker run --rm --init --pull=never --platform linux/amd64 --network none \
+            --env "FOCUSED_INVOCATION=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
             --user "$(id -u):$(id -g)" --cap-drop=ALL --security-opt=no-new-privileges \
             --mount "type=bind,source=$PWD/driver,target=/driver,readonly" \
             --mount "type=bind,source=$PWD/inputs,target=/inputs,readonly" \
@@ -211,12 +233,12 @@ jobs:
           cat receipt/driver.log
           test "$status" -eq 0
           test "$(cat receipt/driver.exit)" = 0
-          test "$(cat receipt/disposition)" = DISCOVERY_PASS_ONLY
+          test "$(cat receipt/disposition)" = FOCUSED_NATIVE_AND_ARM_BYTES_PASS_ONLY
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: zig18-section-fields-discovery-cached
+          name: zig18-focused-native-qualification
           path: receipt/
           retention-days: 14
           include-hidden-files: true
