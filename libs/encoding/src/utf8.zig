@@ -123,7 +123,6 @@ fn decodeBody(comptime Unit: type, src: []const u8, dst: []Unit, last: bool, mod
     var o: usize = 0;
     while (i < src.len) {
         const room = dst.len - o;
-        if (room == 0) return .{ .status = .output_full, .read = i, .written = o };
         // No byte makes more than one unit of either output, so a window
         // of `room` bytes fits.
         const window = src[i..][0..@min(src.len - i, room)];
@@ -264,4 +263,41 @@ test "a character split across calls" {
         DecodeResult{ .status = .malformed, .read = 0, .written = 0 },
         d.decode(u16, "A", &out, true, .fatal),
     );
+}
+
+test "zero output capacity still reports fatal malformed input" {
+    inline for (.{ u8, u16 }) |Unit| {
+        var d = Decoder.init(.utf_8);
+        var empty: [0]Unit = .{};
+        try testing.expectEqual(DecodeResult{ .status = .malformed, .read = 1, .written = 0 }, d.decode(Unit, "\xFF", &empty, true, .fatal));
+        try testing.expectEqual(DecodeResult{ .status = .malformed, .read = 2, .written = 0 }, d.decode(Unit, "\xE2\x82", &empty, true, .fatal));
+    }
+}
+
+test "zero output capacity can hold incomplete nonfinal input" {
+    inline for (.{ u8, u16 }) |Unit| {
+        var d = Decoder.init(.utf_8);
+        var empty: [0]Unit = .{};
+        try testing.expectEqual(DecodeResult{ .status = .input_empty, .read = 2, .written = 0 }, d.decode(Unit, "\xE2\x82", &empty, false, .fatal));
+        try testing.expectEqual(@as(u8, 2), d.pending_len);
+        var out: [4]Unit = undefined;
+        const r = d.decode(Unit, "\xAC", &out, true, .fatal);
+        try testing.expectEqual(DecodeResult{ .status = .input_empty, .read = 1, .written = if (Unit == u8) 3 else 1 }, r);
+        if (Unit == u8) {
+            try testing.expectEqualStrings("\u{20AC}", out[0..r.written]);
+        } else {
+            try testing.expectEqualSlices(u16, &.{0x20AC}, out[0..r.written]);
+        }
+    }
+}
+
+test "zero output capacity refuses any scalar or replacement without consuming" {
+    inline for (.{ u8, u16 }) |Unit| {
+        var d = Decoder.init(.utf_8);
+        var empty: [0]Unit = .{};
+        for ([_][]const u8{ "x", "\u{20AC}", "\xFF", "\xE2\x82" }) |src| {
+            try testing.expectEqual(DecodeResult{ .status = .output_full, .read = 0, .written = 0 }, d.decode(Unit, src, &empty, true, .replacement));
+        }
+        try testing.expectEqual(DecodeResult{ .status = .input_empty, .read = 0, .written = 0 }, d.decode(Unit, "", &empty, true, .fatal));
+    }
 }
