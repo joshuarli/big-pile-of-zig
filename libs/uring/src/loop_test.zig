@@ -5,7 +5,7 @@
 const std = @import("std");
 // Zig 0.18 calls the same integer-backed layout bitpack.
 const BitLayout = std.lang.Type.ContainerLayout;
-const bit_layout: BitLayout = if (@hasField(BitLayout, "bitpack")) .bitpack else .@"packed";
+const bit_layout: BitLayout = @field(BitLayout, if (@hasField(BitLayout, "bitpack")) "bitpack" else "packed");
 const linux = std.os.linux;
 const testing = std.testing;
 

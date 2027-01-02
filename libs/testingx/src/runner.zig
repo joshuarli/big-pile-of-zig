@@ -863,8 +863,13 @@ fn failureLike(result: RunResult) bool {
 
 fn captureTrace(arena: Allocator, trace: *const std.lang.StackTrace) ?[]const u8 {
     var buffer: Io.Writer.Allocating = .init(arena);
-    const terminal: Io.Terminal = .{ .writer = &buffer.writer, .mode = .no_color };
-    debug.writeErrorReturnTrace(trace, terminal) catch return null;
+    if (comptime @hasField(Io.Terminal, "style")) {
+        var terminal: Io.Terminal = .{ .writer = &buffer.writer, .mode = .no_color, .style = .{} };
+        debug.writeErrorReturnTrace(trace, &terminal) catch return null;
+    } else {
+        const terminal: Io.Terminal = .{ .writer = &buffer.writer, .mode = .no_color };
+        debug.writeErrorReturnTrace(trace, terminal) catch return null;
+    }
     return buffer.written();
 }
 
