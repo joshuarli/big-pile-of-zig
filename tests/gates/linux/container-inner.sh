@@ -9,7 +9,7 @@ unset XSH_MODULE_PATH
     /src-ro/tests/gates/linux/qualification_identity.xsh
 export BPOZ_QUALIFICATION_XSH
 
-# CPython remains the independent TLS and drift-test fixture, not a fallback.
+# CPython remains the independent TLS fixture, not a fallback.
 ln -s "$TLS_INTEROP_PYTHON" /usr/bin/python3
 
 probe_dir=$(mktemp -d "${TMPDIR:-/tmp}/bpoz-outer-probe.XXXXXX")
