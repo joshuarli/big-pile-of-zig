@@ -1,0 +1,270 @@
+{
+  "schema": "bpoz.zxsh-module-graph-source-plan.v1",
+  "disposition": "exact-source-evidence-only-awaiting-run",
+  "base": {
+    "sha": "dc623e6d6740720a9834aeca56a74d724e281d6d",
+    "tree": "7757b047474487757926fbe1b8a5b393817f6d59"
+  },
+  "previous_head": {
+    "sha": "be947c21b6c0b10864ff18ff973aa5adda6823f7",
+    "tree": "ea27b8362a1c87945ff5ff164e35e10b7a44850e"
+  },
+  "prospective_tree": "68325adca1cf23816ce004cc97fff56081d31304",
+  "candidate_commit": "a3a680dd6b9e3813f3c48b775f7e035dcae88c80",
+  "changed": {
+    "apps/zxsh/src/loader.zig": "b181d19eff0808524fc2d76830ceb1294e8b9683",
+    "apps/zxsh/src/main_xsht.zig": "2e861f63ad05722f38a2d2250f516fb67f598fc6",
+    "apps/zxsh/src/prepared_cache.zig": "d812c26b716cebd160e54b8aa413d9be5b6f3a0b",
+    "apps/zxsh/src/stdlib/git.xsh": "57403a3172696eb12f3e54b38299173c96d368ed",
+    "apps/zxsh/src/stdlib/redact.xsh": "4fa5abdbd7f6db6ead4dddff01f42d9a51cf6681",
+    "apps/zxsh/src/xsht_discovery.zig": "873fb787b0da8af04dd95fe2505395ca9829543c",
+    "apps/zxsh/src/xsht_module_graph.zig": "1199fe7f1a9f865af12e26b37947eebfa9d31f73",
+    "apps/zxsh/src/xsht_reference.zig": "200b325a318d9d830ad101d164c31dae3a133153",
+    "docs/buildlib-current-f95-trial.md": "8cda167a711ed48a5a3b830c16823f6874b9bb89",
+    "libs/rootfs/build.zig": "9001aeb10f16157dd346ab8439e35a6d433b0eb7",
+    "libs/rootfs/src/confine.zig": "2c094585451e8400c834b1dc621bb0fa04d63c17",
+    "tests/gates/zxsh-module-graph/module-graph.xsh": "5f5d45c39507ed0e223c0321f1ef7fd92d6f378e"
+  },
+  "changed_preimages": {
+    "apps/zxsh/src/loader.zig": "586cf3fa9800fa39591e379b8624d15df79820b0",
+    "apps/zxsh/src/main_xsht.zig": "e369b50265dfad13d8c7983723a3b5771747fc80",
+    "apps/zxsh/src/prepared_cache.zig": "8d27429c342dbef21dfa8667897df90ff0683fe1",
+    "apps/zxsh/src/stdlib/git.xsh": null,
+    "apps/zxsh/src/stdlib/redact.xsh": null,
+    "apps/zxsh/src/xsht_discovery.zig": "ca1c85d51f1e8384ffc24ccf8f589864e1686b41",
+    "apps/zxsh/src/xsht_module_graph.zig": null,
+    "apps/zxsh/src/xsht_reference.zig": "f05f69736521ed634f0bfc2becbb3a2a4b471728",
+    "docs/buildlib-current-f95-trial.md": "02e0a4606ab9f96f24aa86c52ac96dd52beb7f35",
+    "libs/rootfs/build.zig": "dce91dffd1ba7e94e754b7caca5de275b72be068",
+    "libs/rootfs/src/confine.zig": "f678bb6cdb750429de003a410ca00c861bfa006c",
+    "tests/gates/zxsh-module-graph/module-graph.xsh": null
+  },
+  "reference": {
+    "artifact_id": 17962940897,
+    "artifact_sha256": "5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5",
+    "source": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "tree": "0bc50ffddcef2dda4f770373a394a0fd36e72438",
+    "verification_products_sha256": {
+      "xsh": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+      "xsh-test-helper": "dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1",
+      "xsht": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c"
+    }
+  },
+  "inventory_sha256": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d",
+  "passing_sha256": "8202142fce9b7e7a78f6aad4220d58d4d74c4c2d00be7c49fcd7e19af9556f6f",
+  "frozen_manifest": {
+    "total": 372,
+    "protected": 294,
+    "ids_sha256": "0f5b49d0723d3ca8df7df0d043f1e3524b81b9d01666c37175f7983f517494a4",
+    "protected_sha256": "54831ec271319c291469d690023fa3da3054cd46d035642c69b087f66184c96e",
+    "files": [
+      "tests/xsh/checker-modules.xsh",
+      "tests/xsh/dynamic-module-imports.xsh",
+      "tests/xsh/imported-enum-diagnostics.xsh",
+      "tests/xsh/imported-exit.xsh",
+      "tests/xsh/lint-imports.xsh",
+      "tests/xsh/module-command-contracts.xsh",
+      "tests/xsh/project-module-path.xsh",
+      "tests/xsh/stdlib/embedded_sealing.xsh",
+      "tests/xsh/stdlib/module.xsh",
+      "tests/xsh/stdlib/module_schema_procedures.xsh",
+      "tests/xsh/tooling-check-session.xsh",
+      "tests/xsh/tooling-check.xsh",
+      "tests/xsh/tooling-commands.xsh",
+      "tests/xsh/tooling-config.xsh",
+      "tests/xsh/tooling-fmt.xsh",
+      "tests/xsh/tooling-lint-migrations.xsh",
+      "tests/xsh/tooling-lint.xsh",
+      "tests/xsh/tooling-test.xsh",
+      "tests/xsh/tooling-trace.xsh",
+      "tests/xsh/typing-imported-pure.xsh"
+    ]
+  },
+  "buildlib": {
+    "source": "912da8621bd37f0a205776050ab734cf2fa8cf02",
+    "tree": "a1954a52b142d89081b58734a2ba024ca64ee564",
+    "comparator": "a80fab2a0862bef047e984ed4cda51566136bb84",
+    "difference_list": "68678c79f5c3431eba211dc1463e25f89ad2e636",
+    "runtime": "05cec99bc39763b404473e53a82a91b471a5f492",
+    "xsh_sha256": "ca17fa96165b9581f0fb806fa0bdbecdd30b523227a07e91d249e6afc5c89854",
+    "xsht_sha256": "cdfae08cada4293a236110a73ff60d85030d2b41bdb3860a2f6d6324503d9783",
+    "reference_ids": 658,
+    "reference_ids_sha256": "e583b96f7ee5a3333fba848678a42b14168962dae0a7191891d9c616d4b543f8",
+    "module_ids": 12,
+    "module_ids_sha256": "ed88326832811c2d1347b4c610768d0f83b7f8713ea783f6b983db8126047c78",
+    "new_crabc_ids": [
+      "src/buildlib/xsh/crabc_test.xsh::acquires_pinned_xld_source_and_refuses_unpinned_inputs",
+      "src/buildlib/xsh/crabc_test.xsh::cargo_entry_links_with_the_opt_in_xld_provider",
+      "src/buildlib/xsh/crabc_test.xsh::static_link_records_the_opt_in_linker_identity"
+    ],
+    "f95": {
+      "source": "f95f0d4047e7d72aabe1813d836346b7701e498c",
+      "build": "zxsh-experimental-release",
+      "target": "x86_64-unknown-linux-musl",
+      "archive_sha256": "635a23e4bd7f023c34ad050e6828c115ad929490900019ec2463cc0a378ecf92",
+      "sha256": {
+        "zxsh": "ce326ec9f4feeb1425f9f288e8f6fb1a49a547516cb103e7026897e0ded7652b",
+        "zxsht": "a7a3afb4ac3fbb4812f8762843c9ebecf68103783c732293fc741aa47aa7b856",
+        "xsh-test-helper": "3fa70bffe14604e3e2fd6c9b0cff0207cff934cfc4f79f46fd9c2bb5e853bed4"
+      }
+    },
+    "f95_input_blobs": {
+      "bootstrap/zxsh.lock": "603ad8d0f576dee18d9127a1770451886c4efb73",
+      "bootstrap/zxsh-products": "f5192f803a1e7adec4f61c2e274bf71f9bfed8cb",
+      "bootstrap/buildlib-tasks": "1bf73f062363262743c395046b112c95f8cf3892"
+    },
+    "comparator_matches_expected": 656,
+    "f95_comparator_matches_expected": 644
+  },
+  "donor": {
+    "original_blob": "5f5d45c39507ed0e223c0321f1ef7fd92d6f378e",
+    "historical_rust_passed": 9,
+    "historical_zxsh_passed": 7,
+    "new_candidate": "c8ad8a0d0fab206cf2103561817130457fe1c179",
+    "new_base": "24f205798d298f28b1c53629a21cb17062f90676",
+    "proposed_fixture": "656b870ee645f2a8d46b961a4742a6b7d96df594",
+    "qualification": "unverified; not admitted",
+    "original_ids": [
+      "a_nested_module_named_like_a_root_module_imports_the_root_module",
+      "imports_beside_the_importer_come_before_the_root_and_entries_share_modules",
+      "the_environment_and_the_project_config_do_not_change_the_search",
+      "every_unresolved_import_is_reported_with_its_importer",
+      "an_import_cycle_is_refused_with_its_members",
+      "a_file_that_shadows_a_library_is_refused",
+      "cli_main_belongs_to_an_entry_that_nothing_imports",
+      "a_link_out_of_the_root_is_refused",
+      "arguments_name_one_root_and_plain_entries"
+    ],
+    "revised_admitted": false
+  },
+  "strict_release_qualified": false,
+  "merge_authorized": false,
+  "ready": true,
+  "files": [
+    "tests/xsh/checker-modules.xsh",
+    "tests/xsh/dynamic-module-imports.xsh",
+    "tests/xsh/imported-enum-diagnostics.xsh",
+    "tests/xsh/imported-exit.xsh",
+    "tests/xsh/lint-imports.xsh",
+    "tests/xsh/module-command-contracts.xsh",
+    "tests/xsh/project-module-path.xsh",
+    "tests/xsh/stdlib/embedded_sealing.xsh",
+    "tests/xsh/stdlib/module.xsh",
+    "tests/xsh/stdlib/module_schema_procedures.xsh",
+    "tests/xsh/tooling-check-session.xsh",
+    "tests/xsh/tooling-check.xsh",
+    "tests/xsh/tooling-commands.xsh",
+    "tests/xsh/tooling-config.xsh",
+    "tests/xsh/tooling-fmt.xsh",
+    "tests/xsh/tooling-lint-migrations.xsh",
+    "tests/xsh/tooling-lint.xsh",
+    "tests/xsh/tooling-test.xsh",
+    "tests/xsh/tooling-trace.xsh",
+    "tests/xsh/typing-imported-pure.xsh"
+  ],
+  "total": 372,
+  "protected": 294,
+  "direct": [
+    {
+      "id": "command-question-words",
+      "input": "apps/zxsh/parity/cases/command-question-words.xsh",
+      "blob": "ae8360a627615e059cf2a768deaff6fc282dd396",
+      "exit": 0,
+      "stdout_sha256": "945d5b5d094dc28a9175fca30c0330049aea46da277f2e68425ce51717b93c1a",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_base_difference": false
+    },
+    {
+      "id": "status-equality",
+      "input": "apps/zxsh/parity/cases/status-equality.xsh",
+      "blob": "a194d68dc00726f206d165556a9146d61fee5584",
+      "exit": 0,
+      "stdout_sha256": "c123c153fcc1e184beeb0047a235ea76cf588807e82648b253884c3ff851795e",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_base_difference": false
+    },
+    {
+      "id": "propagate-statement-call",
+      "input": "apps/zxsh/parity/cases/propagate-statement-call.xsh",
+      "blob": "878e6879f374d674cd1c97040a2d7cd064857c16",
+      "exit": 0,
+      "stdout_sha256": "040316eca5e77dbb2212c1efe8b81cb23bc67ce0ac8cb5c9d902d98bd45ddfa1",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_base_difference": false
+    },
+    {
+      "id": "propagate-value-call",
+      "input": "apps/zxsh/parity/cases/propagate-value-call.xsh",
+      "blob": "92f72212ea27480361a2bb29d8b1cde3ec07c32e",
+      "exit": 0,
+      "stdout_sha256": "040316eca5e77dbb2212c1efe8b81cb23bc67ce0ac8cb5c9d902d98bd45ddfa1",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_base_difference": false
+    },
+    {
+      "id": "proof-pipeline-success",
+      "input": "apps/zxsh/parity/cases/proof-pipeline-success.xsh",
+      "blob": "6adee28f32424a47d7d3f5eb4f900c5d06eab5a1",
+      "exit": 0,
+      "stdout_sha256": "20b0e4d78d0ac6b40386de16c18ab298000996e9cddb695c328188c8857ba891",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_base_difference": false
+    },
+    {
+      "id": "path-command",
+      "input": "apps/zxsh/parity/cases/path-command.xsh",
+      "blob": "bb97b12fe0826c82c22f156a17e13727423b464e",
+      "exit": 0,
+      "stdout_sha256": "f95217398892bcb2188d545e08cde0d265aaf8411b145d5d7486e00822b9e681",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_base_difference": false
+    },
+    {
+      "id": "bpoz171/raw-command-word",
+      "input": "apps/zxsh/parity/cases/bpoz171/raw-command-word.xsh",
+      "blob": "c03ec4900f4922efb81020fbce117bc0bdd2e8b1",
+      "exit": 0,
+      "stdout_sha256": "49c1448ed3716493ed93d04dcb6f1f13b4a418381b557538637169c2eeb8d223",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_base_difference": false
+    },
+    {
+      "id": "proof-pipeline-proc-statement",
+      "input": "apps/zxsh/parity/cases/proof-pipeline-proc-statement.xsh",
+      "blob": "8ae8bc0bd37c4524281ec57b52ec679b70b3b71a",
+      "exit": 2,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "5621fa6672bd0e7c4df0f92e6d7a64c3508686451f43510b7d4b31897fb4d1ee",
+      "expected_base_difference": false,
+      "exact_stderr_location": "apps/zxsh/parity/cases/proof-pipeline-proc-statement.xsh:2:40"
+    },
+    {
+      "id": "proof-pipeline-proc-value",
+      "input": "apps/zxsh/parity/cases/proof-pipeline-proc-value.xsh",
+      "blob": "13d4b1d05fbe2686ebdcdae076748fe0bc6673c3",
+      "exit": 0,
+      "stdout_sha256": "470ef2046431d5a557ee1034eb33f1058534e4c29c9dd1efe060211d56c895f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_base_difference": false
+    },
+    {
+      "id": "bpoz144-block-command",
+      "input": "apps/zxsh/parity/cases/bpoz144-block-command.xsh",
+      "blob": "1e90a908d3ad26b644ff38e4a1fa127a0ab8761e",
+      "exit": 0,
+      "stdout_sha256": "cca883ab926a0837a63e4effe100db161c2580b48b9da55cac42d83043dbb376",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_base_difference": false
+    },
+    {
+      "id": "bpoz132-guard-sink",
+      "input": "apps/zxsh/parity/cases/bpoz132-guard-sink.xsh",
+      "blob": "ce41e5512df3551fc1d1b9e87aa346ccc3ea5d59",
+      "exit": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_base_difference": false
+    }
+  ],
+  "fixture_image": "oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f"
+}
