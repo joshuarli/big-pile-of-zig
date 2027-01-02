@@ -354,7 +354,86 @@ proc exact_file(root: Path, name: Str) -> Result[Path, Error] {
   fp"{matches[0]}"
 }
 
-proc compare_ci(repo: Path, runs: Path) {
+# Compare only the outcomes from two complete reference runs. Inventory
+# generation still uses its independent oracle.
+type Started = {event: Str, run_id: Str, selected: List[Str]}
+type Finished = {event: Str, run_id: Str, completed: Int, selected: Int, counts: Map[Int]}
+type Event = {event: Str, run_id: Str}
+type CaseFinished = {case_id: Str, outcome: Str}
+type Ledger = {outcomes: Map[Str], count_text: Str}
+const labels = ["passed", "failed", "skipped", "timed_out"]
+
+pure normalized_detail(detail: Str) -> Str {
+  # Keep the reference's scrub and 200-Unicode-scalar bound. Python whitespace
+  # includes the four information separators beyond the regex Unicode class.
+  let scrubbed = rx"(?u)(?<![^\s\x1c-\x1f\x27\x22])/(?:[^/\s\x1c-\x1f\x27\x22]+/)*xsh-test-\d+-\d+-\d+-[^/\s\x1c-\x1f\x27\x22]+".replace(
+    detail, with: "<test-dir>",
+  )
+  let folded = rx"(?u)[\s\x1c-\x1f]+".replace(scrubbed, with: " ").trim()
+  (folded.split("") |> take(200) |> join("")).trim()
+}
+
+proc load_ledger(path: Path) -> Result[Ledger] {
+  let text = path.read_text()?
+  let lines = rx"\r\n|[\n\r\x0b\x0c\x1c-\x1e\x{85}\x{2028}\x{2029}]".replace(text, with: "\n").lines()
+  fail f"{path} is not a complete run" unless lines.len() >= 2
+  let last = lines.len() - 1
+  let first_doc = json.decode(lines[0])?
+  let last_doc = json.decode(lines[last])?
+  fail f"{path} is not a complete run" unless json.get(first_doc, ["event"])?.require(Str)? == "run_started" and json.get(
+    last_doc, ["event"],
+  )?.require(Str)? == "run_finished"
+  let started = first_doc.require(Started)?
+  let finished = last_doc.require(Finished)?
+  var outcomes: Map[Str] = {}
+  var counts: Map[Int] = {}
+  for line in lines[1..last] {
+    let doc = json.decode(line)?
+    let event = doc.require(Event)?
+    fail f"{path} mixes native runs" unless event.run_id == started.run_id and event.event in ["case_started", "case_finished"]
+    continue when event.event == "case_started"
+    let item = doc.require(CaseFinished)?
+    fail f"{path} repeats {item.case_id}" when item.case_id in outcomes
+    fail f"{path} is not a complete run" unless item.outcome in labels
+    let detail = if item.outcome == "passed" {
+      ""
+    } else {
+      normalized_detail(json.get(doc, ["reason", "detail"], "").require(Str)?)
+    }
+    counts[item.outcome] = (counts.get(item.outcome) ?? 0) + 1
+    outcomes[item.case_id] = item.outcome + (if detail != "" { f": {detail}" } else { "" })
+  }
+
+  let selected = started.selected |> sort() |> unique-by .
+  let counted = [@counts.keys(), @finished.counts.keys()] |> sort() |> unique-by .
+  fail f"{path} is not a complete run" unless finished.run_id == started.run_id and selected == outcomes.keys() and finished.completed == outcomes.len() and finished.selected == outcomes.len() and (
+    [label for label in counted if (counts.get(label) ?? 0) != (finished.counts.get(label) ?? 0)].len() == 0
+  )
+
+  # Maps expose sorted keys. Match the old display's declared JSON order.
+  let count_order = json.declared_keys(lines[last], ["counts"])?
+  let count_text = [f"{finished.counts[label]} {label}" for label in count_order if finished.counts[label] != 0].join(", ")
+  {outcomes: outcomes, count_text: count_text}
+}
+
+proc compare_events(first: Path, second: Path) [fs, error, io] {
+  let left = load_ledger(first)?
+  let right = load_ledger(second)?
+  let keys = [@left.outcomes.keys(), @right.outcomes.keys()] |> sort() |> unique-by .
+  var differences = 0
+  for key in keys {
+    let a = left.outcomes.get(key)
+    let b = right.outcomes.get(key)
+    if a != b {
+      print f"{key}\n  {a ?? "not selected"}\n  {b ?? "not selected"}"
+      differences += 1
+    }
+  }
+  print f"zxsh-inventory: {left.outcomes.len()} and {right.outcomes.len()} cases ({right.count_text}), {differences} differ"
+  fail "native reference runs differ" unless differences == 0
+}
+
+proc compare_ci(runs: Path) {
   let first = runs / "zxsh-reference-first"
   let second = runs / "zxsh-reference-second"
   let first_hash = exact_file(first, "sha256")?
@@ -365,16 +444,7 @@ proc compare_ci(repo: Path, runs: Path) {
     print $line when rx"^(FAIL|test .* FAILED|.* \.\.\. (FAILED|TIMEOUT))".matches(line)
   }
 
-  checked(
-    [
-      "python3",
-      "-I",
-      f"{repo}/scripts/zxsh-inventory.py",
-      "--compare-events",
-      exact_file(first, "first.jsonl")?.display(),
-      exact_file(second, "second.jsonl")?.display(),
-    ],
-  )
+  compare_events(exact_file(first, "first.jsonl")?, exact_file(second, "second.jsonl")?)?
 }
 
 proc inventory_ci(repo: Path, root: Path, runs: Path) {
@@ -547,11 +617,11 @@ proc main() [fs, process, env, time, error, io] {
       }
       "compare" => {
         fail "compare requires FIRST SECOND" unless argv.len() == 5
-        checked(["python3", "-I", f"{repo}/scripts/zxsh-inventory.py", "--compare-events", argv[3], argv[4]])?
+        compare_events(fp"{argv[3]}", fp"{argv[4]}")?
       }
       "compare-ci" => {
         fail "compare-ci requires RUNS" unless argv.len() == 4
-        compare_ci(repo, fp"{argv[3]}")?
+        compare_ci(fp"{argv[3]}")?
       }
       "inventory-ci" => {
         fail "inventory-ci requires RUNS" unless argv.len() == 4
