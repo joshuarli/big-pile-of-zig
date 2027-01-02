@@ -13,6 +13,9 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const scalar_plan = @import("scalar_plan.zig");
+const scalar_compare_built = if (@hasDecl(@import("zxsh_options"), "scalar_compare")) @import("zxsh_options").scalar_compare else false;
+const ScalarMode = enum { canonical, compare, observed };
+const ScalarCompareCache = struct { planned: bool = false, plan: ?scalar_plan.Tracelet = null };
 const worker_retirement = @import("worker_retirement.zig");
 const datetime = @import("datetime");
 const json_codec = @import("json");
@@ -325,7 +328,8 @@ pub const Host = struct {
     compile_module: ?ModuleCompiler = null,
     /// Receives the run's allocation accounting when set.
     stats: ?*Stats = null,
-    scalar_compare_experiment: ?*ScalarCompareExperiment = null,
+    scalar_compare_experiment: if (builtin.is_test) ?*ScalarCompareExperiment else void = if (builtin.is_test) null else {},
+    scalar_compare_unobserved: if (builtin.is_test) bool else void = if (builtin.is_test) false else {},
     trace: ?*RuntimeTrace = null,
     test_coverage: ?TestCoverage = null,
     /// Runs nested scripts for `test.run_script` and `test.expect`; only
@@ -3713,8 +3717,7 @@ const Machine = struct {
     empty_collection: ListObj = .{ .refs = 1, .items = .empty },
     /// Whether each global's initializer has run.
     initialized: []bool = &.{},
-    scalar_compare_planned: bool = false,
-    scalar_compare_plan: ?scalar_plan.Tracelet = null,
+    scalar_compare_cache: if (scalar_compare_built or builtin.is_test) ScalarCompareCache else void = if (scalar_compare_built or builtin.is_test) .{} else {},
     frames: std.ArrayList(Frame) = .empty,
     stack: std.ArrayList(Slot) = .empty,
     lock_owner: u64 = 0,
@@ -27507,7 +27510,11 @@ const Machine = struct {
 
     fn step(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
         if (self.delegation != null) return self.resumeModule();
-        const event = try self.runInstructions();
+        const event = if (builtin.is_test) blk: {
+            if (self.host.scalar_compare_unobserved) break :blk try self.runInstructions(.compare);
+            if (self.host.scalar_compare_experiment != null) break :blk try self.runInstructions(.observed);
+            break :blk try self.runInstructions(.canonical);
+        } else try self.runInstructions(if (scalar_compare_built) .compare else .canonical);
         if (event != .returned or self.hook_frame != self.frames.items.len) return event;
         const value = event.returned;
         defer self.release(value);
@@ -27590,16 +27597,19 @@ const Machine = struct {
             self.unwinds.items.len == 0;
     }
 
-    fn scalarCompareAllowed(self: *const Machine) bool {
-        const proof = self.host.scalar_compare_experiment orelse return false;
-        return proof.enabled and self.scalarCompareRoot() and self.host.trace == null and
+    fn scalarCompareAllowed(self: *const Machine, comptime mode: ScalarMode) bool {
+        if (mode == .observed) {
+            const proof = self.host.scalar_compare_experiment orelse return false;
+            if (!proof.enabled) return false;
+        }
+        return self.scalarCompareRoot() and self.host.trace == null and
             self.host.test_coverage == null and self.host.scripts == null;
     }
 
-    fn scalarComparePlan(self: *Machine, first: Instruction) ?scalar_plan.Tracelet {
-        if (!self.scalarCompareAllowed()) return null;
-        if (!self.scalar_compare_planned) {
-            self.scalar_compare_planned = true;
+    inline fn scalarComparePlan(self: *Machine, first: Instruction, comptime mode: ScalarMode) ?scalar_plan.Tracelet {
+        if (!self.scalar_compare_cache.planned) {
+            self.scalar_compare_cache.planned = true;
+            if (!self.scalarCompareAllowed(mode)) return null;
             const fn_code = self.p.functions[0].code;
             const body = self.p.code[fn_code.start..fn_code.end()];
             // Only one natural loop candidate, starting at a verified
@@ -27611,26 +27621,27 @@ const Machine = struct {
                 head = row.a;
             }
             if (head) |pc| if (scalar_plan.recognize(self.p, 0, pc)) |plan| {
-                if (plan.kind == .compare_branch) self.scalar_compare_plan = plan;
+                if (plan.kind == .compare_branch) self.scalar_compare_cache.plan = plan;
             };
         }
-        const plan = self.scalar_compare_plan orelse return null;
-        if (first.frame.pc != plan.first_pc + 1) return null;
+        const plan = self.scalar_compare_cache.plan orelse return null;
+        if (first.frame.func != plan.function or first.frame.pc != plan.first_pc + 1) return null;
+        if (!self.scalarCompareAllowed(mode)) return null;
         const s = self.slotsOf(first.frame.*);
         const row = first.inst;
         if (s[row.b] != .int or s[row.c] != .int or (s[row.a] != .none and s[row.a] != .boolean)) return null;
         return plan;
     }
 
-    fn commitBranch(self: *Machine, frame: *Frame, row: ir.Inst) InstructionError!void {
+    inline fn commitBranch(self: *Machine, frame: *Frame, row: ir.Inst) InstructionError!void {
         const target = if (self.slotsOf(frame.*)[row.a].boolean) row.b else row.c;
         if (target < frame.pc) try self.checkTestDeadline();
         frame.pc = target;
     }
 
     // The canonical preamble is shared by generic and grouped instructions.
-    fn beginInstruction(self: *Machine) InstructionError!InstructionStart {
-        self.observeInstruction(false);
+    inline fn beginInstruction(self: *Machine, comptime mode: ScalarMode) InstructionError!InstructionStart {
+        if (mode == .observed) self.observeInstruction(false);
         if (self.wait_stopped) {
             if (try self.leaveStoppedWait()) |event| return .{ .event = event };
             if (try self.leaveInterruptedAction()) return .{ .event = .next };
@@ -27661,44 +27672,51 @@ const Machine = struct {
         }
         if (self.host.trace != null and self.p.trace_stages.len != 0) try self.traceStageStep(f.code.start + frame.pc, self.slotsOf(frame.*));
         if (inst.op == .scope_enter or !looked and (self.deadlines.items.len != 0 or self.inherited_deadline != null) and self.statementPoint(frame.*, inst) != null) try self.checkWithin();
-        self.observeInstruction(true);
+        if (mode == .observed) self.observeInstruction(true);
         frame.pc += 1;
         return .{ .ready = .{ .frame = frame, .inst = inst } };
     }
 
-    fn runInstructions(self: *Machine) InstructionError!Step {
+    fn runInstructions(self: *Machine, comptime tier: ScalarMode) InstructionError!Step {
         while (true) {
-            var ready = switch (try self.beginInstruction()) {
+            const initial_ready = switch (try self.beginInstruction(tier)) {
                 .event => |event| return event,
                 .ready => |row| row,
             };
-            if (self.scalarComparePlan(ready)) |plan| {
-                const proof = self.host.scalar_compare_experiment.?;
-                proof.groups_started += 1;
-                const compare = ready.inst;
-                const slots = self.slotsOf(ready.frame.*);
-                slots[compare.a] = .{ .boolean = if (compare.op == .ne)
-                    !self.equal(ready.frame.*, compare.b, compare.c)
-                else
-                    self.order(ready.frame.*, compare.b, compare.c) == .lt };
-                // The branch is still an independent logical instruction.
-                // Begin its canonical preamble before looking at its slots.
-                ready = switch (try self.beginInstruction()) {
-                    .event => |event| return event,
-                    .ready => |row| row,
-                };
-                if (self.scalarCompareAllowed() and ready.frame.func == plan.function and
-                    ready.frame.pc == plan.first_pc + 2 and ready.inst.op == .branch and
-                    self.slotsOf(ready.frame.*)[ready.inst.a] == .boolean)
-                {
-                    try self.commitBranch(ready.frame, ready.inst);
-                    proof.groups_completed += 1;
-                    continue;
+            // Canonical builds contain neither planner nor observation code.
+            // The selected compare tier observes the actual machine twice,
+            // but no proof counters exist in its observation-free tier.
+            const ready = if (tier != .canonical) grouped: {
+                if (self.scalarComparePlan(initial_ready, tier)) |plan| {
+                    if (tier == .observed) self.host.scalar_compare_experiment.?.groups_started += 1;
+                    const compare = initial_ready.inst;
+                    const slots = self.slotsOf(initial_ready.frame.*);
+                    slots[compare.a] = .{ .boolean = if (compare.op == .ne)
+                        !self.equal(initial_ready.frame.*, compare.b, compare.c)
+                    else
+                        self.order(initial_ready.frame.*, compare.b, compare.c) == .lt };
+                    // The branch is still an independent logical instruction.
+                    // Begin its canonical preamble before looking at its slots.
+                    const next = switch (try self.beginInstruction(tier)) {
+                        .event => |event| return event,
+                        .ready => |row| row,
+                    };
+                    if (self.scalarCompareAllowed(tier) and next.frame.func == plan.function and
+                        next.frame.pc == plan.first_pc + 2 and next.inst.op == .branch and
+                        self.slotsOf(next.frame.*)[next.inst.a] == .boolean)
+                    {
+                        try self.commitBranch(next.frame, next.inst);
+                        if (tier == .observed) self.host.scalar_compare_experiment.?.groups_completed += 1;
+                        continue;
+                    }
+                    // A different ready instruction dispatches canonically,
+                    // without paying for its preamble an additional time.
+                    break :grouped next;
                 }
-                // The ready instruction (even if the frame changed) continues
-                // through the canonical dispatch, without re-running its preamble.
-            }
+                break :grouped initial_ready;
+            } else initial_ready;
             const frame = ready.frame;
+
             const f = self.p.functions[frame.func];
             const inst = ready.inst;
             const s = self.slotsOf(frame.*);
@@ -36785,7 +36803,7 @@ test "scalar compare executor shared preamble preserves an inherited deadline at
         // caller/worker context which this initial tier excludes.
         var ordinary_steps: usize = 0;
         while (true) {
-            const event = machine.runInstructions() catch |err| {
+            const event = machine.runInstructions(.observed) catch |err| {
                 try testing.expectEqual(error.WithinExpired, err);
                 break;
             };
@@ -36805,5 +36823,32 @@ test "scalar compare executor shared preamble preserves an inherited deadline at
             try testing.expectEqual(previous, count);
             for (prior[0..count], observations[0..count]) |a, b| try testing.expectEqual(a, b);
         }
+    }
+}
+
+test "scalar compare executor observation-free mode builds the actual transient cache" {
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source = @embedFile("scalar_plan_fixtures/range-sum-64.xsh");
+    const p = (try @import("zxsh.zig").prepare(arena, "scalar.xsh", source, .run)).program;
+    shutdown.clear();
+    defer shutdown.clear();
+    for ([_]bool{ false, true }) |enabled| {
+        const env = std.process.Environ.Map.init(arena);
+        var out = std.Io.Writer.Allocating.init(arena);
+        var machine: Machine = .{
+            .arena = arena, .heap = testing.allocator, .p = p.ir,
+            .host = .{
+                .gpa = testing.allocator, .io = testing.io, .out = &out.writer,
+                .err = &out.writer, .source = p.source, .env = &env, .args = &.{},
+                .executable = "zxsh", .scalar_compare_unobserved = enabled,
+            },
+        };
+        defer machine.deinit();
+        try testing.expectEqual(@as(u8, 0), try machine.execute());
+        try testing.expectEqual(enabled, machine.scalar_compare_cache.planned);
+        try testing.expectEqual(enabled, machine.scalar_compare_cache.plan != null);
     }
 }

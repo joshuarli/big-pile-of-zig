@@ -20,10 +20,10 @@ fn prepared(arena: std.mem.Allocator, text: []const u8) !zxsh.Prepared {
 const Result = struct { status: u8, stdout: []const u8, stderr: []const u8, probe: Experiment, coverage: []u8, stats: eval.Stats };
 
 fn run(arena: std.mem.Allocator, p: zxsh.Prepared, enabled: bool, interrupt: ?u32, coverage: bool) !Result {
-    return runWithHeap(arena, p, enabled, interrupt, coverage, testing.allocator);
+    return runWithHeap(arena, p, enabled, interrupt, coverage, testing.allocator, false);
 }
 
-fn runWithHeap(arena: std.mem.Allocator, p: zxsh.Prepared, enabled: bool, interrupt: ?u32, coverage: bool, heap: std.mem.Allocator) !Result {
+fn runWithHeap(arena: std.mem.Allocator, p: zxsh.Prepared, enabled: bool, interrupt: ?u32, coverage: bool, heap: std.mem.Allocator, unobserved: bool) !Result {
     eval.shutdown.clear();
     defer eval.shutdown.clear();
     var env: std.process.Environ.Map = .init(arena);
@@ -33,7 +33,7 @@ fn runWithHeap(arena: std.mem.Allocator, p: zxsh.Prepared, enabled: bool, interr
     var proof: Experiment = .{
         .enabled = enabled,
         .interrupt_before_pc = interrupt,
-        .boundaries = try arena.alloc(Experiment.Boundary, 100000),
+        .boundaries = if (unobserved) &.{} else try arena.alloc(Experiment.Boundary, 100000),
     };
     const bits = try arena.alloc(u8, eval.TestCoverage.size(p.program.ir.code));
     @memset(bits, 0);
@@ -47,7 +47,8 @@ fn runWithHeap(arena: std.mem.Allocator, p: zxsh.Prepared, enabled: bool, interr
         .env = &env,
         .source = p.program.source,
         .stats = &stats,
-        .scalar_compare_experiment = &proof,
+        .scalar_compare_experiment = if (unobserved) null else &proof,
+        .scalar_compare_unobserved = unobserved and enabled,
         .test_coverage = if (coverage) .{ .code = p.program.ir.code, .bits = bits } else null,
     }, p.program.ir);
     try testing.expect(proof.attempts + proof.rows <= proof.boundaries.len);
@@ -122,6 +123,10 @@ test "scalar compare executor preserves coverage using canonical fallback" {
 }
 
 fn runBytes(arena: std.mem.Allocator, p: zxsh.Prepared, enabled: bool, input: []const u8) !Result {
+    return runBytesWithMode(arena, p, enabled, input, false);
+}
+
+fn runBytesWithMode(arena: std.mem.Allocator, p: zxsh.Prepared, enabled: bool, input: []const u8, unobserved: bool) !Result {
     const saved = std.c.dup(0);
     if (saved < 0) return error.DupStdin;
     defer {
@@ -139,7 +144,7 @@ fn runBytes(arena: std.mem.Allocator, p: zxsh.Prepared, enabled: bool, input: []
     _ = std.c.close(fds[1]);
     fds[1] = -1;
     try testing.expectEqual(@as(c_int, 0), std.c.dup2(fds[0], 0));
-    return run(arena, p, enabled, null, false);
+    return runWithHeap(arena, p, enabled, null, false, testing.allocator, unobserved);
 }
 
 test "scalar compare executor direct Bytes reaches both branch arms while indexed stays canonical" {
@@ -168,7 +173,7 @@ test "scalar compare executor direct Bytes reaches both branch arms while indexe
 fn allFailures(heap: std.mem.Allocator, p: zxsh.Prepared, enabled: bool) !void {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
-    const result = try runWithHeap(state.allocator(), p, enabled, null, false, heap);
+    const result = try runWithHeap(state.allocator(), p, enabled, null, false, heap, false);
     try testing.expectEqual(@as(u8, 0), result.status);
     try testing.expectEqual(@as(usize, if (enabled) 65 else 0), result.probe.groups_completed);
 }
@@ -179,4 +184,35 @@ test "scalar compare executor retains allocator failure census with zero plan al
     const p = try prepared(state.allocator(), @embedFile("scalar_plan_fixtures/range-sum-64.xsh"));
     try testing.checkAllAllocationFailures(testing.allocator, allFailures, .{ p, false });
     try testing.checkAllAllocationFailures(testing.allocator, allFailures, .{ p, true });
+}
+
+test "scalar compare executor observation-free modes agree on all six original scripts" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{ @embedFile("scalar_plan_fixtures/range-sum-64.xsh"), @embedFile("scalar_plan_fixtures/range-sum-4096.xsh") }) |text| {
+        const p = try prepared(arena, text);
+        const off = try runWithHeap(arena, p, false, null, false, testing.allocator, true);
+        const on = try runWithHeap(arena, p, true, null, false, testing.allocator, true);
+        try same(off, on);
+        try testing.expectEqual(@as(u8, 0), on.status);
+        try testing.expectEqual(@as(usize, 0), on.probe.attempts);
+    }
+    var small: [64]u8 = @splat(100);
+    small[63] = 21;
+    var large: [4096]u8 = @splat(97);
+    @memset(large[0..2129], 98);
+    for ([_][]const u8{
+        @embedFile("scalar_plan_fixtures/byte-iter-64.xsh"),
+        @embedFile("scalar_plan_fixtures/byte-at-64.xsh"),
+        @embedFile("scalar_plan_fixtures/byte-iter-4096.xsh"),
+        @embedFile("scalar_plan_fixtures/byte-at-4096.xsh"),
+    }, [_][]const u8{ &small, &small, &large, &large }) |text, input| {
+        const p = try prepared(arena, text);
+        const off = try runBytesWithMode(arena, p, false, input, true);
+        const on = try runBytesWithMode(arena, p, true, input, true);
+        try same(off, on);
+        try testing.expectEqual(@as(u8, 0), on.status);
+        try testing.expectEqual(@as(usize, 0), on.probe.attempts);
+    }
 }

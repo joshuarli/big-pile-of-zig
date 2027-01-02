@@ -28,6 +28,8 @@ pub fn build(b: *std.Build) void {
     const native_tests = b.option(bool, "native-tests", "Enable fixture account paths in the native verification build") orelse false;
     const build_options = b.addOptions();
     build_options.addOption(bool, "native_tests", native_tests);
+    const scalar_compare = b.option(bool, "experimental-scalar-compare", "Build an observation-free compare/branch experimental executable (never a release default)") orelse false;
+    build_options.addOption(bool, "scalar_compare", scalar_compare);
     const source_revision = b.option([]const u8, "source-revision", "Source revision that `zxsh --version` names: 40 lowercase hex digits");
     if (source_revision) |revision| {
         if (revision.len != 40 or std.mem.indexOfNone(u8, revision, "0123456789abcdef") != null)
