@@ -83,6 +83,7 @@ export TMPDIR
 unset XSH_MODULE_PATH
 "$BPOZ_DRIFT_XSH" scripts/test-zxsh-drift.xsh -- --policy
 "$BPOZ_DRIFT_XSH" scripts/test-zxsh-checked-output.xsh
+"$BPOZ_DRIFT_XSH" scripts/test-zxsh-reference-compare.xsh
 
 set +e
 donor_lines=$(python3 ./scripts/check-donors.py 2>&1)
