@@ -1,5 +1,7 @@
 ##! Revision-bound XSH reference producer and qualification driver.
 ##! Run with the independently pinned Stuff XSH runtime, not the candidate ZXSH.
+use zxsh_reference_adoption as adoption
+
 const triple = "x86_64-unknown-linux-musl"
 const products = ["xsh", "xsht", "xsh-test-helper"]
 const origin = "https://github.com/laputa-systems/xsh"
@@ -312,30 +314,18 @@ proc provenance(revision: Str, root: Path, name: Str) -> Result[Str, Error] {
   )?
 }
 
-type ReferenceHashes = {xsh_sha256: Str, xsht_sha256: Str, xsh_test_helper_sha256: Str}
-
 proc inventory(repo: Path, revision: Str, root: Path, name: Str) {
   let target = repo / f"apps/zxsh/compat/inventory/linux-x86-64-musl/{revision}"
-  let previous_tests = (target / "tests.tsv").read_text()?
-  let previous_ref = (target / "reference.json").read_text()?
-  let before = json.decode(previous_ref)?.require(ReferenceHashes)?
+  let before = adoption.snapshot(target, revision)?
   let description = root / f"{name}.provenance.json"
   description.write(provenance(revision, root, name)? + "\n")
-  # Generate into private output first. Keep the existing committed-outcome
-  # and product-identity comparisons before replacing the reference receipt.
+  # Keep generation private; the shared adoption function checks the
+  # committed outcomes and exact product identities before its only write.
   let temporary = fs.tempdir_in(root)?
   defer { temporary.close() }
   let staged = temporary.host_path()? / "inventory"
   inventory_preview(root / "xsh", staged, revision, root / f"{name}.jsonl", description)
-  let new_ref = (staged / "reference.json").read_text()?
-  let after = json.decode(new_ref)?.require(ReferenceHashes)?
-  fail "the committed inventory has other outcomes" unless previous_tests == (staged / "tests.tsv").read_text()?
-  fail "the committed inventory is of other binaries (xsh_sha256)" unless before.xsh_sha256 == after.xsh_sha256
-  fail "the committed inventory is of other binaries (xsht_sha256)" unless before.xsht_sha256 == after.xsht_sha256
-  fail "the committed inventory is of other binaries (xsh_test_helper_sha256)" unless before.xsh_test_helper_sha256 == after.xsh_test_helper_sha256
-  # tests.tsv was compared byte-for-byte and is already the required content.
-  (target / "reference.json").write(new_ref)
-  print $new_ref
+  print (adoption.adopt(target, staged, before)?)
 }
 
 proc exact_file(root: Path, name: Str) -> Result[Path, Error] {
