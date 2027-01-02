@@ -6060,3 +6060,10 @@ local/tcp-listen	local:cases/tcp-listen.xsh	[]
 local/linux-run-confined	local:cases/linux-run-confined.xsh	[]
 local/curl-tls	xsh:core/tests/test-curl.xsh	["--exact-id","core/tests/test-curl.xsh::test_curl_tls_verification","--exact-id","core/tests/test-curl.xsh::test_curl_https_with_an_empty_trust_store_fails_unless_told_otherwise"]	{}	xsht-test
 local/wget-tls	xsh:core/tests/test-wget.xsh	["--exact-id","core/tests/test-wget.xsh::test_wget_tls_verification"]	{}	xsht-test
+local/bpoz291-profile-unqualified	local:cases/bpoz291/profile/driver	["profile","--compare","compare-base.json","compare-unqualified.json","--json","report.json"]	{}	xsht-cli
+local/bpoz291-profile-badformat	local:cases/bpoz291/profile/driver	["profile","--compare","compare-base.json","bad-format.json"]	{}	xsht-cli
+local/bpoz291-profile-missing	local:cases/bpoz291/profile/driver	["profile","--compare","compare-base.json","no-such-file.json"]	{}	xsht-cli
+local/bpoz291-profile-negative-threshold	local:cases/bpoz291/profile/driver	["profile","--compare","compare-base.json","compare-new.json","--threshold=-1"]	{}	xsht-cli
+local/bpoz291-profile-regressed	local:cases/bpoz291/profile/driver	["profile","--compare","compare-base.json","compare-new.json","--threshold","10","--json","report.json"]	{}	xsht-cli
+local/bpoz291-profile-clean	local:cases/bpoz291/profile/driver	["profile","--compare","compare-base.json","compare-base.json","--threshold","10","--json","report.json"]	{}	xsht-cli
+local/bpoz291-profile-large-threshold	local:cases/bpoz291/profile/driver	["profile","--compare","compare-base.json","compare-new.json","--threshold","130","--json","report.json"]	{}	xsht-cli

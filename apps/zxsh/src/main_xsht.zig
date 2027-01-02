@@ -211,6 +211,9 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     }
     if (std.mem.eql(u8, command, "fmt")) return formatFiles(arena, io, env, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "trace")) return trace(gpa, arena, io, env, &out.interface, &err.interface, argv[0], args);
+    if (std.mem.eql(u8, command, "profile") and @import("profile_compare_cli.zig").selected(args)) {
+        return @import("profile_compare_cli.zig").run(arena, io, &out.interface, &err.interface, args, xsht_reference.help("profile").?);
+    }
     if (argv.len >= 2 and unsupportedCommand(argv[1])) {
         return refuse(io, env, &err.interface, try std.fmt.allocPrint(arena, "`xsht {s}` is not supported by zxsh yet", .{argv[1]}));
     }
