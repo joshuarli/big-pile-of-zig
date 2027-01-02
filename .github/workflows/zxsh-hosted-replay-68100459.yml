@@ -1,0 +1,149 @@
+name: ZXSH authenticated offline source replay
+on:
+  push:
+    branches: [proof/zxsh-hosted-replay-68100459]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: zxsh-hosted-replay-68100459
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  BASE: 7a091b2c1ef55f1330291661565b3791ab18abe8
+  BASE_TREE: ecc7d0b7fb6b3c86912419c1ad5d56a2a56cea2f
+  HEAD: 681004591f8b404ab4e4d664ca175ead65ad2c98
+  HEAD_TREE: 32af51891586da6e85d4239f817f68d7639f1e61
+  PROOF: 4fcb9cb5209436bcacd87e6c829f0df9bd7ab707
+  ZIP_SHA: f18f9529f7c5d7464dcbb2121ccc407ae3c660cccd006a6f70cf6df2e7a7f357
+  PIN: b29303014216eda9e3ec3625f37d1b89d9003c34
+jobs:
+  authenticated-replay:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-hosted-replay-68100459' && github.run_attempt == 1
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: a423f18dac85bb28c636d17ab06b850c18a99498
+          persist-credentials: false
+          path: trusted
+          sparse-checkout: |
+            .github/proof
+            docs/evidence
+      - name: Authenticate exact retained source evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/replay"
+          e="$RUNNER_TEMP/replay"
+          test "$GITHUB_REPOSITORY" = "joshuarli/big-pile-of-zig"
+          test "$(git -C trusted rev-parse HEAD)" = a423f18dac85bb28c636d17ab06b850c18a99498
+          test "$(git -C trusted hash-object .github/proof/zxsh-source-replay.py)" = d0a592d7f44d40c34b8f079ee16bb5dc457be516
+          test "$(git -C trusted hash-object docs/evidence/zxsh-source-68100459-offline-replay.json)" = ce3959dfdbe214b845744cf1f90e171940513252
+          test "$(git -C trusted hash-object .github/proof/zxsh-source-scope.json)" = be21292239fecb320715f929de6044f62f095b46
+          test -z "$(git -C trusted status --porcelain --untracked-files=all)"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/53268608918" > "$e/original-run.json"
+          jq -e --arg driver "$PROOF" '.id==53268608918 and .event=="push" and .head_sha==$driver and .run_attempt==1 and .status=="completed" and .conclusion=="failure" and .path==".github/workflows/zxsh-source-68100459.yml" and .repository.id==1471404024' "$e/original-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/164963738567" > "$e/original-job.json"
+          jq -e --arg driver "$PROOF" '.id==164963738567 and .run_id==53268608918 and .run_attempt==1 and .head_sha==$driver and .name=="source-pair" and .runner_id==1000083735 and .status=="completed" and .conclusion=="failure" and ([.steps[]|select(.name=="Build, run and compare exact source arms in a stock fixture")|.conclusion]==["failure"]) and ([.steps[]|select(.name=="Archive bounded raw source evidence (including failures)")|.conclusion]==["success"])' "$e/original-job.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18454662743" > "$e/original-artifact.json"
+          jq -e --arg sha "$ZIP_SHA" --arg driver "$PROOF" '.id==18454662743 and .digest==("sha256:"+$sha) and .expired==false and .workflow_run.id==53268608918 and .workflow_run.head_sha==$driver and .workflow_run.repository_id==1471404024' "$e/original-artifact.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18454662743/zip" > "$RUNNER_TEMP/original.zip"
+          printf '%s  %s\n' "$ZIP_SHA" "$RUNNER_TEMP/original.zip" | sha256sum -c -
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/docs/evidence/zxsh-focused-a160b271.json?ref=90408d3ff512f45585fbc72d2a184f27762d73e6" > "$e/local-rc2.json"
+          printf '%s  %s\n' 5b66ba85d16229ae2b119753613ca0a8a9f06b92bfd8a2ab685e46e4111857ae "$e/local-rc2.json" | sha256sum -c -
+          test "$(git hash-object "$e/local-rc2.json")" = 268673af1b53261a52141f99bb4b62c22af4ad99
+          for arm in base head; do
+            ref="$BASE"; [[ "$arm" == base ]] || ref="$HEAD"
+            gh api "repos/$GITHUB_REPOSITORY/git/commits/$ref" > "$e/$arm-commit.json"
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/apps/zxsh/compat/inventory/linux-x86-64-musl/$PIN/tests.tsv?ref=$ref" > "$e/$arm-tests.tsv"
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/apps/zxsh/compat/progress/linux-x86-64-musl/$PIN/passing.txt?ref=$ref" > "$e/$arm-passing.txt"
+          done
+          jq -e --arg revision "$BASE" --arg tree "$BASE_TREE" '.sha==$revision and .tree.sha==$tree' "$e/base-commit.json"
+          jq -e --arg revision "$HEAD" --arg tree "$HEAD_TREE" '.sha==$revision and .tree.sha==$tree' "$e/head-commit.json"
+          cmp "$e/base-tests.tsv" "$e/head-tests.tsv"
+          cmp "$e/base-passing.txt" "$e/head-passing.txt"
+          printf '%s  %s\n' f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d "$e/base-tests.tsv" \
+            8202142fce9b7e7a78f6aad4220d58d4d74c4c2d00be7c49fcd7e19af9556f6f "$e/base-passing.txt" | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/branches/main" > "$e/main-before.json"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/253" > "$e/pr-before.json"
+      - name: Independently validate original products, inventory and scoped raw replay
+        run: |
+          e="$RUNNER_TEMP/replay"
+          python3 -I -B - "$RUNNER_TEMP/original.zip" "$e" trusted/docs/evidence/zxsh-source-68100459-offline-replay.json <<'PY'
+          import hashlib, io, json, pathlib, sys, tarfile, zipfile
+          archive, e, recorded = map(pathlib.Path, sys.argv[1:])
+          original = json.loads(recorded.read_text())["original"]
+          with zipfile.ZipFile(archive) as z:
+              assert z.testzip() is None
+              tar = z.read("source-evidence.tar")
+              assert hashlib.sha256(tar).hexdigest() == original["inner_tar_sha256"]
+          with tarfile.open(fileobj=io.BytesIO(tar)) as t:
+              def read(path): return t.extractfile("evidence/"+path).read()
+              def load(path): return json.loads(read(path))
+              scope = load("zxsh-source-scope.json")
+              assert hashlib.sha256(read("zxsh-source-scope.json")).hexdigest() == original["scope_sha256"]
+              receipt = load("source-verdict.json")
+              assert receipt["disposition"] == "source-only-hold" and receipt["strict_release_qualified"] is False
+              expected = {}
+              for line in (e/"base-tests.tsv").read_text().splitlines()[1:]:
+                  case, status = line.split("\t",1)
+                  if case.partition("::")[0] in scope["files"]:
+                      assert case not in expected
+                      expected[case] = status.split(":",1)[0]
+              protected = {line for line in (e/"base-passing.txt").read_text().splitlines() if line and not line.startswith("#")}
+              assert len(expected)==276 and len(protected)==17774
+              protected &= expected.keys()
+              assert len(protected)==231
+              for arm in ("base","head"):
+                  native = load(arm+"/native.json")
+                  assert native["mode"]=="native" and native["finished"] and native["bpoz"]=={"revision":original[arm],"tree":original[arm+"_tree"],"dirty":False,"changes":[]}
+                  assert native["target"]==scope["reference"]["source"] and native["case_set"]==scope["inventory_sha256"]+" restricted to "+",".join(scope["files"])
+                  assert native["native_platform"]=="linux-x86-64-musl" and native["host"]["machine"]=="x86_64"
+                  hashes = original["products_sha256"][arm]
+                  for name,digest in hashes.items():
+                      assert hashlib.sha256(read(arm+"/products/"+name)).hexdigest()==digest
+                  assert native["candidate"]["origin"]=="build" and native["candidate"]["sha256"]==hashes["zxsht"] and native["candidate"]["zxsh_sha256"]==hashes["zxsh"] and native["candidate"]["xsh_test_helper_sha256"]==hashes["xsh-test-helper"]
+                  assert native["reference"]["sha256"]==scope["reference"]["verification_products_sha256"]["xsh"]
+                  assert len(native["cases"])==13 and native["counts"]["tests"]==276
+                  observed = {}
+                  for row in native["cases"]:
+                      for case,status in row["tests"].items():
+                          assert case not in observed and status in ("passed","unsupported","differ")
+                          observed[case] = status
+                  assert observed == receipt["native"][arm] and set(observed)==set(expected)
+                  assert all(observed[case]==expected[case] for case in protected)
+              assert receipt["native"]["base"]==receipt["native"]["head"]
+          PY
+          python3 -I -B trusted/.github/proof/zxsh-source-replay.py "$RUNNER_TEMP/original.zip" "$e/local-rc2.json" > "$e/replay.json"
+          jq -S . "$e/replay.json" > "$e/observed.json"
+          jq -S .replay trusted/docs/evidence/zxsh-source-68100459-offline-replay.json > "$e/expected.json"
+          cmp "$e/observed.json" "$e/expected.json"
+      - name: Bind current prospective pair without authorizing merge
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          e="$RUNNER_TEMP/replay"
+          gh api "repos/$GITHUB_REPOSITORY/branches/main" > "$e/main-after.json"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/253" > "$e/pr-after.json"
+          merge=$(jq -r '.merge_commit_sha // empty' "$e/pr-after.json")
+          prospective=false
+          if test -n "$merge"; then
+            gh api "repos/$GITHUB_REPOSITORY/git/commits/$merge" > "$e/synthetic-merge.json"
+            if jq -es --arg sha "$BASE" 'length==2 and all(.[]; .commit.sha==$sha)' "$e/main-before.json" "$e/main-after.json" >/dev/null &&
+               jq -es --arg base "$BASE" --arg head "$HEAD" 'length==2 and all(.[]; .base.sha==$base and .head.sha==$head and .state=="open" and .draft==true)' "$e/pr-before.json" "$e/pr-after.json" >/dev/null &&
+               jq -e --arg tree "$HEAD_TREE" '.tree.sha==$tree' "$e/synthetic-merge.json" >/dev/null; then
+              prospective=true
+            fi
+          fi
+          jq -n --argjson current "$prospective" --arg driver "$GITHUB_SHA" --arg base "$BASE" --arg head "$HEAD" --arg tree "$HEAD_TREE" --argjson run "$GITHUB_RUN_ID" '{disposition:"offline-replay-evidence-only",current_pair_at_observation:$current,driver:$driver,base:$base,head:$head,integration_tree:$tree,run:$run,strict_release_qualified:false,merge_authorized:false}' > "$e/current-pair.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: zxsh-authenticated-offline-replay
+          path: ${{ runner.temp }}/replay/
+          if-no-files-found: error
