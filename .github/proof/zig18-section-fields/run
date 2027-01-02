@@ -60,6 +60,21 @@ sha256sum "$stable" "$dev" >"$receipt/compiler-sha256.txt"
 printf 'stable-local-pkg=%s\ndev-local-pkg=%s\n' "$work/cache/pkg-stable" "$work/cache/pkg-dev" >"$receipt/package-roots.txt"
 zig_stable() { ZIG_LIB_DIR="$stable_lib" ZIG_EXE="$stable" ZIG_GLOBAL_CACHE_DIR="$work/cache/stable" ZIG_LOCAL_PKG_DIR="$work/cache/pkg-stable" ZIG_LOCAL_CACHE_DIR="$work/cache/local-stable" timeout 300s "$stable" "$@"; }
 zig_dev() { ZIG_LIB_DIR="$dev_lib" ZIG_EXE="$dev" ZIG_GLOBAL_CACHE_DIR="$work/cache/dev" ZIG_LOCAL_PKG_DIR="$work/cache/pkg-dev" ZIG_LOCAL_CACHE_DIR="$work/cache/local-dev" timeout 300s "$dev" "$@"; }
+# Exact installed registry and compiler identities must match the source-bound
+# CPU mapping and the authenticated predecessor. Both controls precede discovery.
+{
+    printf '%s  %s\n' 54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35 "$stable"
+    printf '%s  %s\n' 1e972eadbb1ae34936c0a74546693cef207177baa6b7b96c27e8733ff572279f "$dev"
+    printf '%s  %s\n' 1acc9058baf46f0b37deb95b158a3571d1085b8d1e8ace17b9d12b13ee1b138b "$stable_lib/std/Target/aarch64.zig"
+    printf '%s  %s\n' 218a985190136d5aa1e6f3d02168d0bb1203f4bc249c25a4919875e698881344 "$dev_lib/std/Target/aarch64.zig"
+    printf '%s  %s\n' f9459169364645065cadf483532361fca3e3b7976be17e83fea0898948fa7744 "$dev_lib/std/Target.zig"
+    printf '%s  %s\n' 2093bdf8ffaf942cb4d381b238e9bd576e53e5cc4f63729f67b0edf7b33aab08 "$dev_lib/std/Target/Query.zig"
+    printf '%s  %s\n' b4a53d3a054c1033e89ab8f273731236758d0dc4d1a9a55560998a8c916646f9 "$dev_lib/std/zig/system.zig"
+} | sha256sum -c - >"$receipt/cpu-registry-admission.txt"
+printf '%s  %s\n' e3eea3a62cc57e0a4adef67eeaccd01b10a8a705aca4454b4c4a56d068ebd74c "$proof/arm-generic-control.zig" | sha256sum -c - >"$receipt/cpu-control-source.txt"
+cd "$work"
+stage stable-cpu-control zig_stable test -j1 -target x86_64-linux-musl -O Debug "$proof/arm-generic-control.zig"
+stage dev-cpu-control zig_dev test -j1 -target x86_64-linux-musl -O Debug "$proof/arm-generic-control.zig"
 # Historical fail-closed discovery logic comes from e271748e. Now retain both
 # stdout and stderr and reject a failed-configuration heading from either.
 discover_package_steps() (
