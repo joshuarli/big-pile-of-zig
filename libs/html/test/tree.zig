@@ -95,6 +95,32 @@ test "the web-platform-tests tree construction corpus" {
     if (stats.tree_failures + stats.stream_failures + stats.stale != 0) return error.CorpusMismatch;
 }
 
+test "CDATA uses the current node after reconstructing formatting elements" {
+    // The first character after </b> reopens the HTML i inside foreignObject.
+    try expectFragment("svg foreignObject", "<b><i></b>x<![CDATA[y]]>",
+        \\| <b>
+        \\|   <i>
+        \\| <i>
+        \\|   "x"
+        \\|   <!-- [CDATA[y]] -->
+    );
+    try expectFragment("svg foreignObject", "<b><i></b><![CDATA[y]]>",
+        \\| <b>
+        \\|   <i>
+        \\| <i>
+        \\|   "y"
+    );
+}
+
+fn expectFragment(context: []const u8, data: []const u8, expected: []const u8) !void {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const case: Case = .{ .data = data, .fragment = context, .scripting = null, .expected = expected };
+    for ([_]Feed{ .whole, .bytewise }) |feed| {
+        try testing.expectEqualStrings(expected, try build(arena.allocator(), case, .enabled, feed));
+    }
+}
+
 /// Every `.dat` file in the corpus, sorted so reports come in a stable order.
 fn datFiles(a: Allocator) ![]const []const u8 {
     const io = testing.io;
