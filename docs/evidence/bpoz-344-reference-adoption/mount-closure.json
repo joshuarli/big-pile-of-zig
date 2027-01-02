@@ -1,0 +1,30 @@
+{
+  "schema": "bpoz.native-inventory-driver-module-closure.v1",
+  "scope": "BPOZ-344 / native reference driver import reachability; no container execution, native suite or actual provenance qualification",
+  "donor": "d1f4bb732b8c8a30bb921e5a75e95b8d0077b83b",
+  "base": "14db78d67a42d568c990494b21276637d1c2cfaa",
+  "source_before": "973fda269bb4a1611cb0e73c30060a5c8159fdb0",
+  "source_after": "0f135f9e6356e02ef8f14cde83c7b8ddc6444bed",
+  "module": "697017dbf4a8e45015dde353a558434681b6c39e",
+  "runtimes": {
+    "b293": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+    "independent": "e5aba37fe0a5d0673f47422f4be63c1d586c615d1b9896cdec93ffca3526fc69"
+  },
+  "solo_negative": "Both actual drivers exit 2 with check.unknown-module for the missing sibling; this is local staged layout evidence, not a container run.",
+  "paired_positive": "Both staged script+module layouts and corrected exact source self-check passed.",
+  "lint": "Two files check passed; driver retains same five preexisting warning codes, zero new findings.",
+  "raw_receipts_sha256": {
+    "b293-complete.log": "83807a7ceafb41bce0d5bf61da5518d0c0967dfd4ba6c0da88fc174a77aed6d4",
+    "b293-solo.log": "d6bf80d8d952f50e8441d3f5da4764b77c27c5feeccaf50bed56fe21145457d3",
+    "b293-solo.status": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3",
+    "mount-candidate-b293.log": "83807a7ceafb41bce0d5bf61da5518d0c0967dfd4ba6c0da88fc174a77aed6d4",
+    "mount-candidate-work.log": "83807a7ceafb41bce0d5bf61da5518d0c0967dfd4ba6c0da88fc174a77aed6d4",
+    "mount-check.log": "f66f0b794b33e78a45f134691c347ac37b79f1fda4ffcf865922b65d238b0a11",
+    "mount-lint.log": "71d3647a2da9f80b98c2118a956f278e546f2998557b122846dd4c112035363c",
+    "runtimes.sha256": "7527337431decf930b46d26e964ef2532a3031161875a80f78d6df251b8183ea",
+    "work-complete.log": "83807a7ceafb41bce0d5bf61da5518d0c0967dfd4ba6c0da88fc174a77aed6d4",
+    "work-solo.log": "d6bf80d8d952f50e8441d3f5da4764b77c27c5feeccaf50bed56fe21145457d3",
+    "work-solo.status": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
+  },
+  "correction": "Mount the sibling exact regular source file read-only alongside the preexisting driver and runtime mounts; no other fixture, confinement, reference pin, gate, runner or promotion change."
+}
