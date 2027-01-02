@@ -19,6 +19,21 @@ in `tls` and `docgen` set their run cwd to their package root.
 `./zig build test-e2e -Dmodule=http` run the protocol tests without the root
 cross-module suites. HTTP's standalone `test` step runs all three HTTP tiers.
 
+## ZXSH orchestration controls
+
+`scripts/qualification-xsh.sh scripts/test-zxsh-drift.xsh` tests the
+Git-only threshold, exact text and JSON reports, selection drift, missing
+inputs and INT/TERM cleanup. The static check runs its Git-free policy; the
+offline checkout preparation runs the full controls before isolation.
+`scripts/qualification-xsh.sh scripts/test-zxsh-checked-output.xsh` tests
+14 byte and descriptor contracts, independent wrong-answer controls and signal
+status. The static check runs these with the pinned Rust runtime as well.
+
+The BPOZ-344 cutover removed two Python drivers and the old drift-only test:
+`rg --files scripts -g '*.py' | wc -l` counts 24 Python files, of which 20
+have `zxsh` in their paths. This is a file count, not a claim that the remaining
+parity, build, inventory or fixture dependency closure is Python-free.
+
 ## Inherited guards and dispositions
 
 - Every `if (b.pkg_hash.len != 0) return;` early return was removed from active

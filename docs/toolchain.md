@@ -9,7 +9,7 @@ source snapshots and relocated consumers can build offline.
 
 The launcher supports Darwin arm64, Linux x86_64 and Linux aarch64. It
 requires a POSIX shell, standard file utilities, tar with xz support and
-either `sha256sum` or `shasum`. It extracts archives into a writable
+`sha256sum`. It extracts archives into a writable
 `.work/toolchain/` directory.
 
 macOS native linking requires the macOS SDK from Xcode Command Line Tools.

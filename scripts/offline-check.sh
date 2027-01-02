@@ -4,9 +4,24 @@ cd "$(dirname "$0")/.."
 repo="$PWD"
 
 work="$repo/.work/tmp/offline"
+if [ -z "${BPOZ_DRIFT_XSH:-}" ]; then
+    BPOZ_DRIFT_XSH=$(scripts/qualification-xsh.sh --runtime-path)
+fi
+case "$BPOZ_DRIFT_XSH" in
+    "$work"/*) echo 'offline-check: runtime must not be inside the disposable offline directory' >&2; exit 1 ;;
+    /*) ;;
+    *) echo 'offline-check: BPOZ_DRIFT_XSH must be absolute' >&2; exit 1 ;;
+esac
+tests/gates/linux/qualification-runtime.sh verify tests/gates/linux/qualification.xsh-runtime.lock "$BPOZ_DRIFT_XSH"
 rm -rf "$work"
 mkdir -p "$work/sentinel" "$work/checkout" "$work/relocated" "$work/corrupt" \
     "$work/cache/checkout" "$work/cache/relocated"
+cp "$BPOZ_DRIFT_XSH" "$work/xsh"
+chmod 0555 "$work/xsh"
+tests/gates/linux/qualification-runtime.sh verify tests/gates/linux/qualification.xsh-runtime.lock "$work/xsh"
+BPOZ_DRIFT_XSH="$work/xsh"
+export BPOZ_DRIFT_XSH
+unset XSH_MODULE_PATH
 
 rg_exe=$(command -v rg)
 python_exe=$(command -v python3)
@@ -47,6 +62,8 @@ for dir in "$work/checkout" "$work/relocated"; do
         git init -q
         git -c user.email=offline-check@invalid -c user.name=offline-check add -A
         git -c user.email=offline-check@invalid -c user.name=offline-check commit -qm "offline snapshot"
+        mkdir -p .work/tmp
+        TMPDIR="$dir/.work/tmp" "$BPOZ_DRIFT_XSH" scripts/test-zxsh-drift.xsh
     )
 done
 tar -xf "$snapshot" -C "$work/corrupt"
@@ -62,7 +79,8 @@ run_checkout() {
         export PATH
         ZIG_GLOBAL_CACHE_DIR="$cache/global"
         ZIG_LOCAL_CACHE_DIR="$cache/local"
-        export ZIG_GLOBAL_CACHE_DIR ZIG_LOCAL_CACHE_DIR
+        TMPDIR="$dir/.work/tmp"
+        export ZIG_GLOBAL_CACHE_DIR ZIG_LOCAL_CACHE_DIR TMPDIR
         unset ZIG_LIB_DIR ZIG_EXE || true
 
         # Seatbelt masks setuid, setgid and sticky bits on chmod unless this
