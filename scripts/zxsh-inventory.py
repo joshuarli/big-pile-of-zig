@@ -43,8 +43,7 @@ the target revision and recording the build and toolchain environment. delta.tsv
 needs the output of `XSH_ORACLE_REVISION=TARGET scripts/xsh-oracle.sh check`
 passed with --replay.
 
-usage: zxsh-inventory.py --compare-events FIRST.jsonl SECOND.jsonl
-       zxsh-inventory.py [--target REVISION] [--xsht XSHT [--linux-events EVENTS.jsonl | --macos-events EVENTS.jsonl]
+usage: zxsh-inventory.py [--target REVISION] [--xsht XSHT [--linux-events EVENTS.jsonl | --macos-events EVENTS.jsonl]
                           [--reference-provenance JSON]] [--replay LOG]
 example: python3 -I scripts/zxsh-inventory.py \\
              --xsht .work/tmp/xsh-oracle/rev-REV/target/x86_64-unknown-linux-musl/verification/xsht \\
@@ -196,17 +195,6 @@ def native_outcomes(events: Path) -> tuple[dict[str, str], dict]:
             or labels != Counter(finished['counts']) or set(labels) - {'passed', 'failed', 'skipped', 'timed_out'}):
         raise ValueError(f'{events} is not a complete run')
     return outcomes, finished
-
-
-def compare_events(first: Path, second: Path) -> int:
-    """Prints each case on which two complete runs differ; the number of them."""
-    (left, _), (right, finished) = native_outcomes(first), native_outcomes(second)
-    differ = [case for case in sorted(left.keys() | right.keys()) if left.get(case) != right.get(case)]
-    for case in differ:
-        print(f'{case}\n  {left.get(case, "not selected")}\n  {right.get(case, "not selected")}')
-    counts = ', '.join(f'{count} {label}' for label, count in finished['counts'].items() if count)
-    print(f'zxsh-inventory: {len(left)} and {len(right)} cases ({counts}), {len(differ)} differ')
-    return len(differ)
 
 
 def native_inventory(xsht: Path, worktree: Path, events: Path, scope: NativeScope, provenance: dict | None = None) -> Path:
@@ -479,8 +467,6 @@ def main() -> int:
     events = parser.add_mutually_exclusive_group()
     events.add_argument('--macos-events', type=Path, help='events of a complete native Darwin run at the target')
     events.add_argument('--linux-events', type=Path, help='events of a complete native Linux musl run at the target')
-    parser.add_argument('--compare-events', type=Path, nargs=2, metavar=('FIRST', 'SECOND'),
-                        help='compare two complete native runs and exit: 0 when every outcome and reason agrees, 1 otherwise')
     parser.add_argument('--target', metavar='REVISION',
                         help='write the native inventory of a revision that is being qualified, beside the pinned one, and nothing else')
     parser.add_argument('--replay', type=Path, help='xsh-oracle.sh check output at the target')
@@ -496,8 +482,6 @@ def main() -> int:
         parser.error('--target needs --linux-events')
     target = options.target or json.loads((COMPAT / 'pins.json').read_text(encoding='utf-8'))['target']
     try:
-        if options.compare_events is not None:
-            return int(compare_events(*options.compare_events) != 0)
         if options.restore_linux_reference:
             if any((options.xsht, options.replay, options.reference_provenance)):
                 parser.error('--restore-linux-reference cannot regenerate inventory')

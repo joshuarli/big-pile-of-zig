@@ -24,7 +24,7 @@ const entities = @import("entities.zig");
 const Tokenizer = @This();
 
 /// One token, as the standard defines them. Character tokens arrive in runs,
-/// as `text`; two `text` tokens in a row are one run split by the input.
+/// as `text`; adjacent `text` tokens form one run.
 pub const Token = union(enum) {
     doctype: Doctype,
     start_tag: Tag,
@@ -274,7 +274,7 @@ const eof: u21 = 0x1F_FFFF;
 const replacement: u21 = 0xFFFD;
 
 /// The result of one state machine step.
-const Progress = enum { more, need_input };
+const Progress = enum { more, need_input, emit_text };
 
 /// The most parse errors one step can report: an input stream error, then a
 /// missing attribute value and the two end tag errors when it ends a tag.
@@ -433,7 +433,7 @@ pub fn next(self: *Tokenizer) Allocator.Error!?Token {
         if (self.options.errors == .collect) {
             try self.errors.ensureUnusedCapacity(self.gpa, max_errors_per_step);
         }
-        if (try self.step() == .need_input) break;
+        if (try self.step() != .more) break;
     }
     if (self.text.items.len != 0) {
         self.returned = .text;
@@ -1450,6 +1450,9 @@ fn markupDeclarationOpen(self: *Tokenizer) Allocator.Error!Progress {
     }
     const cdata = self.lookahead("[CDATA[", .sensitive) orelse return .need_input;
     if (cdata == .yes) {
+        // Processing the preceding text can change the adjusted current node.
+        // Let tree construction update the CDATA mode before we consume `[CDATA[`.
+        if (self.text.items.len != 0) return .emit_text;
         if (self.cdata == .foreign) {
             self.advanceAscii(7);
             self.state = .cdata_section;
@@ -1465,7 +1468,7 @@ fn markupDeclarationOpen(self: *Tokenizer) Allocator.Error!Progress {
     }
     // Look at the next character first, so its input stream errors come
     // before this one, which is reported at the same position.
-    _ = self.peek();
+    _ = self.peek() orelse return .need_input;
     self.fail(.incorrectly_opened_comment);
     try self.newComment("");
     self.state = .bogus_comment;
@@ -2241,4 +2244,20 @@ test "a token split across feeds waits for the rest" {
     tokenizer.finish();
     try testing.expectEqual(.eof, try tokenizer.next());
     try testing.expectEqual(.eof, try tokenizer.next());
+}
+
+test "the input error after <! precedes the comment error at every split" {
+    const input = "<!\u{FDD0}>";
+    for (0..input.len) |cut| {
+        var tokenizer: Tokenizer = .init(testing.allocator, .{ .errors = .collect });
+        defer tokenizer.deinit();
+        try tokenizer.feed(input[0..cut]);
+        try testing.expectEqual(null, try tokenizer.next());
+        try tokenizer.feed(input[cut..]);
+        try testing.expectEqualStrings("\u{FDD0}", (try tokenizer.next()).?.comment);
+        try testing.expectEqualSlices(ParseError, &.{
+            .{ .code = .noncharacter_in_input_stream, .line = 1, .column = 3 },
+            .{ .code = .incorrectly_opened_comment, .line = 1, .column = 3 },
+        }, tokenizer.errors.items);
+    }
 }

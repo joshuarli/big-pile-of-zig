@@ -1942,8 +1942,10 @@ fn globRecursiveWalk(
         };
     }
 
-    var dir_walker = walker.DefaultWalker.init(allocator, io, start_dir, walker_config) catch |err| {
-        return if (err == error.Aborted) error.Aborted else {};
+    var dir_walker = walker.DefaultWalker.init(allocator, io, start_dir, walker_config) catch |err| switch (err) {
+        error.Aborted => return error.Aborted,
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return,
     };
     defer dir_walker.deinit();
 
@@ -1984,7 +1986,7 @@ fn globRecursiveWalk(
         return;
     }
 
-    while (dir_walker.next() catch null) |entry| {
+    while (try dir_walker.next()) |entry| {
         const is_dir = entry.kind == .directory;
         if (is_dir and !info.directories_only) continue;
 
