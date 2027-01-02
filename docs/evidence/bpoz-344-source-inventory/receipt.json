@@ -1,0 +1,97 @@
+{
+  "bpoz_base": "7a091b2c1ef55f1330291661565b3791ab18abe8",
+  "bpoz_tree": "ecc7d0b7fb6b3c86912419c1ad5d56a2a56cea2f",
+  "controls": {
+    "both_runtime_native_tests": "passed",
+    "check": "passed",
+    "fixture_core": 4,
+    "fixture_files": 21,
+    "fixture_snippets": 5,
+    "lint": "passed",
+    "orphan_git": false,
+    "partial_output_on_tested_input_failures": false,
+    "rejection_controls": 6,
+    "signal_controls": 2,
+    "signals": {
+      "INT": 2,
+      "TERM": 15
+    },
+    "signals_reraised": true
+  },
+  "files": {
+    "core.tsv": {
+      "committed_rows": 257,
+      "current_main_sha256": "00a470e7b4c22f6f6b88ebe8ca126b499ab26525a9f074ac2bdad664eaaa3dd9",
+      "generated_rows": 257,
+      "preexisting_drift": {
+        "added_rows": 0,
+        "removed_rows": 0
+      },
+      "python_reference_sha256": "00a470e7b4c22f6f6b88ebe8ca126b499ab26525a9f074ac2bdad664eaaa3dd9",
+      "xsh_candidate_sha256": "00a470e7b4c22f6f6b88ebe8ca126b499ab26525a9f074ac2bdad664eaaa3dd9"
+    },
+    "files.tsv": {
+      "committed_rows": 3630,
+      "current_main_sha256": "052900e1f46f719c6052405f736a0f5223a61c90d7a52a9ae655f3a8613566b9",
+      "generated_rows": 3881,
+      "preexisting_drift": {
+        "added_rows": 252,
+        "removed_rows": 1
+      },
+      "python_reference_sha256": "1da6ea43964fd25885a2b6b677a5d9c2b651c3f5c7924dcd779c8d3ef42e2a1c",
+      "xsh_candidate_sha256": "1da6ea43964fd25885a2b6b677a5d9c2b651c3f5c7924dcd779c8d3ef42e2a1c"
+    },
+    "snippets.tsv": {
+      "committed_rows": 286,
+      "current_main_sha256": "07dd1a21b6e0c918a4ef1b832450cdf36140cec2dfa5dc424d9c8fe83c53803b",
+      "generated_rows": 291,
+      "preexisting_drift": {
+        "added_rows": 5,
+        "removed_rows": 0
+      },
+      "python_reference_sha256": "7e178cf3ada447c0e8684c33458c6fc7a2bae6ba0ddbc59b9c993c8392a0b355",
+      "xsh_candidate_sha256": "7e178cf3ada447c0e8684c33458c6fc7a2bae6ba0ddbc59b9c993c8392a0b355"
+    }
+  },
+  "logs": {
+    "check.log": "95d43d14478f57da52a8bd8b312b5ba1f87d2ffca67e2ba291dbac8f95d78cc4",
+    "lint.log": "1b582285c26be42af1f7e22e34cfcae914d9c168d0db3d57dbde14ba696131ff",
+    "native-b293.log": "c61d0df7654007f92aead310de87bac9aa555936a6f1e165cc830fe62ec298a7",
+    "native-work-xsh.log": "c61d0df7654007f92aead310de87bac9aa555936a6f1e165cc830fe62ec298a7",
+    "python-pinned.log": "298af6dc52a49415ab70de615959a2a97e4515b5dc1368b3a7621d0498189f43",
+    "xsh-final-pinned.log": "e5533b13299e568e8f908b724d391e44feaadbecd91f78e796ca4a3c8f2859dd",
+    "xsh-pinned.log": "651100afd530b9fa10d863bbce78931bf30e34c49356ee59a341a5f98c57b229",
+    "xsh-signal-pinned.log": "7a339f61eff6214d33e97e6908bb9495829d7f0cc4179d000d9ef0c231abaa27"
+  },
+  "native_inventory_unchanged": {
+    "protected": 17774,
+    "ref_blob": "b5f45051eeedbee20fa6068af67b32e9cb25efe5",
+    "selected": 18939,
+    "tests_sha256": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d"
+  },
+  "patch_sha256": "73fb3fad5f695074efb05f2ce5c9fa7e8975010df4b1eac140ffaac758124373",
+  "python_oracle": {
+    "blob": "0eb2d309f45c1acfa19a3e8c1d9e39ed7560a043",
+    "native_helper_blob": "d8cb9851ad45dbe15736bcd62c10c48e96cf7ab5",
+    "native_helper_sha256": "762a59be1f55b5d2b72e375329b8c311a8121c3c88647be4c2d60c6d479f9511",
+    "sha256": "d5c9cc5a1b7fbc264c922dce7e0e9d284148de12260ad5ab8f693f5912eff7ea"
+  },
+  "qualification": "source-only prototype, no caller switch, old Python retained; local run times observational and not matched-product benchmark",
+  "runtimes": {
+    "b293-xsh": {
+      "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc"
+    },
+    "work-xsh": {
+      "sha256": "e5aba37fe0a5d0673f47422f4be63c1d586c615d1b9896cdec93ffca3526fc69",
+      "version": "9dd90cb10f2abd04420fc06fe99a5418b279f99a"
+    }
+  },
+  "scope": "BPOZ-344 source-only generator staging; no native qualification or promotion",
+  "script_sha256": {
+    "test-zxsh-source-inventory.xsh": "34d51814acb34f75b41842655ff182707efa186ce3fa9b4d08b5465e0319e878",
+    "zxsh-source-inventory.xsh": "f7b0a4979ea1338dd8052aa832f6d528c381541e83e48e6dffc364e165c01bca"
+  },
+  "xsh_reference_commit": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "xsh_reference_tree": "0bc50ffddcef2dda4f770373a394a0fd36e72438"
+}

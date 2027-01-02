@@ -1,0 +1,7 @@
+zxsh-inventory: files.tsv: 3881 rows
+zxsh-inventory: snippets.tsv: 291 rows
+zxsh-inventory: core.tsv: 257 rows
+
+real	0m15.588s
+user	0m7.737s
+sys	0m7.371s
