@@ -29,6 +29,7 @@ const bit_set = std.bit_set;
 const Match = @import("Match.zig");
 const Options = @import("Options.zig");
 const MatchKind = Options.MatchKind;
+const Prefilter = @import("Prefilter.zig");
 const Searcher = @import("search.zig").Searcher;
 const Tables = @import("tables.zig").Tables;
 
@@ -419,7 +420,11 @@ pub fn Matcher(comptime patterns: []const []const u8, comptime options: Options)
     };
 
     const TablesImpl = Tables(NodeIndex, Mask);
-    const Search = Searcher(TablesImpl);
+    const prefilter = if (options.prefilter)
+        Prefilter.init(patterns, options.ascii_case_insensitive)
+    else
+        Prefilter.init(&.{}, false);
+    const Search = Searcher(TablesImpl, prefilter.enabled());
 
     return struct {
         const tables: TablesImpl = .{
@@ -434,6 +439,7 @@ pub fn Matcher(comptime patterns: []const []const u8, comptime options: Options)
             .alphabet = &alphabet_bytes,
             .root = &root_next,
             .pattern_lens = &pattern_lens,
+            .prefilter = prefilter,
             .match_kind = options.match_kind,
             .no_id = no_id,
             .none = none,
@@ -839,6 +845,43 @@ test "the state machine can be driven by hand" {
     try testing.expectEqual(0, first.pattern);
     try testing.expectEqual(0, first.start);
     try testing.expectEqual(3, first.end);
+}
+
+test "comptime Teddy search and 64 case-insensitive patterns" {
+    const Teddy = Matcher(&.{ "alpha", "beta", "gamma", "delta", "epsilon" }, .{});
+    const match = comptime Teddy.find("xxxxxxxxxxxxxxxxxxxxxxxxdelta").?;
+    try testing.expectEqual(@as(u32, 3), match.pattern);
+    try testing.expectEqual(@as(usize, 24), match.start);
+    try testing.expectEqual(@as(usize, 29), match.end);
+
+    const storage = comptime blk: {
+        var out: [64][4]u8 = undefined;
+        for (&out, 0..) |*bytes, i| {
+            bytes.* = .{
+                'a' + @as(u8, @intCast(i / 26)),
+                'a' + @as(u8, @intCast(i % 26)),
+                'x',
+                'y',
+            };
+        }
+        break :blk out;
+    };
+    const patterns = comptime blk: {
+        var out: [64][]const u8 = undefined;
+        for (&out, &storage) |*pattern, *bytes| pattern.* = bytes;
+        break :blk out;
+    };
+    const M = Matcher(&patterns, .{ .ascii_case_insensitive = true });
+    try testing.expectEqual(@as(u32, 63), M.find("CLXY").?.pattern);
+    try testing.expect(M.find("____") == null);
+}
+
+test "prefilter can be disabled" {
+    const M = Matcher(&.{ "alpha", "beta", "gamma", "delta", "epsilon" }, .{
+        .prefilter = false,
+    });
+    try testing.expectEqual(@as(usize, 2), M.find("xxdelta").?.start);
+    try testing.expect(M.find("xxxxxxxxxxxxxxxxxxxxxxxx") == null);
 }
 
 test "memory usage is the table and nothing else" {

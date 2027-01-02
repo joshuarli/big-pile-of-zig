@@ -38,13 +38,13 @@ while (it.next()) |m| {
 - [Inspect an automaton](https://baskingspot.dev/aho-corasick/#inspect-an-automaton): `just viz` prints the trie, a walk, and a libvaxis view.
 - [Design](https://baskingspot.dev/aho-corasick/#design): the compact tables, the failure and output links, and the one searcher both forms share.
 - [Performance](https://baskingspot.dev/aho-corasick/#performance): what the comptime build costs, and the memory the runtime automaton uses.
+- For small pattern sets, a SIMD prefilter skips possible nonmatch bytes on the start state. Match verification still uses the automaton. Set `Options.prefilter` to `false` to use the ordinary loop.
 
 Not implemented:
 
 - Unicode case folding. `ascii_case_insensitive` folds ASCII letters only.
 - `Input` spans and anchored search. A search takes the whole `[]const u8`.
 - A streaming iterator that carries state across chunks. The raw state machine is exposed.
-- A prefilter or a full-DFA mode. A transition miss walks the failure links.
 - A two-dimensional graph. The TUI shows the trie as an indented list.
 
 ## Install
@@ -75,7 +75,7 @@ separate package, because libvaxis requires 0.17.
 - The [API reference](https://baskingspot.dev/aho-corasick/api/) documents every symbol.
 - [`examples/`](examples/README.md) has a complete scanner over the runtime automaton.
 - [`bench/README.md`](bench/README.md) has the dictionary, the haystacks, and the local baseline.
-- [`THIRD_PARTY.md`](THIRD_PARTY.md) records the Rust crate the API follows.
+- [`THIRD_PARTY.md`](THIRD_PARTY.md) records the Rust crates whose API and SIMD prefilter designs this follows.
 
 ## Work on it
 

@@ -5,6 +5,7 @@
 //! Sharing the field names lets one searcher work on both.
 
 const Options = @import("Options.zig");
+const Prefilter = @import("Prefilter.zig");
 
 pub fn Tables(comptime State: type, comptime Mask: type) type {
     return struct {
@@ -36,6 +37,8 @@ pub fn Tables(comptime State: type, comptime Mask: type) type {
         root: []const State,
         /// The length of each pattern, indexed by pattern id.
         pattern_lens: []const u32,
+        /// Candidate search used only at the start state.
+        prefilter: Prefilter,
         match_kind: Options.MatchKind,
         no_id: u32,
         none: State,
