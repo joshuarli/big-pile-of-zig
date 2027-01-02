@@ -403,7 +403,7 @@
           "commits": [
             "6ba2449b6d87af5d2275b788a4b3fec34e27c5ce"
           ],
-          "note": "DecodingReader backpressure and short-limit controls only, proved 3/6 to 6/6 on #263. EncodingWriter changes remain separate."
+          "note": "DecodingReader backpressure and short-limit controls (3/6 to 6/6, #263); EncodingWriter terminal state, preserving-rebase failures and short capacity (2/6 to 6/6), plus UTF-8 zero-capacity fatal/prefix handling (3/5 to 5/5). Matched Zig 0.17.1 native Linux AMD64 musl Debug; combined reader/writer 12/12. Source blobs: io fe2ba44ef812726ff55e7e8f5c7ee605dae2e44b, utf8 89fe7ee0faf5224b82be625cd75d4b87e04347d2. Combined receipt SHA256 cf87cd67755584fe5faf2712377857e01af3c61129a4ee043a0c6995d3f36d7f; full ordinary qualification pending."
         },
         {
           "name": "text",

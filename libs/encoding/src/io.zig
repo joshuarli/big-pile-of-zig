@@ -194,7 +194,7 @@ pub fn EncodingWriter(comptime E: type) type {
                 .output = output,
                 .encoder = encoder,
                 .interface = .{
-                    .vtable = &.{ .drain = drain, .flush = flush },
+                    .vtable = &.{ .drain = drain, .flush = flush, .rebase = rebase },
                     .buffer = buffer,
                 },
             };
@@ -204,13 +204,14 @@ pub fn EncodingWriter(comptime E: type) type {
         /// encoder's last bytes to `output`. Does not flush `output`. The
         /// writer fails every call after.
         pub fn end(self: *Self) Writer.Error!void {
-            defer self.interface = .failing;
+            defer self.interface = dead;
+            if (self.interface.vtable == dead.vtable) return error.WriteFailed;
             try self.encode(self.interface.buffered(), true);
         }
 
         fn drain(w: *Writer, data: []const []const u8, splat: usize) Writer.Error!usize {
             const self: *Self = @alignCast(@fieldParentPtr("interface", w));
-            errdefer w.* = .failing;
+            errdefer w.* = dead;
             try self.encode(w.buffered(), false);
             w.end = 0;
             // Small writes go to the buffer, to be encoded with the next
@@ -228,17 +229,23 @@ pub fn EncodingWriter(comptime E: type) type {
 
         fn flush(w: *Writer) Writer.Error!void {
             const self: *Self = @alignCast(@fieldParentPtr("interface", w));
-            errdefer w.* = .failing;
+            errdefer w.* = dead;
             try self.encode(w.buffered(), false);
             w.end = 0;
+        }
+
+        fn rebase(w: *Writer, preserve: usize, capacity: usize) Writer.Error!void {
+            // `defaultRebase` moves `w.end` after `drain` fails.
+            errdefer w.* = dead;
+            return Writer.defaultRebase(w, preserve, capacity);
         }
 
         fn encode(self: *Self, src: []const u8, last: bool) Writer.Error!void {
             var rest = src;
             while (true) {
-                const direct = self.output.buffer.len >= codec.max_ncr_len;
+                const direct = self.output.unusedCapacityLen() >= codec.max_ncr_len;
                 var tmp: [64]u8 = undefined;
-                const dst = if (direct) try self.output.writableSliceGreedy(codec.max_ncr_len) else &tmp;
+                const dst = if (direct) self.output.unusedCapacitySlice() else &tmp;
                 const r = self.encoder.encodeFromUtf8(rest, dst, last);
                 if (direct) self.output.advance(r.written) else try self.output.writeAll(tmp[0..r.written]);
                 rest = rest[r.read..];
@@ -254,6 +261,18 @@ pub fn EncodingWriter(comptime E: type) type {
             }
         }
     };
+}
+
+/// An `EncodingWriter`'s interface once it has ended or failed. Unlike
+/// `Writer.failing`, its `flush` fails too.
+const dead: Writer = .{
+    .vtable = &.{ .drain = Writer.failingDrain, .flush = deadFlush, .rebase = Writer.failingRebase },
+    .buffer = &.{},
+};
+
+fn deadFlush(w: *Writer) Writer.Error!void {
+    _ = w;
+    return error.WriteFailed;
 }
 
 const testing = std.testing;
@@ -415,4 +434,49 @@ test "EncodingWriter: a character cut off at the end, and fatal mode" {
     try testing.expectError(error.WriteFailed, f.interface.flush());
     try testing.expectEqualStrings("ab", fw.buffered());
     try testing.expectEqual(EncodingWriter(Encoder).Unmappable{ .code_point = 0x100, .end = 4 }, f.unmappable.?);
+}
+
+test "EncodingWriter refuses every call after successful end" {
+    var out: [16]u8 = undefined;
+    var fw: Writer = .fixed(&out);
+    var ew: EncodingWriter(Encoder) = .init(&fw, .init(.windows_1252, .{}), &.{});
+    try ew.interface.writeAll("abc");
+    try ew.end();
+    try testing.expectEqualStrings("abc", fw.buffered());
+    try testing.expectError(error.WriteFailed, ew.interface.flush());
+    try testing.expectError(error.WriteFailed, ew.end());
+    try testing.expectError(error.WriteFailed, ew.interface.writeAll("x"));
+    try testing.expectEqualStrings("abc", fw.buffered());
+}
+
+test "EncodingWriter emits into just enough fixed capacity" {
+    var out: [12]u8 = undefined;
+    var fw: Writer = .fixed(&out);
+    try fw.writeAll("0123456789");
+    var ew: EncodingWriter(Encoder) = .init(&fw, .init(.windows_1252, .{}), &.{});
+    try ew.interface.writeAll("xy");
+    try ew.end();
+    try testing.expectEqualStrings("0123456789xy", fw.buffered());
+}
+
+test "EncodingWriter rebase failure does not resurrect its buffer" {
+    var sink: Writer = .failing;
+    var input: [4]u8 = undefined;
+    var ew: EncodingWriter(Encoder) = .init(&sink, .init(.windows_1252, .{}), &input);
+    try ew.interface.writeAll("abcd");
+    try testing.expectError(error.WriteFailed, ew.interface.writableSliceGreedyPreserve(2, 2));
+    try testing.expectEqual(@as(usize, 0), ew.interface.end);
+    try testing.expectEqual(@as(usize, 0), ew.interface.buffer.len);
+    try testing.expectError(error.WriteFailed, ew.interface.flush());
+    try testing.expectError(error.WriteFailed, ew.end());
+}
+
+test "EncodingWriter refuses end and flush after sink failure" {
+    var sink: Writer = .failing;
+    var input: [4]u8 = undefined;
+    var ew: EncodingWriter(Encoder) = .init(&sink, .init(.windows_1252, .{}), &input);
+    try ew.interface.writeAll("abc");
+    try testing.expectError(error.WriteFailed, ew.interface.flush());
+    try testing.expectError(error.WriteFailed, ew.end());
+    try testing.expectError(error.WriteFailed, ew.interface.writeAll("x"));
 }
