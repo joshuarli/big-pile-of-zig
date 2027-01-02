@@ -775,9 +775,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
         while (true) {
             // Process entries from current buffer
             while (self.getdents_offset < self.getdents_len) {
-                if (try self.parseNextEntry()) |entry| {
-                    return entry;
-                }
+                if (try self.parseNextEntry()) return self.current_entry;
             }
             if (!(try self.refill())) return null;
         }
@@ -1398,12 +1396,12 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
         return kind;
     }
 
-    fn parseNextEntry(self: *RecursiveGetdents64Walker) Allocator.Error!?Entry {
-        const raw = self.parseRaw() orelse return null;
+    fn parseNextEntry(self: *RecursiveGetdents64Walker) Allocator.Error!bool {
+        const raw = self.parseRaw() orelse return false;
         const name = raw.name;
 
         // Unified filtering for ".", "..", and hidden files
-        if (shouldSkipEntry(name, self.config.hidden)) return null;
+        if (shouldSkipEntry(name, self.config.hidden)) return false;
 
         var kind: EntryKind = switch (raw.d_type) {
             DT_REG => .file,
@@ -1414,7 +1412,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
 
         // Build path for this entry
         const path_start = self.path_len;
-        if (!appendNameToPath(&self.path_buffer, &self.path_len, name)) return null;
+        if (!appendNameToPath(&self.path_buffer, &self.path_len, name)) return false;
         const name_in_path_start = self.path_len - name.len;
         defer self.path_len = path_start;
 
@@ -1427,7 +1425,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
             .kind = kind,
         };
 
-        return self.current_entry;
+        return true;
     }
 };
 
