@@ -140,4 +140,12 @@ pub fn build(b: *std.Build) void {
         const selected = b.addTest(.{ .root_module = tests.root_module, .filters = &.{filter} });
         focused.dependOn(&b.addRunArtifact(selected).step);
     }
+
+    const scalar_plan_proof = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("src/scalar_plan_verified_test.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = imports,
+    }), .filters = &.{"scalar tracelet"} });
+    b.step("test-scalar-plan", "Run source proofs for the experimental scalar recognizer").dependOn(&b.addRunArtifact(scalar_plan_proof).step);
 }
