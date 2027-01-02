@@ -5,6 +5,12 @@ All notable changes to aho-corasick are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Small pattern sets now use a SIMD prefilter in `Matcher`, `Automaton`, and
+  `Dfa`, including with `ascii_case_insensitive`; match results are unchanged.
+  Set `Options.prefilter` to `false` to use the ordinary automaton loop.
+
 ## [0.1.0] - 2026-11-23
 
 ### Added

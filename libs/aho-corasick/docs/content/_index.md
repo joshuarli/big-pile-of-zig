@@ -423,9 +423,11 @@ lookup and a short failure walk; the walk is O(1) for most inputs and O(depth)
 in the worst case. Measure your own dictionary and haystack before depending on
 a number. `just bench` runs the local suite, and
 [`bench/README.md`](https://github.com/baskingspot/aho-corasick/blob/main/bench/README.md)
-records the method and the baseline. The [dense DFA](#the-dense-dfa) is the
-speed option for the runtime form; the [dense DFA](#the-dense-dfa) chapter has
-the build and memory trade.
+records the method and the baseline. Small pattern sets use a SIMD prefilter
+at the start state; the automaton still verifies every candidate. Set
+`Options.prefilter` to `false` to disable it. The [dense DFA](#the-dense-dfa)
+precomputes transitions for the runtime form; its chapter has the build and
+memory trade.
 
 # Limits
 
@@ -439,7 +441,5 @@ the build and memory trade.
 - There is no streaming iterator that carries state across chunks. The raw
   state machine is exposed as `nextState`, `isMatchState`, `firstMatch`, and
   `matchesAt`, so a caller can build one.
-- There is no prefilter and no full-DFA mode. The automaton walks failure links
-  on a transition miss.
 - The TUI shows the trie as an indented list. It does not draw a
   two-dimensional graph.

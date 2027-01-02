@@ -17,6 +17,7 @@ const Match = @import("Match.zig");
 const Matcher = @import("matcher.zig").Matcher;
 const Options = @import("Options.zig");
 const MatchKind = Options.MatchKind;
+const Prefilter = @import("Prefilter.zig");
 const Searcher = @import("search.zig").Searcher;
 const Tables = @import("tables.zig").Tables;
 
@@ -31,7 +32,7 @@ pub const State = u32;
 pub const start_state: State = 0;
 const Mask = bit_set.Integer(256);
 const TablesImpl = Tables(State, Mask);
-const Search = Searcher(TablesImpl);
+const Search = Searcher(TablesImpl, null);
 
 pub const Error = error{
     NoPatterns,
@@ -268,6 +269,10 @@ pub fn init(
         .alphabet = alphabet_bytes,
         .root = root,
         .pattern_lens = pattern_lens,
+        .prefilter = if (options.prefilter)
+            Prefilter.init(patterns, options.ascii_case_insensitive)
+        else
+            Prefilter.init(&.{}, false),
         .match_kind = options.match_kind,
         .no_id = no_id,
         .none = none,
@@ -431,10 +436,12 @@ pub const Dfa = struct {
         goto: []const u32,
         alphabet: []const u8,
         classes: [256]u16,
+        root: []const u32,
         own_id: []const u32,
         links: []const u32,
         depths: []const u16,
         pattern_lens: []const u32,
+        prefilter: Prefilter,
         match_kind: MatchKind,
         no_id: u32,
         none: u32,
@@ -462,7 +469,7 @@ pub const Dfa = struct {
         }
     };
 
-    const DfaSearch = Searcher(DfaTables);
+    const DfaSearch = Searcher(DfaTables, null);
 
     nfa: Automaton,
     goto: []u32,
@@ -490,10 +497,12 @@ pub const Dfa = struct {
             .goto = goto,
             .alphabet = alphabet_bytes,
             .classes = nfa.tables.classes,
+            .root = nfa.tables.root,
             .own_id = nfa.tables.own_id,
             .links = nfa.tables.links,
             .depths = nfa.tables.depths,
             .pattern_lens = nfa.tables.pattern_lens,
+            .prefilter = nfa.tables.prefilter,
             .match_kind = nfa.tables.match_kind,
             .no_id = nfa.tables.no_id,
             .none = nfa.tables.none,
