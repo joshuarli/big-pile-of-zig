@@ -184,6 +184,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
             return 0;
         }
     }
+    if (std.mem.eql(u8, command, "module-graph")) return @import("xsht_module_graph.zig").run(arena, io, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "api")) return @import("xsht_api.zig").run(arena, io, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "guide")) return @import("xsht_guide.zig").run(arena, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "grammar")) return xsht_reference.grammar(arena, &out.interface, &err.interface, args);

@@ -216,7 +216,10 @@ fn openLinux(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.mo
         .dir => flags.DIRECTORY = true,
         .dir_anchor => flags = .{ .PATH = true, .DIRECTORY = true, .CLOEXEC = true },
     }
-    const resolve = resolveFlags(no_symlinks);
+    return openLinuxFlags(dirfd, path, flags, mode, resolveFlags(no_symlinks), code_out);
+}
+
+fn openLinuxFlags(dirfd: posix.fd_t, path: []const u8, flags: posix.O, mode: posix.mode_t, resolve: u64, code_out: ?*posix.E) ConfineError!posix.fd_t {
     const bits: u32 = @bitCast(flags);
     var how = OpenHow{ .flags = bits, .mode = mode, .resolve = resolve };
     const path_z = posix.toPosixPath(path) catch {
@@ -244,6 +247,91 @@ fn openLinux(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.mo
         if (code_out) |out| out.* = code;
         return errno(code);
     }
+}
+
+/// Strictly regular read-only acquisition. The Linux O_PATH open resolves
+/// through the same kernel-bounded lookup without opening a device or FIFO
+/// for I/O. No ambient pathname is reopened after checking its type.
+/// Other systems (and kernels without the needed proc descriptor support)
+/// fail closed; the older observation APIs are unchanged.
+pub const RegularOpenError = ConfineError || error{ NotRegular, RegularOpenUnavailable, IdentityChanged, MetadataUnavailable };
+
+const sysstat = @import("sysstat.zig");
+
+fn sameRegular(a: sysstat.Raw, b: sysstat.Raw) bool {
+    return a.mode & posix.S.IFMT == posix.S.IFREG and b.mode & posix.S.IFMT == posix.S.IFREG and
+        a.device == b.device and a.inode == b.inode;
+}
+
+fn closeFd(fd: posix.fd_t) void {
+    _ = posix.system.close(fd);
+}
+
+const PinnedRegular = struct {
+    fd: posix.fd_t,
+    stat: sysstat.Raw,
+
+    fn close(self: PinnedRegular) void {
+        closeFd(self.fd);
+    }
+};
+
+fn pinRegular(dirfd: posix.fd_t, path: []const u8) RegularOpenError!PinnedRegular {
+    if (comptime builtin.os.tag != .linux or @sizeOf(c_long) != 8) return error.RegularOpenUnavailable;
+    try validate(path);
+    const pin = try openLinuxFlags(dirfd, path, .{ .PATH = true, .CLOEXEC = true }, 0, resolveFlags(false), null);
+    errdefer closeFd(pin);
+    const stat = sysstat.fromFd(pin) catch return error.MetadataUnavailable;
+    if (stat.mode & posix.S.IFMT == posix.S.IFDIR) return error.IsDir;
+    if (stat.mode & posix.S.IFMT != posix.S.IFREG) return error.NotRegular;
+    return .{ .fd = pin, .stat = stat };
+}
+
+// Authenticate the proc mount and pin its own process fd directory before
+// following the generated numeric descriptor link. This is the same Linux
+// descriptor pattern used by ordinary-file image initialization; it never
+// follows a user-supplied proc link or reopens the source path.
+const StatFs = extern struct { f_type: c_long, rest: [15]c_long };
+extern "c" fn fstatfs(fd: c_int, stats: *StatFs) c_int;
+const proc_magic: c_long = 0x9fa0;
+
+fn openOwnProcFdDir() RegularOpenError!posix.fd_t {
+    if (comptime builtin.os.tag != .linux or @sizeOf(c_long) != 8) return error.RegularOpenUnavailable;
+    const flags: posix.O = .{ .PATH = true, .DIRECTORY = true, .NOFOLLOW = true, .CLOEXEC = true };
+    const root = rawOpenAt(posix.AT.FDCWD, "/proc", @bitCast(flags), 0, null) catch return error.RegularOpenUnavailable;
+    defer closeFd(root);
+    var fs: StatFs = undefined;
+    if (posix.errno(fstatfs(root, &fs)) != .SUCCESS or fs.f_type != proc_magic) return error.RegularOpenUnavailable;
+    return openLinuxFlags(root, "self/fd", .{ .PATH = true, .DIRECTORY = true, .CLOEXEC = true }, 0, RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS | RESOLVE_NO_XDEV, null) catch return error.RegularOpenUnavailable;
+}
+
+fn reopenRegular(pin: PinnedRegular) RegularOpenError!posix.fd_t {
+    if (comptime builtin.os.tag != .linux or @sizeOf(c_long) != 8) return error.RegularOpenUnavailable;
+    const current = sysstat.fromFd(pin.fd) catch return error.MetadataUnavailable;
+    if (!sameRegular(pin.stat, current)) return error.IdentityChanged;
+    const proc = try openOwnProcFdDir();
+    defer closeFd(proc);
+    var buffer: [32]u8 = undefined;
+    const name = std.mem.print(&buffer, "{d}", .{pin.fd}) catch unreachable;
+    const entry = sysstat.fromName(proc, name) catch return error.RegularOpenUnavailable;
+    if (entry.mode & posix.S.IFMT != posix.S.IFLNK) return error.RegularOpenUnavailable;
+    const path_flags: posix.O = .{ .PATH = true, .CLOEXEC = true };
+    const witness = rawOpenAt(proc, name, @bitCast(path_flags), 0, null) catch return error.RegularOpenUnavailable;
+    defer closeFd(witness);
+    const witness_stat = sysstat.fromFd(witness) catch return error.MetadataUnavailable;
+    if (!sameRegular(pin.stat, witness_stat)) return error.IdentityChanged;
+    const read_flags: posix.O = .{ .CLOEXEC = true, .NONBLOCK = true, .NOCTTY = true };
+    const fd = try rawOpenAt(proc, name, @bitCast(read_flags), 0, null);
+    errdefer closeFd(fd);
+    const opened = sysstat.fromFd(fd) catch return error.MetadataUnavailable;
+    if (!sameRegular(pin.stat, opened)) return error.IdentityChanged;
+    return fd;
+}
+
+pub fn openRegular(dirfd: posix.fd_t, path: []const u8) RegularOpenError!posix.fd_t {
+    const pin = try pinRegular(dirfd, path);
+    defer pin.close();
+    return reopenRegular(pin);
 }
 
 fn openDarwin(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.mode_t, no_symlinks: bool, code_out: ?*posix.E) ConfineError!posix.fd_t {
@@ -311,4 +399,52 @@ test "Linux openat2 resolve flags match the kernel UAPI" {
     const nofollow = resolveFlags(true);
     try std.testing.expectEqual(RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS | RESOLVE_NO_SYMLINKS, nofollow);
     try std.testing.expect(nofollow & RESOLVE_NO_XDEV == 0);
+}
+
+test "regular confined reopen uses a pinned inode after pathname replacement" {
+    if (comptime builtin.os.tag != .linux or @sizeOf(c_long) != 8) return error.SkipZigTest;
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    const root = try tmp.dir.realPathFileAlloc(io, ".", testing.allocator);
+    defer testing.allocator.free(root);
+    const dirfd = try openSearchableRoot(root);
+    defer closeFd(dirfd);
+    try tmp.dir.writeFile(io, .{ .sub_path = "original", .data = "old" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "replacement", .data = "new" });
+    try tmp.dir.createDir(io, "directory", .default_dir);
+    try tmp.dir.symLink(io, "original", "alias", .{});
+    try tmp.dir.symLink(io, "directory", "nonregular", .{});
+    try testing.expectError(error.IsDir, openRegular(dirfd, "nonregular"));
+    try testing.expectError(error.FileNotFound, openRegular(dirfd, "absent"));
+    try testing.expectError(error.BadPathName, openRegular(dirfd, "../outside"));
+    try tmp.dir.symLink(io, "../original", "directory/escape", .{});
+    const subdir = try openSearchable(dirfd, "directory");
+    defer closeFd(subdir);
+    try testing.expectError(error.AccessDenied, openRegular(subdir, "escape"));
+
+    const pin = try pinRegular(dirfd, "alias");
+    defer pin.close();
+    try tmp.dir.deleteFile(io, "alias");
+    try tmp.dir.symLink(io, "replacement", "alias", .{});
+    const old_fd = try reopenRegular(pin);
+    defer closeFd(old_fd);
+    const new_fd = try openRegular(dirfd, "alias");
+    defer closeFd(new_fd);
+    var old_buffer: [3]u8 = undefined;
+    var new_buffer: [3]u8 = undefined;
+    const old_file: std.Io.File = .{ .handle = old_fd, .flags = .{ .nonblocking = true } };
+    const new_file: std.Io.File = .{ .handle = new_fd, .flags = .{ .nonblocking = true } };
+    try testing.expectEqual(@as(usize, 3), try old_file.readPositionalAll(io, &old_buffer, 0));
+    try testing.expectEqual(@as(usize, 3), try new_file.readPositionalAll(io, &new_buffer, 0));
+    try testing.expectEqualStrings("old", &old_buffer);
+    try testing.expectEqualStrings("new", &new_buffer);
+    try testing.expect(!sameRegular(try sysstat.fromFd(old_fd), try sysstat.fromFd(new_fd)));
+    // Model nonregular descriptor metadata without opening any special file.
+    for ([_]u32{ posix.S.IFIFO, posix.S.IFCHR, posix.S.IFBLK, posix.S.IFSOCK, posix.S.IFDIR }) |kind| {
+        var fake = pin.stat;
+        fake.mode = kind;
+        try testing.expect(!sameRegular(pin.stat, fake));
+    }
 }
