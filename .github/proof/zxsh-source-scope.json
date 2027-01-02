@@ -1,0 +1,141 @@
+{
+  "schema": "bpoz.zxsh-source-scope.v1",
+  "reference": {
+    "artifact_id": 17962940897,
+    "artifact_sha256": "5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5",
+    "source": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "tree": "0bc50ffddcef2dda4f770373a394a0fd36e72438",
+    "verification_products_sha256": {
+      "xsh": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+      "xsh-test-helper": "dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1",
+      "xsht": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c"
+    }
+  },
+  "inventory_sha256": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d",
+  "passing_sha256": "8202142fce9b7e7a78f6aad4220d58d4d74c4c2d00be7c49fcd7e19af9556f6f",
+  "files": [
+    "tests/xsh/command-continuation.xsh",
+    "tests/xsh/parser-diagnostics.xsh",
+    "tests/xsh/parser-forms.xsh",
+    "tests/xsh/run-argv.xsh",
+    "tests/xsh/statement-propagation.xsh",
+    "tests/xsh/run.xsh",
+    "tests/xsh/stdlib/process.xsh",
+    "tests/xsh/stdlib/process_usage.xsh",
+    "tests/xsh/run-accept-stream-capture.xsh",
+    "tests/xsh/process-stream-ownership.xsh",
+    "tests/xsh/signal-hook-pipelines.xsh",
+    "tests/xsh/process-regrouped-cancel.xsh",
+    "tests/xsh/par-map-thread-limit.xsh"
+  ],
+  "total": 276,
+  "protected": 231,
+  "changed": {
+    "apps/zxsh/parity/cases/command-question-words.xsh": "ae8360a627615e059cf2a768deaff6fc282dd396",
+    "apps/zxsh/parity/cases/status-equality.xsh": "a194d68dc00726f206d165556a9146d61fee5584",
+    "apps/zxsh/parity/selection.tsv": "247803deba5553ea801687b95b5cee7c52dfff7d",
+    "apps/zxsh/src/eval.zig": "55bcf6ed330fcedaf9af1d3aafcf60c2d0479c49",
+    "apps/zxsh/src/parser.zig": "a7079061e0f1e578e78e98149759475132add982"
+  },
+  "direct": [
+    {
+      "id": "command-question-words",
+      "input": "apps/zxsh/parity/cases/command-question-words.xsh",
+      "blob": "ae8360a627615e059cf2a768deaff6fc282dd396",
+      "exit": 0,
+      "stdout_sha256": "945d5b5d094dc28a9175fca30c0330049aea46da277f2e68425ce51717b93c1a",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_base_difference": true
+    },
+    {
+      "id": "status-equality",
+      "input": "apps/zxsh/parity/cases/status-equality.xsh",
+      "blob": "a194d68dc00726f206d165556a9146d61fee5584",
+      "exit": 0,
+      "stdout_sha256": "c123c153fcc1e184beeb0047a235ea76cf588807e82648b253884c3ff851795e",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_base_difference": true
+    },
+    {
+      "id": "propagate-statement-call",
+      "input": "apps/zxsh/parity/cases/propagate-statement-call.xsh",
+      "blob": "878e6879f374d674cd1c97040a2d7cd064857c16",
+      "exit": 0,
+      "stdout_sha256": "040316eca5e77dbb2212c1efe8b81cb23bc67ce0ac8cb5c9d902d98bd45ddfa1",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_base_difference": false
+    },
+    {
+      "id": "propagate-value-call",
+      "input": "apps/zxsh/parity/cases/propagate-value-call.xsh",
+      "blob": "92f72212ea27480361a2bb29d8b1cde3ec07c32e",
+      "exit": 0,
+      "stdout_sha256": "040316eca5e77dbb2212c1efe8b81cb23bc67ce0ac8cb5c9d902d98bd45ddfa1",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_base_difference": false
+    },
+    {
+      "id": "proof-pipeline-success",
+      "input": "apps/zxsh/parity/cases/proof-pipeline-success.xsh",
+      "blob": "6adee28f32424a47d7d3f5eb4f900c5d06eab5a1",
+      "exit": 0,
+      "stdout_sha256": "20b0e4d78d0ac6b40386de16c18ab298000996e9cddb695c328188c8857ba891",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_base_difference": false
+    },
+    {
+      "id": "path-command",
+      "input": "apps/zxsh/parity/cases/path-command.xsh",
+      "blob": "bb97b12fe0826c82c22f156a17e13727423b464e",
+      "exit": 0,
+      "stdout_sha256": "f95217398892bcb2188d545e08cde0d265aaf8411b145d5d7486e00822b9e681",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_base_difference": false
+    },
+    {
+      "id": "bpoz171/raw-command-word",
+      "input": "apps/zxsh/parity/cases/bpoz171/raw-command-word.xsh",
+      "blob": "c03ec4900f4922efb81020fbce117bc0bdd2e8b1",
+      "exit": 0,
+      "stdout_sha256": "49c1448ed3716493ed93d04dcb6f1f13b4a418381b557538637169c2eeb8d223",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_base_difference": false
+    },
+    {
+      "id": "proof-pipeline-proc-statement",
+      "input": "apps/zxsh/parity/cases/proof-pipeline-proc-statement.xsh",
+      "blob": "8ae8bc0bd37c4524281ec57b52ec679b70b3b71a",
+      "exit": 2,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "a9eb90d3a87f9a25d97da20266f71da02826348544dc455b2abed4630d9d9838",
+      "expected_base_difference": false
+    },
+    {
+      "id": "proof-pipeline-proc-value",
+      "input": "apps/zxsh/parity/cases/proof-pipeline-proc-value.xsh",
+      "blob": "13d4b1d05fbe2686ebdcdae076748fe0bc6673c3",
+      "exit": 0,
+      "stdout_sha256": "470ef2046431d5a557ee1034eb33f1058534e4c29c9dd1efe060211d56c895f2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_base_difference": false
+    },
+    {
+      "id": "bpoz144-block-command",
+      "input": "apps/zxsh/parity/cases/bpoz144-block-command.xsh",
+      "blob": "1e90a908d3ad26b644ff38e4a1fa127a0ab8761e",
+      "exit": 0,
+      "stdout_sha256": "cca883ab926a0837a63e4effe100db161c2580b48b9da55cac42d83043dbb376",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_base_difference": false
+    },
+    {
+      "id": "bpoz132-guard-sink",
+      "input": "apps/zxsh/parity/cases/bpoz132-guard-sink.xsh",
+      "blob": "ce41e5512df3551fc1d1b9e87aa346ccc3ea5d59",
+      "exit": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expected_base_difference": false
+    }
+  ]
+}
