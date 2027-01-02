@@ -29,6 +29,12 @@ offline checkout preparation runs the full controls before isolation.
 14 byte and descriptor contracts, independent wrong-answer controls and signal
 status. The static check runs these with the pinned Rust runtime as well.
 
+`scripts/qualification-xsh.sh scripts/test-zxsh-reference-compare.xsh` tests
+reference-event agreement, exact difference output, rejection of incomplete and
+inconsistent ledgers, and the actual `compare-ci` entry point. Both reference
+comparison commands run in pinned Rust XSH; the inventory generator and
+original reference test inputs are unchanged.
+
 The BPOZ-344 cutover removed two Python drivers and the old drift-only test:
 `rg --files scripts -g '*.py' | wc -l` counts 24 Python files, of which 20
 have `zxsh` in their paths. This is a file count, not a claim that the remaining
