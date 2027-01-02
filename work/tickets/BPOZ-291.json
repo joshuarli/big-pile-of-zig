@@ -1,0 +1,16 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/big-pile-of-zig",
+    "id": "BPOZ-291"
+  },
+  "title": "zxsht lacks profile, runtime-stats, frontend-stats and ir-tags, and parts of grep and nested runs",
+  "priority": "P2",
+  "state": "open",
+  "problem": "trace, fmt, grammar, highlight, ast, grep, api, desugar and help now run. In the Linux frontier at f08f543d, 13 files still name an xsht gap: `xsht profile` (also needed by the profile-* tests), `xsht runtime-stats`, `xsht frontend-stats`, `xsht ir-tags`, `xsht trace --syscalls`, prepared image caching in a nested run (2 files), child xsht preparation (4) and one syntax the formatter refuses. 17 tests of `tests/xsh/grep-tool.xsh` and several of the formatter and coverage tests are unsupported as well. Where: apps/zxsh/src/main_xsht.zig, apps/zxsh/src/.",
+  "recommendation": "Take each command with paired cases in the runner's xsht modes; add a mode where the runner has none. Start with grep and profile, which hold the most tests. Prove paired cases against Rust first. Close when no file in `apps/zxsh/compat/progress/linux-x86-64-musl/6aa5a740…/frontier.tsv` carries these labels and the tests they hid match Rust or are refused under a label another ticket owns.",
+  "scope": [
+    "apps/zxsh/src"
+  ]
+}

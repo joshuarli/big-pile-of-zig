@@ -69,7 +69,21 @@ fi
 
 python3 -I ./scripts/test-zxsh-build-cache.py
 python3 -I -B ./scripts/test-zxsh-experimental.py
-python3 -I ./scripts/test-zxsh-drift.py DistancePolicyTest
+# The policy runs without Git or network. Offline gates supply the pinned
+# runtime before isolation; ordinary direct checks may bootstrap it here.
+if [ -z "${BPOZ_DRIFT_XSH:-}" ]; then
+    BPOZ_DRIFT_XSH=$(scripts/qualification-xsh.sh --runtime-path)
+    export BPOZ_DRIFT_XSH
+fi
+case "$BPOZ_DRIFT_XSH" in /*) ;; *) echo 'check: BPOZ_DRIFT_XSH must be absolute' >&2; exit 1 ;; esac
+tests/gates/linux/qualification-runtime.sh verify tests/gates/linux/qualification.xsh-runtime.lock "$BPOZ_DRIFT_XSH"
+mkdir -p .work/tmp
+TMPDIR=${TMPDIR:-"$PWD/.work/tmp"}
+export TMPDIR
+unset XSH_MODULE_PATH
+"$BPOZ_DRIFT_XSH" scripts/test-zxsh-drift.xsh -- --policy
+"$BPOZ_DRIFT_XSH" scripts/test-zxsh-checked-output.xsh
+"$BPOZ_DRIFT_XSH" scripts/test-zxsh-reference-compare.xsh
 
 set +e
 donor_lines=$(python3 ./scripts/check-donors.py 2>&1)

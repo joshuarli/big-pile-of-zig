@@ -25,8 +25,10 @@ pub fn sanitize(arena: std.mem.Allocator, text: []const u8) Error![]const u8 {
     const view = std.unicode.Utf8View.init(text) catch return "?";
     var out = std.Io.Writer.Allocating.init(arena);
     var units = view.iterator();
-    while (units.nextCodepointSlice()) |unit| {
-        const point = std.unicode.utf8Decode(unit) catch unreachable;
+    var start: usize = 0;
+    while (units.nextCodepoint()) |point| {
+        const unit = text[start..units.i];
+        start = units.i;
         switch (point) {
             '\n' => try out.writer.writeAll("\\n"),
             '\r' => try out.writer.writeAll("\\r"),
@@ -102,4 +104,12 @@ pub fn render(arena: std.mem.Allocator, out: *std.Io.Writer, columns: []const Co
         if (record + 1 != row_count) try border(out, widths, "├", "┼", "┤");
     }
     try border(out, widths, "└", "┴", "┘");
+}
+
+test "table sanitization retains UTF-8 slices and escapes controls" {
+    var state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try std.testing.expectEqualStrings("é\\n中?", try sanitize(arena, "é\n中\x01"));
+    try std.testing.expectEqualStrings("?", try sanitize(arena, "\xff"));
 }

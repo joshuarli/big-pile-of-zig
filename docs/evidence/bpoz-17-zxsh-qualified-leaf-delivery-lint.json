@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "scope": "BPOZ-17 exact 26-file subset paired full-rule lint; native harness compile held",
+  "base": "a1ef53b42c587501eae3e49b3c5339f82864cd2c",
+  "source": "4c6befa367f5c8c2292fc3040ef06ce9c01805dd",
+  "source_tree": "8cfd1cd6f8c86f5e7a9c96becacd3bfcd1e2d2ec",
+  "driver": "845c8cd16e1b69e0f86576650148e4eccd0f7578",
+  "controller": "8d7801f97c501a37f5859778ea3166122b1c0767",
+  "artifact": {
+    "run": 52590562213,
+    "job": 162730664679,
+    "id": 18174666287,
+    "bytes": 459953,
+    "sha256": "66e79be15e3222ae81d808bf726a8b5aa74a53350afb878d11404f46b994e242",
+    "crc_all_32_members": true
+  },
+  "zig": {
+    "version": "0.17.1",
+    "archive_sha256": "ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335",
+    "binary_sha256": "54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35"
+  },
+  "source_admission_sha256": "694197fe0a0165f1db55509bf8363cf920b2b5e2acf5350f82bc5bf3fadcb500",
+  "linter": {
+    "version": "0.9.0",
+    "target": "x86_64-linux-musl",
+    "optimize": "ReleaseFast",
+    "build_steps": "4/4",
+    "build_pipeline_status": [
+      0,
+      0
+    ],
+    "version_status": 0,
+    "elf_bytes": 1003096,
+    "elf_sha256": "1e885050ab75de3b0d5408de6a4392e3d3673260a07bfeda1a85427997e74530",
+    "elf_gzip_sha256": "b5462ceb80251f7d377da78c58c05600f401a94633dd3c0910f9a6e56b55a3b4",
+    "historical_elf_sha256": "a7e8f5b2ad7b8a2374286c96cd8fc5446e776af1319522fe7bcf4a7f06c02ccb",
+    "historical_elf_identity": "different; same pinned tool source and observed full-rule output; separate build path",
+    "independent_elf_header": "ELF64 little endian ET_EXEC EM_X86_64, no PT_INTERP or PT_DYNAMIC"
+  },
+  "lint": {
+    "same_actual_binary_for_both": true,
+    "baseline": 2463,
+    "candidate": 2234,
+    "removed": 229,
+    "added": 0,
+    "by_rule": {
+      "Z011": 224,
+      "Z012": 1,
+      "Z039": 4
+    },
+    "baseline_status": [
+      1,
+      0
+    ],
+    "candidate_status": [
+      1,
+      0
+    ],
+    "baseline_raw_log_sha256": "d32db0579cacef13f83ba8b242911e972046092a143e6e444e4e5654cae41150",
+    "candidate_raw_log_sha256": "c0dc28d1f8f29b301155e8df1ad7d86cb0abcab43e3ea96077c100155556ac46",
+    "baseline_normalized_sha256": "804f4e3b09fd336207c440ff1e390978ac0a97c16896c4c4ac105f152455f7b5",
+    "candidate_normalized_sha256": "e7ec5521c5130d1f23bb59e7dd1079527a725019f50c4a70a1a25112413b9da1",
+    "removed_normalized_sha256": "52a78351796d90fa0c09fe7e1b55dba1463efe18149fc16afbdac2924b7ef2db",
+    "added_normalized_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "result_raw_sha256": "ca9d2d747031fd07d1e68d68614aaeac2c7415bd5b92614e6eea6e0abbe29020",
+    "normalized_counters_recomputed_from_raw": true,
+    "expected_historical_subset_matched": true
+  },
+  "native": {
+    "conclusion": "failure",
+    "pipeline_status": [
+      1,
+      0
+    ],
+    "steps": "13/16",
+    "target": "x86_64-linux-musl",
+    "cpu": "x86_64_v3+adx+aes+pclmul",
+    "root_optimize": "-Odebug",
+    "filters_exact": 27,
+    "observed_compile_error": "bpoz17-delivery-leaf.zig:109:11: error: local constant shadows declaration of 'sys' (root import alias line37)",
+    "raw_build_log_sha256": "59ca2f6a76a044ab52b1bb24d52af2e74470f76be99605d340ce85bdb5457320",
+    "raw_leaf_source_sha256": "3da9fabe276c9199497d01e06c7bde4d7483ae6c87b4dad5a40cdee0c2a6003d",
+    "native_test_execution": false,
+    "native_test_elf": false,
+    "scope": "temporary proof-only root harness, not shipping product source; no tests claimed for latest candidate"
+  },
+  "first_failure": {
+    "run": 52589067166,
+    "job": 162725487480,
+    "artifact": 18174092256,
+    "bytes": 5184,
+    "sha256": "0678f7c6682a4d6f338165e1ef9390981f1b13e2a7d47dfa686c850400993227",
+    "crc_all_11_members": true,
+    "actual_linter_build_steps": "4/4",
+    "version_stdout_empty": true,
+    "actual_version_emitted_stderr": "ziglint 0.9.0",
+    "paired_lint_executed": false,
+    "native_leaf_graph_executed": false
+  },
+  "next": "Reuse exact paired lint evidence; do not rebuild Ziglint. Native leaf tests remain held pending a proof-only alias rename and the same native 61-name acceptance gate, or naturally integrated actual product qualification selected by coordinator. No full matrix, release, issue closure, debt ratchet/catalog or production pin change."
+}

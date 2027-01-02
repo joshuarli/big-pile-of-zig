@@ -49,7 +49,7 @@ pub fn lookupExt(arena: std.mem.Allocator, ext: []const u8, overlay: ?[]const u8
     const text = overlay orelse return found;
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line| {
-        const raw = std.mem.trim(u8, line[0 .. std.mem.indexOfScalar(u8, line, '#') orelse line.len], whitespace);
+        const raw = std.mem.trim(u8, line[0 .. std.mem.findScalar(u8, line, '#') orelse line.len], whitespace);
         var words = std.mem.tokenizeAny(u8, raw, whitespace);
         const mime = words.next() orelse continue;
         var exts: std.ArrayList([]const u8) = .empty;
@@ -63,11 +63,11 @@ pub fn lookupExt(arena: std.mem.Allocator, ext: []const u8, overlay: ?[]const u8
 /// Each suffix of the final component after a dot, longest first, looked up
 /// until one is known.
 pub fn lookupPath(arena: std.mem.Allocator, path: []const u8, overlay: ?[]const u8) error{OutOfMemory}!?Entry {
-    const name = path[if (std.mem.lastIndexOfScalar(u8, path, '/')) |slash| slash + 1 else 0..];
-    var dot = std.mem.indexOfScalar(u8, name, '.') orelse return null;
+    const name = path[if (std.mem.findScalarLast(u8, path, '/')) |slash| slash + 1 else 0..];
+    var dot = std.mem.findScalar(u8, name, '.') orelse return null;
     while (true) {
         if (try lookupExt(arena, name[dot + 1 ..], overlay)) |entry| return entry;
-        dot = std.mem.indexOfScalarPos(u8, name, dot + 1, '.') orelse return null;
+        dot = std.mem.findScalarPos(u8, name, dot + 1, '.') orelse return null;
     }
 }
 
@@ -94,13 +94,13 @@ fn normalize(arena: std.mem.Allocator, ext: []const u8) error{OutOfMemory}![]con
 pub fn parse(arena: std.mem.Allocator, value: []const u8) error{OutOfMemory}!?Parsed {
     var parts = std.mem.splitScalar(u8, value, ';');
     const mime = std.mem.trim(u8, parts.first(), whitespace);
-    const slash = std.mem.indexOfScalar(u8, mime, '/') orelse return null;
+    const slash = std.mem.findScalar(u8, mime, '/') orelse return null;
     if (!isToken(mime[0..slash]) or !isToken(mime[slash + 1 ..])) return null;
     var params: std.ArrayList(Param) = .empty;
     while (parts.next()) |raw_part| {
         const part = std.mem.trim(u8, raw_part, whitespace);
         if (part.len == 0) continue;
-        const equals = std.mem.indexOfScalar(u8, part, '=') orelse return null;
+        const equals = std.mem.findScalar(u8, part, '=') orelse return null;
         const name = try std.ascii.allocLowerString(arena, std.mem.trim(u8, part[0..equals], whitespace));
         if (!isToken(name)) return null;
         const param_value = try paramValue(arena, std.mem.trim(u8, part[equals + 1 ..], whitespace)) orelse return null;

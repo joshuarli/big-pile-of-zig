@@ -64,9 +64,9 @@ pub fn utf8Failure(bytes: []const u8) ?Utf8Failure {
 /// Rust's `Utf8Error` display.
 pub fn utf8Message(buffer: []u8, failure: Utf8Failure) []const u8 {
     return if (failure.invalid_len) |len|
-        std.fmt.bufPrint(buffer, "invalid utf-8 sequence of {d} bytes from index {d}", .{ len, failure.valid_up_to }) catch unreachable
+        std.mem.print(buffer, "invalid utf-8 sequence of {d} bytes from index {d}", .{ len, failure.valid_up_to }) catch unreachable
     else
-        std.fmt.bufPrint(buffer, "incomplete utf-8 byte sequence from index {d}", .{failure.valid_up_to}) catch unreachable;
+        std.mem.print(buffer, "incomplete utf-8 byte sequence from index {d}", .{failure.valid_up_to}) catch unreachable;
 }
 
 pub const utf8_message_len = 96;

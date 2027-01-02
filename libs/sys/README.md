@@ -47,6 +47,14 @@ test reference; no source from it is imported.
 - `linux.device_signatures` scans caller-supplied bounded reads, returning
   sorted offset/type/kind/magic records; validates primary and backup GPT
   header and entry-array CRCs independently without opening a device.
+- `linux.blkid_tags` decodes the historical shallow filesystem and table hints
+  from caller-supplied, bounded read-at sources. Swap metadata has priority;
+  only swap probe read errors propagate, while secondary read failures are
+  treated as absent hints. Table hints use a separate source. The caller's
+  label codec returns allocated valid UTF-8 at no more than three bytes per
+  input byte; the module frees it and returns bounded inline metadata. This
+  is not the strict checksum-validating signature scanner, and never opens
+  or writes a file or device.
 - `linux.swap_layout` validates page geometry and plans the three Linux swap
   metadata spans using caller-provided UUID bytes. Applying to caller memory
   preserves all other bytes; no file access, allocation or swap activation.
@@ -80,7 +88,9 @@ fallback for the portable subset rather than an untested mechanism.
   discovery fixtures (symlinks, malformed/missing attributes, partition order,
   saturating size).
 - `src/linux/storage_tests.zig` collects the PID1, partition, device,
-  device-signatures and swap-layout tests in one root (21 actual focused tests).
+  device-signatures, blkid-tag and swap-layout tests in one root. The blkid tests
+  use in-memory reads to prove error policy, label decoding, independent table
+  hint precedence, unchanged input bytes and allocation-failure propagation.
   `tests/device_storage_contract.zig` separately exercises the exported modules
   together on GPT corruption, DOS replacement, 4 KiB geometry and swap-signature
   recognition. Actual pinned Rust `mkswap` regular-file oracle checks preserve
@@ -114,5 +124,8 @@ fallback for the portable subset rather than an untested mechanism.
   bounded and raw device names retained. Pure partition/signature plans cover
   regular-file/fixture contracts, not all fake-device replay, actual device
   writes, synchronization, kernel reread or ZXSH command integration.
+- `linux.blkid_tags` reports historical shallow hints, not validated signatures.
+  The pure decoder leaves descriptor acquisition, page size and text decoding
+  to the caller. ZXSH command wiring and live-device behavior are not qualified.
 - Landlock/PID1 helpers build rulesets, set and observe flags, and reduce owned
   child events; they do not fork, exec or own the supervisor's wait loop.

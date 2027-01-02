@@ -190,8 +190,7 @@ export ZIG_CANDIDATE_PAYLOAD_SHA256=$(
 ./zig build check
 ```
 
-On macOS without `sha256sum`, use `shasum -a 256` for both hash commands. Keep
-the extraction unchanged while using it. The launcher checks the candidate's
+Keep the extraction unchanged while using it. The launcher checks the candidate's
 file contents and compiler version on each invocation. Unset both
 variables to select the pinned release bundled in the checkout.
 
@@ -421,7 +420,7 @@ and needs no compiled oracle.
 ```sh
 export XSH_REPO="$HOME/repos/laputa-systems/xsh"
 git -C "$XSH_REPO" fetch --no-tags origin refs/heads/master:refs/remotes/origin/master &&
-  python3 -I scripts/zxsh-drift.py --check-distance
+  scripts/qualification-xsh.sh scripts/zxsh-drift.xsh --check-distance
 ```
 
 At 250 new commits the check exits 1. Prioritize the full comparison below
@@ -431,12 +430,16 @@ pin approval, replay unchanged Buildlib and Repomod and qualify Linux twice.
 Compare protected IDs, changed contracts and both frontier runs before
 integration. Keep earlier inventories and ratchets. A shorter distance
 still warrants comparison when a fleet workload adopts new XSH behavior.
-Run `python3 -I scripts/test-zxsh-drift.py` to test the review threshold
-and the Git integration. The offline check exercises the policy with fixed
-Git responses. Both Linux offline shards test the CLI on a temporary Git
-history during checkout preparation, before entering the Git-free sandbox.
+Run `scripts/qualification-xsh.sh scripts/test-zxsh-drift.xsh` to test the
+review threshold, selection, reports, failures and interruption. The offline
+check exercises the policy with fixed Git responses. Both Linux offline shards
+and the macOS offline check test the CLI on a temporary Git history during
+checkout preparation, before entering the Git-free sandbox. The pinned Rust
+runtime is acquired before isolation and staged for the isolated check.
+For an already staged executable, set `BPOZ_DRIFT_XSH` to its absolute path;
+the check verifies it against the qualification runtime lock.
 
-`python3 -I scripts/zxsh-drift.py` compares the pinned target with a later
+`scripts/qualification-xsh.sh scripts/zxsh-drift.xsh` compares the pinned target with a later
 XSH revision without moving the pin. It is read-only and needs an exact
 detached worktree and host verification `xsht` for each revision. Its text
 report summarizes source, native-test, API, semantic-source and XSHT-help
@@ -1259,16 +1262,44 @@ lines, sentinel tools, fresh caches and relocation checks are unchanged.
 
 `./scripts/gate-linux.sh isolation` builds `tests/gates/linux/src/main.zig` and
 runs it with the isolation probe in fresh and relocated workspaces. The Zig
-consumer checks that a child's nonzero exit is observed and that original-source
-reads fail. Container qualification uses the exact locked XSH `probe.xsh`
-inside the same sandbox, with guarded loopback TCP and named `AF_UNIX` streams
-and external TCP refusal. Direct host invocation acquires exactly the same
+consumer checks that a child's nonzero exit is observed, original-source
+reads fail, and an anonymous `AF_UNIX` socketpair really exchanges bytes,
+observes peer EOF and closes both descriptors. Container qualification uses
+the exact locked XSH `probe.xsh` inside the same sandbox, with guarded
+loopback TCP and named `AF_UNIX` streams and external TCP refusal. Direct host invocation acquires exactly the same
 locked XSH release through Buildlib before the existing sandbox, and uses
 that absolute cache executable outside the denied checkout. No acquisition
 or Python fallback runs in isolation. For offline direct-host operation,
 preseed the existing checksum-verified Buildlib bootstrap and native runtime
 (`BPOZ_BUILDLIB_BOOTSTRAP` and `BUILDLIB_XSH_RUNTIME_ASSET`) outside the
 checkout; an unverified or inaccessible cache is a hard error.
+
+Run the maintained helper/validator controls via the same pinned launcher:
+
+```sh
+scripts/qualification-xsh.sh --host-libc-test
+scripts/qualification-xsh.sh tests/gates/linux/test_qualification_image.xsh
+scripts/qualification-xsh.sh tests/gates/linux/test_check_record.xsh
+scripts/qualification-xsh.sh tests/gates/linux/test_check_sharded_record.xsh
+```
+
+The last command runs the 53 generated fixture controls. To include the
+six actual native artifact controls, pass the root containing both
+`qualification-shards-amd64/` and `qualification-shards-arm64/` and their
+exact source revision:
+
+```sh
+scripts/qualification-xsh.sh tests/gates/linux/test_check_sharded_record.xsh "$ARTIFACT_ROOT" "$REVISION"
+EXPECTED_REVISION="$REVISION" scripts/qualification-xsh.sh tests/gates/linux/check_record.xsh "$RESULTS_DIR"
+EXPECTED_REVISION="$REVISION" QUALIFICATION_ARCH=amd64 scripts/qualification-xsh.sh tests/gates/linux/check_sharded_record.xsh "$ARTIFACT_ROOT/qualification-shards-amd64"
+EXPECTED_REVISION="$REVISION" QUALIFICATION_ARCH=arm64 scripts/qualification-xsh.sh tests/gates/linux/check_sharded_record.xsh "$ARTIFACT_ROOT/qualification-shards-arm64"
+```
+
+The qualification image helper likewise uses
+`scripts/qualification-xsh.sh tests/gates/linux/qualification_image.xsh load|save`
+with the existing `QUALIFICATION_IMAGE_TAR` and image environment from CI.
+No legacy Python qualification helper is needed; the unrelated Python
+TLS/drift fixtures remain unchanged.
 
 `./scripts/gate-linux.sh offline` replays the committed tree's `check`, `stdx`
 unit, component and graph lanes in fresh and relocated checkouts with isolated
@@ -1338,3 +1369,7 @@ container privilege envelope are unchanged.
 On an Apple Silicon host, asking for `linux/amd64 native` is reclassified as
 emulated and reported unavailable rather than passed. See
 `docs/linux-qualification.md` for the recorded evidence and the workflow shape.
+
+Drift text reports quote native-test area names with single quotes without
+Python-style escaping; names containing apostrophes may render differently.
+The schema-1 JSON report retains the original names.

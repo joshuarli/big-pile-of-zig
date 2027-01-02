@@ -1,0 +1,17 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/big-pile-of-zig",
+    "id": "BPOZ-301"
+  },
+  "title": "Close 160 unsupported Linux sweep files and the frontier labels no ticket owns",
+  "priority": "P2",
+  "state": "open",
+  "problem": "The sweep at a181c6c5 found zero differences or invalid outcomes across 2,105 files. It refused 160 files: bench/codemode (75), core commands, libraries and tests (29), tests/xsh (31), docs/snippets (14) and tests/fixtures (11). Seven unmeasured inputs need a shared process snapshot or module fixtures supplied by Rust tests. A matching native file run as a script does not execute its test bodies. In the frontier at f08f543d, 137 files (429 failed tests) carry only `test: FAIL without a diagnostic`; 307 of those tests hit a refusal inside a nested zxsh or xsht run, so the frontier does not name the construct. These labels also have no ticket of their own: stream and pipeline forms (about 20 files), module and function values such as \"a module type in this position\", \"a function used as a value\" and \"calling a local value\" (16 files), single files such as `tests/xsh/run-accept-stream-capture.xsh` (20 tests) and `tests/xsh/spec/result_control.xsh` (15), and host calls such as `linux.mount`, `linux.blockdev_info`, `linux.netlink_open`, `net.connect`, `fs.watch`, `fs.scan` with named arguments and `hash.digest_stream` (13 files). Effects or nested workers in a multi-worker `par-map` callback are refused in six files; `core/tests/test-diff.xsh` holds 38 of those tests. Where: scripts/zxsh-parity.py --sweep, apps/zxsh/src.",
+  "recommendation": "Record the label of a nested refusal in the frontier first. Then rank the refusals by label, and file the labels no other ticket owns. Close when the sweep reports no unsupported file outside the committed unmeasured list and every frontier label has a ticket.",
+  "scope": [
+    "scripts/zxsh-parity.py",
+    "apps/zxsh/src"
+  ]
+}

@@ -213,7 +213,7 @@ pub fn fixScript(kept: std.mem.Allocator, work: std.mem.Allocator, io: std.Io, e
 fn unsupportedMigration(diagnostics: []const diag.Diagnostic) ?[]const u8 {
     for (diagnostics) |finding| {
         const help = finding.help orelse continue;
-        if (std.mem.eql(u8, finding.code, "check.compatibility-vocabulary") and std.mem.indexOf(u8, help, " -> ") != null and finding.migration_edit == null)
+        if (std.mem.eql(u8, finding.code, "check.compatibility-vocabulary") and std.mem.find(u8, help, " -> ") != null and finding.migration_edit == null)
             return "lint fixes beyond guard error-handler headers are not supported by zxsh yet";
     }
     return null;
@@ -235,14 +235,14 @@ pub fn removeParens(arena: std.mem.Allocator, edits: *std.ArrayList(zxsh.diag.So
     while (first + 1 < span.end and std.ascii.isWhitespace(text[first])) first += 1;
     var last = span.end - 1;
     // A comment needs the line break after it.
-    if (std.mem.indexOfScalar(u8, text[first..last], '#') == null) {
+    if (std.mem.findScalar(u8, text[first..last], '#') == null) {
         while (last > first and std.ascii.isWhitespace(text[last - 1])) last -= 1;
     }
     const joins = span.start > 0 and isWord(text[span.start - 1]) and isWord(text[first]);
     // What follows on the same line stays a word of its own: `(r)in [1]`, `(c)-1`.
     const next: u8 = if (span.end < text.len) text[span.end] else '\n';
     const parts = if (last < span.end - 1)
-        !std.ascii.isWhitespace(next) and std.mem.indexOfScalar(u8, ")]},;.?[(", next) == null
+        !std.ascii.isWhitespace(next) and std.mem.findScalar(u8, ")]},;.?[(", next) == null
     else
         isWord(text[last - 1]) and (isWord(next) or next == '-');
     try edits.appendSlice(arena, &.{
@@ -323,7 +323,7 @@ test "checked lint preserves a declined pattern test after fixing another findin
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const path = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
-    const script = try std.fs.path.join(arena, &.{ path, "test.xsh" });
+    const script = try std.Io.Dir.path.join(arena, &.{ path, "test.xsh" });
     const original =
         \\const count: Int = 1
         \\let result = Ok(7)
@@ -354,7 +354,7 @@ test "checked lint preserves a declined pattern test after fixing another findin
     try testing.expectEqualStrings(expected, try tmp.dir.readFileAlloc(testing.io, "test.xsh", arena, .limited(4096)));
     const second = try run(arena, testing.io, &env, &err.writer, script);
     try testing.expectEqual(Exit.findings, second.status);
-    try testing.expect(std.mem.indexOf(u8, err.written(), "lint.boolean-pattern-test") != null);
+    try testing.expect(std.mem.find(u8, err.written(), "lint.boolean-pattern-test") != null);
     try testing.expectEqualStrings(expected, try tmp.dir.readFileAlloc(testing.io, "test.xsh", arena, .limited(4096)));
 }
 
@@ -366,7 +366,7 @@ test "lint validates syntax and record migrations in memory before replacing any
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const entry = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
-    const path = try std.fs.path.join(arena, &.{ entry, "main.xsh" });
+    const path = try std.Io.Dir.path.join(arena, &.{ entry, "main.xsh" });
     const header = "##! Choices.\n## Select.\n";
     const module = header ++ "export type Choice = Selected(Int) | Empty # café\n";
     const prefix = "use choice as c\ntype Name = {name: Str}\n";
@@ -401,7 +401,7 @@ test "lint carries the input through a chain of single-use call arguments" {
     const arena = state.allocator();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const path = try std.fs.path.join(arena, &.{ try tmp.dir.realPathFileAlloc(testing.io, ".", arena), "main.xsh" });
+    const path = try std.Io.Dir.path.join(arena, &.{ try tmp.dir.realPathFileAlloc(testing.io, ".", arena), "main.xsh" });
     const env: std.process.Environ.Map = .init(arena);
     const input =
         \\pure inc(n: Int) -> Int { n + 1 }
@@ -419,8 +419,8 @@ test "lint carries the input through a chain of single-use call arguments" {
     const result = try run(arena, testing.io, &env, &err.writer, path);
     try testing.expectEqual(Exit.ok, result.status);
     const fixed = try tmp.dir.readFileAlloc(testing.io, "main.xsh", arena, .limited(4096));
-    try testing.expect(std.mem.indexOf(u8, fixed, "let z = inc(2) |> add(8, b: _) |> inc(_)") != null);
-    try testing.expect(std.mem.indexOf(u8, fixed, "let result = inc(5) |> add(_, z)") != null);
+    try testing.expect(std.mem.find(u8, fixed, "let z = inc(2) |> add(8, b: _) |> inc(_)") != null);
+    try testing.expect(std.mem.find(u8, fixed, "let result = inc(5) |> add(_, z)") != null);
     const repeated = try run(arena, testing.io, &env, &err.writer, path);
     try testing.expectEqual(Exit.ok, repeated.status);
     try testing.expectEqualStrings(fixed, try tmp.dir.readFileAlloc(testing.io, "main.xsh", arena, .limited(4096)));

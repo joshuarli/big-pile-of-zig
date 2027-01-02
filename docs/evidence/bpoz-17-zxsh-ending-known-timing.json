@@ -1,0 +1,146 @@
+{
+  "schema_version": 1,
+  "scope": "One known threaded-job cleanup observation, not a worker or signal implementation change; BPOZ17 delivery candidate only",
+  "base": "0454614b351b1fc6bd16ac122a25cc68a34f6e99",
+  "reviewed_lint_source": "4c6befa367f5c8c2292fc3040ef06ce9c01805dd",
+  "reviewed_prior_head": "cfa00e21cefa8e2f9ad66cda51f5fe959200f213",
+  "case": "top; no hook; TERM; job 2; defer; defer silent; status 1; text 0; drop 0",
+  "generated_model_source_sha256": "1b5904a6f490f5921c637b76f8adbdf613e7cd2445e8af187c768db347d92f4a",
+  "actual_script_plus_newline_sha256": "afa5104e5ea75e47287d4caf37ff46d18c9d7a68404484a82c7041cbb6475788",
+  "model_expected": {
+    "status": 3,
+    "words": []
+  },
+  "existing_known": {
+    "status": 3,
+    "words": [
+      "r6"
+    ]
+  },
+  "prior_known_blob": "20e10ebac4c865d037582c884015fc6179be0902",
+  "observations": [
+    {
+      "source": "44b0297e52d57ae644a6d5c0f3ca8c832d8e1a53",
+      "run": 52591319336,
+      "job": 162733485502,
+      "decoded_raw_log_sha256": "d2210e0e80695e80af94049940e4ea5e030f013ad04d6ad71a86a6bbedff9729",
+      "actual_unit_pass": 1351,
+      "ending_scripts": 7177,
+      "signals": 1595,
+      "refused": 32,
+      "known": 30,
+      "known_row_result": "status3/r6 required by successful unchanged non-chance known row",
+      "conclusion": "success"
+    },
+    {
+      "source": "fe029b59d81c135c7fe1119ddf5acb331f6fc94e",
+      "run": 52591366356,
+      "job": 162733650710,
+      "decoded_raw_log_sha256": "26925499ccb76f3f6ccbc588e95021f580523680e1743339c1a05c2de226ab13",
+      "actual_unit_pass": 1351,
+      "ending_scripts": 7177,
+      "signals": 1595,
+      "refused": 32,
+      "known": 30,
+      "known_row_result": "status3/r6 required by successful unchanged non-chance known row",
+      "conclusion": "success"
+    },
+    {
+      "source": "cfa00e21cefa8e2f9ad66cda51f5fe959200f213",
+      "run": 52594112698,
+      "job": 162743494068,
+      "decoded_raw_log_sha256": "029147a18cbf7143adb6cfd49316a27c82a12378c455961c05b9cf5240930cd1",
+      "actual_unit_pass": 1355,
+      "ending_scripts": 7177,
+      "signals": 1595,
+      "refused": 32,
+      "known": 29,
+      "known_row_result": "status3/no words, exactly model-correct (only stale known row); no first-attempt mismatch logged",
+      "conclusion": "failure retained; no hang, difference, wrong success or continuation"
+    }
+  ],
+  "independent_source_audit": {
+    "unchanged_critical_blobs": [
+      {
+        "path": "scripts/zxsh-endings.py",
+        "blob": "1f1058440a9a5030d278b6f2ce63592620631add"
+      },
+      {
+        "path": "scripts/zxsh_endings/known.txt",
+        "blob": "20e10ebac4c865d037582c884015fc6179be0902"
+      },
+      {
+        "path": "scripts/zxsh_endings/changed.txt",
+        "blob": "f94e3f31ea0579708d6d656cc131de10a568b5c8"
+      },
+      {
+        "path": "scripts/zxsh_endings/lifecycle.py",
+        "blob": "21ece2461093d9d9b926fc826ba9e4f784dd4596"
+      },
+      {
+        "path": "scripts/zxsh_endings/sets.py",
+        "blob": "0fe4952de6b89e7887e871f1e1dc3d5d4487cb1f"
+      },
+      {
+        "path": "apps/zxsh/src/eval.zig",
+        "blob": "22db2168450b118ac38a13b0fc209689aad1bfd4"
+      },
+      {
+        "path": "apps/zxsh/src/worker_retirement.zig",
+        "blob": "64726c3f47a712e94bd76a14f16cb6c04e98f5be"
+      },
+      {
+        "path": "apps/zxsh/src/lower.zig",
+        "blob": "65212b11f63c165c96d4bf8209ec7c1148a84a62"
+      },
+      {
+        "path": "apps/zxsh/src/check.zig",
+        "blob": "f4331249ea957d21dbbf5cb6ad88a4dab7eadfd8"
+      },
+      {
+        "path": "apps/zxsh/src/parser.zig",
+        "blob": "5803a2820b28eb02479657cee1fa6e563159470d"
+      },
+      {
+        "path": "libs/process/src/root.zig",
+        "blob": "8430ecba4286842b06ea085f130ea8daf3040529"
+      },
+      {
+        "path": "apps/zxsh/src/main.zig",
+        "blob": "a4128ce491ce19aecc6bf444a0e42c083ec065c7"
+      },
+      {
+        "path": "apps/zxsh/src/host.zig",
+        "blob": "3cb73df342f0c5ea8aa32a0430a1290e211e859d"
+      }
+    ],
+    "changed_relevant_leaf_notes": "host_process changes only exact aliases in process metadata/formatting; net_job changes only not-live diagnostic; temp_root pathname aliases; host_stat probe NUL-search alias only, shell executable resolution uses unchanged host_stat.at. Explicit jobs2 does not call changed host_cpu feature enumeration. No changed dispatch, worker/relay/canceledStatus/retirement, process wait or cleanup instructions. No source or model change causally established for correct outcome.",
+    "documentation": "docs/zxsh-endings.md §6 describes stopped threaded jobs faulting in cleanup and immediate child command output; §10 explicitly states whether a stopped threaded job still runs its defers is chance (line348). Both outcomes observed, do not claim permanent correction, exact race event or performance."
+  },
+  "offline_verification": {
+    "actual_model_parser": true,
+    "known_outcomes_unchanged": 63,
+    "existing_chance_rows_before": 3,
+    "existing_chance_rows_after": 4,
+    "new_chance_set_only": "exact target generated source",
+    "controls_pass": 8,
+    "controls": [
+      "existing exact known 3/r6 remains known",
+      "exact model 3/[] no longer stale",
+      "wrong success still WRONG",
+      "never output still GOES_ON",
+      "unexpected refusal still stale",
+      "other output still difference",
+      "other status still difference",
+      "hang still failure"
+    ],
+    "no_generated_script_execution": true
+  },
+  "rebase": {
+    "parent_tree": "cdc37458bd8e53b5472ebaf970f49bb4f870b09e",
+    "unchanged_retained_leaf_blobs": 26,
+    "unchanged_reserved_preimages": 2,
+    "unchanged_existing_receipt_blobs": 3
+  },
+  "disposition": "Append `or right` to the already known timing-dependent exact row. Keep existing status3/r6 and require the exact model-correct 3/[] for right. No additional incorrect output, refusal, hang, wrong success, or continuation accepted. Does not resolve BPOZ342 or any other signal case. Natural exact-head CI and coordinator review still required; no new build or run triggered by this record."
+}

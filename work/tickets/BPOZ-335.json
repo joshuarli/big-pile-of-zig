@@ -1,0 +1,20 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/big-pile-of-zig",
+    "id": "BPOZ-335"
+  },
+  "title": "posix-regex misses matches with an anchor or a counted repeat inside a repeat",
+  "priority": "P2",
+  "state": "open",
+  "problem": "The engine finds no match for `x(^)*` in `x` and for `($|.*)^` in `ba`: it takes one way through what can match nothing, with its anchors. A counted repeat inside another repeat can match too much: `((b{2})?.){2}.` on `abbb` gives `abbb`, and only `abb` is a match. GNU grep gives the right answer each time. Rust XSH has the same engine and the same faults; XSH-718 is its ticket for the counted repeats. Where: libs/posix-regex/vendor/musl-regex/regcomp.c (the TRE engine that musl also uses); libs/posix-regex/test/fuzz.zig.",
+  "recommendation": "Fix Rust XSH first, because this is its engine, and import the result. Then let the fuzz target put anchors in repeats and alternations, and write counted repeats.",
+  "done_when": [
+    "The three patterns give GNU grep's matches in regression tests. The fuzz target makes anchors anywhere and counted repeats, and passes 100,000 inputs in ReleaseSafe."
+  ],
+  "scope": [
+    "libs/posix-regex/vendor/musl-regex/regcomp.c",
+    "libs/posix-regex/test/fuzz.zig"
+  ]
+}

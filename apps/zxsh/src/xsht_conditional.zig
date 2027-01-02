@@ -80,10 +80,10 @@ const Search = struct {
         if (selected.guard != null or other.guard != null or !self.selects(selected.pattern) or !self.completes(match.value, selected.pattern, other.pattern)) return;
         const end = std.mem.trimEnd(u8, self.source[0..stmt.span.end], " \t\r\n;").len;
         const span: Span = .{ .start = stmt.span.start, .end = @intCast(end) };
-        const replacement = if (std.mem.indexOfScalar(u8, self.text(span), '#') != null) null else text: {
+        const replacement = if (std.mem.findScalar(u8, self.text(span), '#') != null) null else text: {
             const body = try self.braced(selected.block.span);
-            const rest = if (other.block.statements.len == 0) "" else try std.fmt.allocPrint(self.arena, " else {s}", .{try self.braced(other.block.span)});
-            break :text try self.laidOut(span, try std.fmt.allocPrint(self.arena, "if let {s} = {s} {s}{s}", .{ self.text(selected.pattern.span), self.text(match.value.span), body, rest }), false);
+            const rest = if (other.block.statements.len == 0) "" else try self.arena.print(" else {s}", .{try self.braced(other.block.span)});
+            break :text try self.laidOut(span, try self.arena.print("if let {s} = {s} {s}{s}", .{ self.text(selected.pattern.span), self.text(match.value.span), body, rest }), false);
         };
         try self.found.append(self.arena, .{ .span = span, .boolean = false, .replacement = replacement });
     }
@@ -93,13 +93,13 @@ const Search = struct {
         if (match.arms.len != 2) return;
         const selected, const other = .{ match.arms[0], match.arms[1] };
         if (selected.guard != null or other.guard != null) return;
-        const commented = std.mem.indexOfScalar(u8, self.text(expr.span), '#') != null;
+        const commented = std.mem.findScalar(u8, self.text(expr.span), '#') != null;
         if (selected.value.kind == .bool and other.value.kind == .bool) {
             const yes = selected.value.kind.bool;
             if (yes == other.value.kind.bool or !(other.pattern.kind == .wildcard or self.resultComplement(match.value, selected.pattern, other.pattern, false))) return;
             const replacement = if (commented or !self.bindsNothing(selected.pattern)) null else text: {
                 const pattern = self.text(selected.pattern.span);
-                break :text try std.fmt.allocPrint(self.arena, "{s}(({s}) is {s}{s}{s})", .{
+                break :text try self.arena.print("{s}(({s}) is {s}{s}{s})", .{
                     if (yes) "" else "!",
                     self.text(match.value.span),
                     if (selected.pattern.kind == .alternation) "(" else "",
@@ -112,7 +112,7 @@ const Search = struct {
         }
         if (!self.selects(selected.pattern) or !self.completes(match.value, selected.pattern, other.pattern)) return;
         const replacement = if (commented) null else text: {
-            const written = try std.fmt.allocPrint(self.arena, "if let {s} = {s} {s} else {s}", .{
+            const written = try self.arena.print("if let {s} = {s} {s} else {s}", .{
                 self.text(selected.pattern.span), self.text(match.value.span), try self.branch(selected.value), try self.branch(other.value),
             });
             break :text try self.laidOut(expr.span, written, true);
@@ -122,12 +122,12 @@ const Search = struct {
 
     fn branch(self: *Search, value: *const syntax.Expr) ![]const u8 {
         const written = self.text(value.span);
-        return if (value.kind == .value_block) written else std.fmt.allocPrint(self.arena, "{{ {s} }}", .{written});
+        return if (value.kind == .value_block) written else self.arena.print("{{ {s} }}", .{written});
     }
 
     fn braced(self: *Search, span: Span) ![]const u8 {
         const written = self.text(span);
-        return if (std.mem.startsWith(u8, std.mem.trimStart(u8, written, " \t\r\n"), "{")) written else std.fmt.allocPrint(self.arena, "{{ {s} }}", .{written});
+        return if (std.mem.startsWith(u8, std.mem.trimStart(u8, written, " \t\r\n"), "{")) written else self.arena.print("{{ {s} }}", .{written});
     }
 
     /// `written` as the formatter lays it out at `span`.
@@ -140,7 +140,7 @@ const Search = struct {
         };
         const trimmed = std.mem.trimEnd(u8, formatted, " \t\r\n");
         if (!std.mem.startsWith(u8, trimmed, prefix)) return null;
-        const line = if (std.mem.lastIndexOfScalar(u8, self.source[0..span.start], '\n')) |at| at + 1 else 0;
+        const line = if (std.mem.findScalarLast(u8, self.source[0..span.start], '\n')) |at| at + 1 else 0;
         const before = self.source[line..span.start];
         const indent = before[0 .. before.len - std.mem.trimStart(u8, before, " \t").len];
         var out: std.ArrayList(u8) = .empty;

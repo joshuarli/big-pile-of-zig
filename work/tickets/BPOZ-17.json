@@ -1,0 +1,18 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/big-pile-of-zig",
+    "id": "BPOZ-17"
+  },
+  "title": "ZXSH owes imported-source lint rules",
+  "priority": "P3",
+  "state": "open",
+  "problem": "The six other curated package debt entries have been removed in this integration; ZXSH is the remaining package exemption. Exact old active experimental source a0989 had 2,462 findings across 120 files, mostly deprecated std names (Z011); source changes and convergence make that inventory historical. Where: build/catalog.zig (`lint_debt`); docs/lint.md; apps/zxsh/src.",
+  "recommendation": "Recompute full-rule lint after exact reference/semantic/tooling integration; remove mechanical obsolete names and lint findings only while preserving verified semantics. Restore the curated catalog entries only as a genuine failure, never suppress arbitrarily; close when every applicable rule runs green without package-wide debt.",
+  "scope": [
+    "build/catalog.zig",
+    "docs/lint.md",
+    "apps/zxsh/src"
+  ]
+}

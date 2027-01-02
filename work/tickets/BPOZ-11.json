@@ -1,0 +1,23 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "joshuarli/big-pile-of-zig",
+    "id": "BPOZ-11"
+  },
+  "title": "Native crypto technical qualification complete; owner production sign-off pending",
+  "priority": "P2",
+  "state": "open",
+  "problem": "The technical evidence for BPOZ-11 is now recorded on main: 4742 Wycheproof pass / 0 fail / 294 skip, 3611 graviola differential agreements, a Welch timing screen with 0 leaks, Ed25519 CertificateVerify, ReleaseFast benchmarks, and a native-root default that refuses libcrypto in release profiles. The roadmap decision requires the pure-Zig native backend for production, but the owner has not granted production approval. Formal dudect is unavailable on this host; no third-party audit or Linux native host run was performed. Where: build.zig:5,18; libs/tls/build.zig:48-54,85-121; libs/tls/PRODUCTION_READINESS.md; libs/tls/src/crypto; docs/architecture.md; laputa-systems/graviola@6c51949.",
+  "recommendation": "Owner reviews libs/tls/QUALIFICATION_EVIDENCE.md and the merged qualification lanes for `decision:BPOZ-11/production`. This ticket stays open until that decision; do not close on implementation presence or recorded counts alone.",
+  "scope": [
+    "build.zig",
+    "libs/tls/build.zig",
+    "libs/tls/PRODUCTION_READINESS.md",
+    "libs/tls/src/crypto",
+    "docs/architecture.md"
+  ],
+  "decision_ids": [
+    "BPOZ-11/production"
+  ]
+}

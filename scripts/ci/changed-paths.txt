@@ -13,10 +13,10 @@
 @groups code
 
 # Prose and tickets that no job builds, tests, lints or runs. Nothing reads them: scripts/zxsh-parity.py
-# already excludes docs and TODO.md when it asks whether the tree moved. Every other path, the workflows,
+# already excludes docs and work when it asks whether the tree moved. Every other path, the workflows,
 # this table, the scripts CI calls, Makefile, build.zig*, zig, toolchain/ and provenance.json included,
 # runs everything because no rule names it.
-TODO.md                          -
+work/tickets/*                   -
 AGENTS.md                        -
 CLAUDE.md                        -
 README.md                        -

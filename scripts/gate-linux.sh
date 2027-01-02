@@ -70,7 +70,7 @@ esac
 
 if [ "$qualification_admitted" -eq 0 ]; then
     case "$mode" in
-        isolation|all|profiles)
+        isolation|offline|all|profiles)
             qualification_xsh=$(scripts/qualification-xsh.sh --runtime-path) ||
                 die 'cannot acquire locked direct-host XSH runtime'
             case "$qualification_xsh" in
@@ -263,7 +263,8 @@ run_offline_copy() {
         git -c user.email=offline@invalid -c user.name=offline add -A
         git -c user.email=offline@invalid -c user.name=offline commit -qm 'offline snapshot'
     ) || die "could not initialise the $label checkout"
-    (cd "$dir" && python3 -I ./scripts/test-zxsh-drift.py DistanceTest) ||
+    (cd "$dir" && mkdir -p .work/tmp &&
+        TMPDIR="$dir/.work/tmp" "$BPOZ_DRIFT_XSH" scripts/test-zxsh-drift.xsh) ||
         die "Git drift integration failed for $label"
     status=0
     (
@@ -272,7 +273,8 @@ run_offline_copy() {
         export PATH
         ZIG_GLOBAL_CACHE_DIR="$work/cache/offline-$label/global"
         ZIG_LOCAL_CACHE_DIR="$work/cache/offline-$label/local"
-        export ZIG_GLOBAL_CACHE_DIR ZIG_LOCAL_CACHE_DIR
+        TMPDIR="$dir/.work/tmp"
+        export ZIG_GLOBAL_CACHE_DIR ZIG_LOCAL_CACHE_DIR TMPDIR
         unset ZIG_LIB_DIR ZIG_EXE || true
         printf '== offline %s: ./zig version ==\n' "$label" >> "$log"
         sandbox-exec -p "$profile" ./zig version >> "$log" 2>&1 || exit 1
@@ -289,6 +291,15 @@ run_offline_copy() {
 
 run_offline() {
     selection=${1:-all}
+    # Stage and verify the admitted executable outside the isolated checkout.
+    if [ ! -f "$work/drift-xsh" ]; then
+        cp "$qualification_xsh" "$work/drift-xsh" || die 'could not copy qualification runtime'
+        chmod 0555 "$work/drift-xsh" || die 'could not make qualification runtime executable'
+    fi
+    tests/gates/linux/qualification-runtime.sh verify tests/gates/linux/qualification.xsh-runtime.lock "$work/drift-xsh" || die 'qualification runtime verification failed'
+    BPOZ_DRIFT_XSH="$work/drift-xsh"
+    export BPOZ_DRIFT_XSH
+    unset XSH_MODULE_PATH
     install_shims
     make_sentinel
     profile=$(sandbox_profile)

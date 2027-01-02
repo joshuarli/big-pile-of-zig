@@ -49,7 +49,7 @@ const RefStats = struct {
 const ModuleDecls = struct {
     by_name: std.StringHashMapUnmanaged(u32) = .empty,
     member_owner: std.StringHashMapUnmanaged(u32) = .empty,
-    own_decls: std.StringHashMapUnmanaged(std.ArrayListUnmanaged(u32)) = .empty,
+    own_decls: std.StringHashMapUnmanaged(std.ArrayList(u32)) = .empty,
 };
 
 const Contract = struct {
@@ -258,7 +258,7 @@ pub fn collectUnusedExports(
     for (declarations.items, 0..) |decl, decl_index| {
         const module = modules.items[decl.module];
         if (!module.enabled or module.public_api) continue;
-        if (dynamically_loaded.contains(std.fs.path.basename(module.path))) continue;
+        if (dynamically_loaded.contains(std.Io.Dir.path.basename(module.path))) continue;
         if (decl.entry) continue;
         if (contract_exempt[decl.module].contains(decl.name)) continue;
         if (unresolved_names.contains(decl.name)) continue;
@@ -275,15 +275,15 @@ pub fn collectUnusedExports(
         if (reference.test_uses > 0) {
             if (!include_reduced_use) continue;
             diagnostic.severity = .note;
-            diagnostic.message = try std.fmt.allocPrint(arena, "export `{s}` is used only by tests", .{decl.name});
+            diagnostic.message = try arena.print("export `{s}` is used only by tests", .{decl.name});
             diagnostic.label = "only test modules reference this export";
         } else if (decl.own_uses > 0) {
             if (!include_reduced_use) continue;
             diagnostic.severity = .note;
-            diagnostic.message = try std.fmt.allocPrint(arena, "export `{s}` is used only inside its module", .{decl.name});
+            diagnostic.message = try arena.print("export `{s}` is used only inside its module", .{decl.name});
             diagnostic.label = "no other module references this export";
         } else {
-            diagnostic.message = try std.fmt.allocPrint(arena, "unused export `{s}`", .{decl.name});
+            diagnostic.message = try arena.print("unused export `{s}`", .{decl.name});
             diagnostic.label = "no module references this export";
         }
         try findings.append(arena, .{ .module = module.key, .source = module.source, .diagnostic = diagnostic });
@@ -400,7 +400,7 @@ fn visitExpr(context: *Context, expr: *const ast.Expr, depth: u32) error{OutOfMe
             if (method.receiver.kind == .name) {
                 if (std.mem.eql(u8, method.receiver.kind.name, "module") and std.mem.eql(u8, method.name, "load")) {
                     if (method.args.len != 0 and method.args[0].kind == .path) {
-                        const filename = std.fs.path.basename(method.args[0].kind.path);
+                        const filename = std.Io.Dir.path.basename(method.args[0].kind.path);
                         if (filename.len != 0) try context.dynamically_loaded.put(context.arena, filename, {});
                     }
                 }

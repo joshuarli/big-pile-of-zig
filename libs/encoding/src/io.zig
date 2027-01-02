@@ -27,9 +27,9 @@ const Limit = std.Io.Limit;
 /// `D` (`Decoder` or a `DecoderFor`) from the bytes `input` reads. Any
 /// buffer works, even an empty one; `input` needs a buffer of at least one
 /// byte. A `stream` call (as `streamRemaining` makes) decodes straight into
-/// the writer's buffer, draining it until four bytes are free, so a
-/// `Writer.fixed` with one to three bytes left fails it with
-/// `error.WriteFailed`; reading into a slice takes any length.
+/// the writer's buffer, draining it until four bytes are free (or the
+/// requested limit if less). Output refused by an unbuffered writer
+/// remains pending until accepted; reading into a slice takes any length.
 ///
 /// In fatal mode, the output before the first malformed sequence is read
 /// and then reads fail with `error.ReadFailed` and `malformed` set. A read
@@ -49,9 +49,8 @@ pub fn DecodingReader(comptime D: type) type {
         /// decoder held bytes it reads again.
         malformed: ?u64 = null,
         phase: Phase = .reading,
-        /// Output decoded into a call's scratch space that did not fit the
-        /// caller's: the rest of one character, given out first next time.
-        spill: [3]u8 = undefined,
+        /// Decoded output not yet accepted by the caller.
+        spill: [64]u8 = undefined,
         spill_len: u8 = 0,
 
         const Phase = enum(u8) { reading, input_ended, done, failed };
@@ -74,14 +73,16 @@ pub fn DecodingReader(comptime D: type) type {
             const self: *Self = @alignCast(@fieldParentPtr("interface", r));
             if (limit == .nothing) return 0;
             if (w.buffer.len == 0) {
-                var tmp: [256]u8 = undefined;
-                const n = try self.decodeInto(limit.slice(&tmp));
-                try w.writeAll(tmp[0..n]);
+                // Retain decoded bytes until the output accepts them.
+                if (self.spill_len == 0) self.spill_len = @intCast(try self.decodeSome(&self.spill));
+                const n = try w.write(limit.sliceConst(self.spill[0..self.spill_len]));
+                self.dropSpill(n);
                 return n;
             }
             // Room for any character: less would take a call of its own
             // for the sliver at the end of the buffer.
-            const n = try self.decodeInto(limit.slice(try w.writableSliceGreedy(@min(4, w.buffer.len))));
+            const minimum = limit.minInt(@min(4, w.buffer.len));
+            const n = try self.decodeInto(limit.slice(try w.writableSliceGreedy(minimum)));
             w.advance(n);
             return n;
         }
@@ -101,8 +102,7 @@ pub fn DecodingReader(comptime D: type) type {
             if (self.spill_len != 0) {
                 const n = @min(dst.len, self.spill_len);
                 @memcpy(dst[0..n], self.spill[0..n]);
-                @memmove(self.spill[0 .. self.spill_len - n], self.spill[n..self.spill_len]);
-                self.spill_len -= @intCast(n);
+                self.dropSpill(n);
                 return n;
             }
             // Four bytes always take a character.
@@ -114,6 +114,11 @@ pub fn DecodingReader(comptime D: type) type {
             @memcpy(self.spill[0 .. n - k], tmp[k..n]);
             self.spill_len = @intCast(n - k);
             return k;
+        }
+
+        fn dropSpill(self: *Self, n: usize) void {
+            @memmove(self.spill[0 .. self.spill_len - n], self.spill[n..self.spill_len]);
+            self.spill_len -= @intCast(n);
         }
 
         /// Decodes into `dst`, at least four bytes long, until it writes
@@ -189,7 +194,7 @@ pub fn EncodingWriter(comptime E: type) type {
                 .output = output,
                 .encoder = encoder,
                 .interface = .{
-                    .vtable = &.{ .drain = drain, .flush = flush },
+                    .vtable = &.{ .drain = drain, .flush = flush, .rebase = rebase },
                     .buffer = buffer,
                 },
             };
@@ -199,13 +204,14 @@ pub fn EncodingWriter(comptime E: type) type {
         /// encoder's last bytes to `output`. Does not flush `output`. The
         /// writer fails every call after.
         pub fn end(self: *Self) Writer.Error!void {
-            defer self.interface = .failing;
+            defer self.interface = dead;
+            if (self.interface.vtable == dead.vtable) return error.WriteFailed;
             try self.encode(self.interface.buffered(), true);
         }
 
         fn drain(w: *Writer, data: []const []const u8, splat: usize) Writer.Error!usize {
             const self: *Self = @alignCast(@fieldParentPtr("interface", w));
-            errdefer w.* = .failing;
+            errdefer w.* = dead;
             try self.encode(w.buffered(), false);
             w.end = 0;
             // Small writes go to the buffer, to be encoded with the next
@@ -223,17 +229,23 @@ pub fn EncodingWriter(comptime E: type) type {
 
         fn flush(w: *Writer) Writer.Error!void {
             const self: *Self = @alignCast(@fieldParentPtr("interface", w));
-            errdefer w.* = .failing;
+            errdefer w.* = dead;
             try self.encode(w.buffered(), false);
             w.end = 0;
+        }
+
+        fn rebase(w: *Writer, preserve: usize, capacity: usize) Writer.Error!void {
+            // `defaultRebase` moves `w.end` after `drain` fails.
+            errdefer w.* = dead;
+            return Writer.defaultRebase(w, preserve, capacity);
         }
 
         fn encode(self: *Self, src: []const u8, last: bool) Writer.Error!void {
             var rest = src;
             while (true) {
-                const direct = self.output.buffer.len >= codec.max_ncr_len;
+                const direct = self.output.unusedCapacityLen() >= codec.max_ncr_len;
                 var tmp: [64]u8 = undefined;
-                const dst = if (direct) try self.output.writableSliceGreedy(codec.max_ncr_len) else &tmp;
+                const dst = if (direct) self.output.unusedCapacitySlice() else &tmp;
                 const r = self.encoder.encodeFromUtf8(rest, dst, last);
                 if (direct) self.output.advance(r.written) else try self.output.writeAll(tmp[0..r.written]);
                 rest = rest[r.read..];
@@ -251,10 +263,93 @@ pub fn EncodingWriter(comptime E: type) type {
     };
 }
 
+/// An `EncodingWriter`'s interface once it has ended or failed. Unlike
+/// `Writer.failing`, its `flush` fails too.
+const dead: Writer = .{
+    .vtable = &.{ .drain = Writer.failingDrain, .flush = deadFlush, .rebase = Writer.failingRebase },
+    .buffer = &.{},
+};
+
+fn deadFlush(w: *Writer) Writer.Error!void {
+    _ = w;
+    return error.WriteFailed;
+}
+
 const testing = std.testing;
 const coder = @import("coder.zig");
 const Decoder = coder.DecoderFor(&coder.implemented);
 const Encoder = coder.EncoderFor(&coder.implemented);
+
+test "DecodingReader preserves output refused by an unbuffered writer" {
+    var input: Reader = .fixed("a\x93\xFAz");
+    var decoding: DecodingReader(Decoder) = .init(&input, .init(.shift_jis, .{}), &.{});
+    var refused: Writer = .failing;
+    try testing.expectError(error.WriteFailed, decoding.interface.stream(&refused, .limited(2)));
+
+    var out: [8]u8 = undefined;
+    var accepted: Writer = .fixed(&out);
+    var next: [1]u8 = undefined;
+    try decoding.interface.readSliceAll(&next);
+    try testing.expectEqual('a', next[0]);
+    try testing.expectEqual(4, try decoding.interface.streamRemaining(&accepted));
+    try testing.expectEqualStrings("\u{65e5}z", accepted.buffered());
+}
+
+test "DecodingReader can stream one byte into one remaining byte" {
+    var input: Reader = .fixed("ab");
+    var decoding: DecodingReader(Decoder) = .init(&input, .init(.utf_8, .{}), &.{});
+    var out: [4]u8 = undefined;
+    var accepted: Writer = .fixed(&out);
+    try accepted.writeAll("xyz");
+    try testing.expectEqual(1, try decoding.interface.stream(&accepted, .limited(1)));
+    try testing.expectEqualStrings("xyza", accepted.buffered());
+    var next: [1]u8 = undefined;
+    try decoding.interface.readSliceAll(&next);
+    try testing.expectEqual('b', next[0]);
+}
+
+test "DecodingReader resumes after partial output and refusal" {
+    const Sink = struct {
+        interface: Writer = .{ .vtable = &.{ .drain = drain }, .buffer = &.{} },
+        out: [8]u8 = undefined,
+        count: usize = 0,
+        zero_next: bool = false,
+        refuse_next: bool = false,
+        refused: bool = false,
+
+        fn drain(w: *Writer, data: []const []const u8, splat: usize) Writer.Error!usize {
+            const self: *@This() = @alignCast(@fieldParentPtr("interface", w));
+            if (self.zero_next) {
+                self.zero_next = false;
+                self.refuse_next = true;
+                return 0;
+            }
+            if (self.refuse_next) {
+                self.refuse_next = false;
+                self.refused = true;
+                return error.WriteFailed;
+            }
+            for (data, 0..) |bytes, i| {
+                if (bytes.len == 0 or (i + 1 == data.len and splat == 0)) continue;
+                self.out[self.count] = bytes[0];
+                self.count += 1;
+                if (!self.refused) self.zero_next = true;
+                return 1;
+            }
+            return 0;
+        }
+    };
+    var input: Reader = .fixed("a\x93\xFAz");
+    var decoding: DecodingReader(Decoder) = .init(&input, .init(.shift_jis, .{}), &.{});
+    var sink: Sink = .{};
+    try testing.expectEqual(1, try decoding.interface.stream(&sink.interface, .limited(5)));
+    try testing.expectEqualStrings("a", sink.out[0..sink.count]);
+    try testing.expectEqual(0, try decoding.interface.stream(&sink.interface, .limited(5)));
+    try testing.expectEqualStrings("a", sink.out[0..sink.count]);
+    try testing.expectError(error.WriteFailed, decoding.interface.stream(&sink.interface, .limited(5)));
+    try testing.expectEqual(4, try decoding.interface.streamRemaining(&sink.interface));
+    try testing.expectEqualStrings("a\u{65e5}z", sink.out[0..sink.count]);
+}
 
 test "DecodingReader: Shift_JIS to UTF-8, read a byte at a time" {
     // ｱ (half-width katakana) and 日本.
@@ -339,4 +434,49 @@ test "EncodingWriter: a character cut off at the end, and fatal mode" {
     try testing.expectError(error.WriteFailed, f.interface.flush());
     try testing.expectEqualStrings("ab", fw.buffered());
     try testing.expectEqual(EncodingWriter(Encoder).Unmappable{ .code_point = 0x100, .end = 4 }, f.unmappable.?);
+}
+
+test "EncodingWriter refuses every call after successful end" {
+    var out: [16]u8 = undefined;
+    var fw: Writer = .fixed(&out);
+    var ew: EncodingWriter(Encoder) = .init(&fw, .init(.windows_1252, .{}), &.{});
+    try ew.interface.writeAll("abc");
+    try ew.end();
+    try testing.expectEqualStrings("abc", fw.buffered());
+    try testing.expectError(error.WriteFailed, ew.interface.flush());
+    try testing.expectError(error.WriteFailed, ew.end());
+    try testing.expectError(error.WriteFailed, ew.interface.writeAll("x"));
+    try testing.expectEqualStrings("abc", fw.buffered());
+}
+
+test "EncodingWriter emits into just enough fixed capacity" {
+    var out: [12]u8 = undefined;
+    var fw: Writer = .fixed(&out);
+    try fw.writeAll("0123456789");
+    var ew: EncodingWriter(Encoder) = .init(&fw, .init(.windows_1252, .{}), &.{});
+    try ew.interface.writeAll("xy");
+    try ew.end();
+    try testing.expectEqualStrings("0123456789xy", fw.buffered());
+}
+
+test "EncodingWriter rebase failure does not resurrect its buffer" {
+    var sink: Writer = .failing;
+    var input: [4]u8 = undefined;
+    var ew: EncodingWriter(Encoder) = .init(&sink, .init(.windows_1252, .{}), &input);
+    try ew.interface.writeAll("abcd");
+    try testing.expectError(error.WriteFailed, ew.interface.writableSliceGreedyPreserve(2, 2));
+    try testing.expectEqual(@as(usize, 0), ew.interface.end);
+    try testing.expectEqual(@as(usize, 0), ew.interface.buffer.len);
+    try testing.expectError(error.WriteFailed, ew.interface.flush());
+    try testing.expectError(error.WriteFailed, ew.end());
+}
+
+test "EncodingWriter refuses end and flush after sink failure" {
+    var sink: Writer = .failing;
+    var input: [4]u8 = undefined;
+    var ew: EncodingWriter(Encoder) = .init(&sink, .init(.windows_1252, .{}), &input);
+    try ew.interface.writeAll("abc");
+    try testing.expectError(error.WriteFailed, ew.interface.flush());
+    try testing.expectError(error.WriteFailed, ew.end());
+    try testing.expectError(error.WriteFailed, ew.interface.writeAll("x"));
 }

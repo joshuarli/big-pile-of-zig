@@ -1,5 +1,5 @@
 ##! Atomically load/save the durable Linux qualification image cache.
-##! XSH migration candidate; existing Python callers remain unchanged.
+##! Host-side CI invokes this helper through the pinned qualification XSH launcher.
 
 # Entry hooks let the runtime cancel and reap the owned command, then execute
 # the registered cleanup. Shell-facing stop codes remain 128 + signal.

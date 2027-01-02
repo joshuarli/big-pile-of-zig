@@ -35,7 +35,7 @@ pub fn lookup(gpa: Allocator, io: std.Io, root: []const u8, name: []const u8) Al
         const scratch = arena.allocator();
         const relative = try source.lossyUtf8(scratch, entry.path);
         for (relative) |*byte| if (byte.* == '\\') { byte.* = '/'; };
-        const path = try std.fs.path.join(scratch, &.{ root, entry.path });
+        const path = try std.Io.Dir.path.join(scratch, &.{ root, entry.path });
         const metadata = switch (try readFields(scratch, io, path)) {
             .metadata => |metadata| metadata,
             else => |other| return other,
@@ -57,7 +57,7 @@ pub fn lookup(gpa: Allocator, io: std.Io, root: []const u8, name: []const u8) Al
 pub fn byPath(gpa: Allocator, io: std.Io, path: []const u8) Allocator.Error!Outcome {
     const result = try readFields(gpa, io, path);
     return switch (result) {
-        .metadata => |metadata| .{ .metadata = .{ .path = path, .name = try normalize(gpa, std.fs.path.basename(path)), .fields = metadata.fields } },
+        .metadata => |metadata| .{ .metadata = .{ .path = path, .name = try normalize(gpa, std.Io.Dir.path.basename(path)), .fields = metadata.fields } },
         else => result,
     };
 }
@@ -145,7 +145,7 @@ fn readFields(gpa: Allocator, io: std.Io, path: []const u8) Allocator.Error!Outc
     var chunks = std.mem.tokenizeScalar(u8, data, 0);
     while (chunks.next()) |chunk| {
         if (!std.unicode.utf8ValidateSlice(chunk)) return .{ .invalid = "modinfo field is not UTF-8" };
-        const equals = std.mem.indexOfScalar(u8, chunk, '=') orelse return .{ .invalid = "modinfo field has no value" };
+        const equals = std.mem.findScalar(u8, chunk, '=') orelse return .{ .invalid = "modinfo field has no value" };
         const key = chunk[0..equals];
         if (key.len == 0) return .{ .invalid = "modinfo field name is invalid" };
         for (key) |byte| if (!std.ascii.isAlphanumeric(byte) and byte != '_') return .{ .invalid = "modinfo field name is invalid" };
@@ -156,7 +156,7 @@ fn readFields(gpa: Allocator, io: std.Io, path: []const u8) Allocator.Error!Outc
 
 const Elf = struct {
     data: []const u8,
-    endian: std.builtin.Endian = .little,
+    endian: std.lang.Endian = .little,
     message: []const u8 = "",
 
     fn fail(self: *Elf, message: []const u8) error{InvalidElf} {
@@ -215,7 +215,7 @@ const Elf = struct {
             const header = table + index * stride;
             const at = try self.number(header, 4);
             if (at > names.len) return self.fail("invalid ELF section name");
-            const stop = std.mem.indexOfScalar(u8, names[at..], 0) orelse return self.fail("unterminated ELF section name");
+            const stop = std.mem.findScalar(u8, names[at..], 0) orelse return self.fail("unterminated ELF section name");
             if (std.mem.eql(u8, names[at..][0..stop], ".modinfo")) return self.section(header, width);
         }
         return self.fail("module has no .modinfo section");

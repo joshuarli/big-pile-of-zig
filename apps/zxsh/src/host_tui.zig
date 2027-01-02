@@ -70,8 +70,10 @@ pub fn safeSingleLine(allocator: std.mem.Allocator, input: []const u8) error{Out
     errdefer text.deinit(allocator);
     var chars: std.unicode.Utf8Iterator = .{ .bytes = input, .i = 0 };
     var has_base = false;
-    while (chars.nextCodepointSlice()) |bytes| {
-        const cp = std.unicode.utf8Decode(bytes) catch unreachable;
+    var start: usize = 0;
+    while (chars.nextCodepoint()) |cp| {
+        const bytes = input[start..chars.i];
+        start = chars.i;
         const bidi = switch (cp) {
             0x061c, 0x200e...0x200f, 0x202a...0x202e, 0x2066...0x206f => true,
             else => false,
@@ -198,4 +200,10 @@ pub fn cellPad(allocator: std.mem.Allocator, safe: []const u8, desired: usize, s
     @memcpy(out[start..][0..safe.len], safe);
     @memset(out[start + safe.len ..], ' ');
     return out;
+}
+
+test "single line sanitization retains whole UTF-8 scalars" {
+    const clean = try safeSingleLine(std.testing.allocator, "\u{0301}é\n中\u{202e}");
+    defer std.testing.allocator.free(clean);
+    try std.testing.expectEqualStrings("�é 中�", clean);
 }

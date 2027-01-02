@@ -28,5 +28,5 @@ Key references:
 - [Toolchain and launcher](docs/toolchain.md)
 - [Lint dogfooding](docs/lint.md)
 - [Provenance and immutable commits](docs/provenance.md)
-- [Remaining blockers](TODO.md)
+- [Remaining blockers](work/tickets)
 - [Roadmap: XSH prerequisite campaign](docs/roadmap.md)

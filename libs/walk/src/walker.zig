@@ -765,21 +765,19 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
         if (self.getdents_buffer.len > 0) {
             self.allocator.free(self.getdents_buffer);
         }
-    self.* = undefined;
+        self.* = undefined;
     }
 
-    pub fn next(self: *RecursiveGetdents64Walker) !?Entry {
+    pub fn next(self: *RecursiveGetdents64Walker) Allocator.Error!?Entry {
         if (self.finished) return null;
         if (self.config.sorted) return self.nextSorted();
 
         while (true) {
             // Process entries from current buffer
             while (self.getdents_offset < self.getdents_len) {
-                if (self.parseNextEntry()) |entry| {
-                    return entry;
-                }
+                if (try self.parseNextEntry()) return self.current_entry;
             }
-            if (!self.refill()) return null;
+            if (!(try self.refill())) return null;
         }
     }
 
@@ -813,22 +811,22 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
                     // Only descend candidates get their path assembled.
                     const path_start = self.path_len;
                     if (!appendNameToPath(&self.path_buffer, &self.path_len, raw.name)) continue;
-                    kind = self.maybeDescend(raw.name, kind, raw.d_ino);
-                    self.path_len = path_start;
+                    defer self.path_len = path_start;
+                    kind = try self.maybeDescend(raw.name, kind, raw.d_ino);
                     if (kind == .directory) continue;
                 }
 
                 if (!sink.wantFile(raw.name, kind)) continue;
                 try sink.emitFile(self.path_buffer[0..self.path_len], raw.name);
             }
-            if (!self.refill()) return;
+            if (!(try self.refill())) return;
         }
     }
 
     /// Read the next batch of dirents for the current directory, popping the
     /// next stacked directory when it is exhausted. Returns false once the
     /// walk is over.
-    fn refill(self: *RecursiveGetdents64Walker) bool {
+    fn refill(self: *RecursiveGetdents64Walker) Allocator.Error!bool {
         while (true) {
             // buffer free - read more from current directory.
             // Short by 8: see direntNameLen. When the previous read already
@@ -851,7 +849,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
 
             if (self.fresh) {
                 self.fresh = false;
-                if (self.config.follow_symlinks and !self.confirmFreshDir()) {
+                if (self.config.follow_symlinks and !(try self.confirmFreshDir())) {
                     // Already visited under its real (dev, ino): drop it unread.
                     if (!self.popNextDir()) return false;
                     continue;
@@ -899,7 +897,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
     /// learn the real (dev, ino). The directory's own key is already in
     /// `visited`, so only a *different* real key can mean it was visited
     /// before; then this returns false.
-    fn confirmFreshDir(self: *RecursiveGetdents64Walker) bool {
+    fn confirmFreshDir(self: *RecursiveGetdents64Walker) Allocator.Error!bool {
         const buf = self.getdents_buffer[0..self.getdents_len];
         var dot_ino: u64 = 0;
         if (buf.len >= dirent64.NAME_OFFSET + 2) {
@@ -921,7 +919,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
         // This batch was read before the check, but its trust decision is
         // taken below, after this point.
         if (key.dev != self.root_dev) self.trust_short = false;
-        const gop = self.visited.getOrPut(self.allocator, key) catch return true;
+        const gop = try self.visited.getOrPut(self.allocator, key);
         if (gop.found_existing) return false;
         self.current_dev = key.dev;
         self.current_ino = key.ino;
@@ -931,7 +929,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
     /// Sorted mode: emit the next entry in strcmp order of relative paths.
     /// The root listing is drained lazily on the first call; `current_fd`
     /// hands its fd over to level 0 and is -1 from then on.
-    fn nextSorted(self: *RecursiveGetdents64Walker) !?Entry {
+    fn nextSorted(self: *RecursiveGetdents64Walker) Allocator.Error!?Entry {
         try self.drainRootSorted(null);
 
         while (true) {
@@ -958,7 +956,8 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
 
             // Descend marker: the pushed level keeps path_len extended with
             // its own name until it pops.
-            if (!self.descendSorted(item.parent_fd, name_z, item.kind, relative_path, item.depth, @intCast(path_start), null)) {
+            errdefer self.path_len = path_start;
+            if (!(try self.descendSorted(item.parent_fd, name_z, item.kind, relative_path, item.depth, @intCast(path_start), null))) {
                 self.path_len = path_start;
             }
         }
@@ -985,7 +984,8 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
 
             const path_start = self.path_len;
             if (!appendNameToPath(&self.path_buffer, &self.path_len, name_z)) continue;
-            if (!self.descendSorted(item.parent_fd, name_z, item.kind, self.path_buffer[0..self.path_len], item.depth, @intCast(path_start), sink)) {
+            errdefer self.path_len = path_start;
+            if (!(try self.descendSorted(item.parent_fd, name_z, item.kind, self.path_buffer[0..self.path_len], item.depth, @intCast(path_start), sink))) {
                 self.path_len = path_start;
             }
         }
@@ -993,7 +993,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
 
     /// Sorted mode: drain the start dir into level 0 on the first call.
     /// `current_fd` hands its fd over to that level and is -1 from then on.
-    fn drainRootSorted(self: *RecursiveGetdents64Walker, sink: anytype) !void {
+    fn drainRootSorted(self: *RecursiveGetdents64Walker, sink: anytype) Allocator.Error!void {
         if (self.current_fd < 0) return;
         const root_fd = self.current_fd;
         self.current_fd = -1;
@@ -1056,8 +1056,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
 
     /// Sorted mode: filter, open, drain and push `name_z` as a new level.
     /// Returns false (and pushes nothing) when the directory is pruned,
-    /// unopenable, a follow-mode cycle, or out of memory, mirroring the
-    /// silent skips of the unsorted path.
+    /// unopenable, or a follow-mode cycle. Allocation failures are errors.
     fn descendSorted(
         self: *RecursiveGetdents64Walker,
         parent_fd: posix.fd_t,
@@ -1067,7 +1066,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
         depth: u16,
         parent_path_len: u16,
         sink: anytype,
-    ) bool {
+    ) Allocator.Error!bool {
         if (self.config.dir_filter) |filter| {
             if (!filter.filterDir(relative_path, name_z)) return false;
         }
@@ -1077,7 +1076,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
             const res = statAtFollow(parent_fd, name_z) orelse return false;
             if (!res.is_dir) return false;
             if (res.key.dev != self.root_dev) self.trust_short = false;
-            const gop = self.visited.getOrPut(self.allocator, res.key) catch return false;
+            const gop = try self.visited.getOrPut(self.allocator, res.key);
             if (gop.found_existing) return false;
         }
 
@@ -1087,6 +1086,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
             .CLOEXEC = true,
             .NOFOLLOW = !self.config.follow_symlinks,
         }) catch return false;
+        errdefer _ = linux.close(subdir_fd);
 
         if (self.config.follow_symlinks and kind == .directory) {
             if (statFd(subdir_fd)) |key| {
@@ -1094,28 +1094,22 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
                 // link): that filesystem was never checked by the short-read
                 // gate, as in maybeDescend/confirmFreshDir.
                 if (key.dev != self.root_dev) self.trust_short = false;
-                if (self.visited.getOrPut(self.allocator, key)) |gop| {
-                    if (gop.found_existing) {
-                        _ = linux.close(subdir_fd);
-                        return false;
-                    }
-                } else |_| {}
+                const gop = try self.visited.getOrPut(self.allocator, key);
+                if (gop.found_existing) {
+                    _ = linux.close(subdir_fd);
+                    return false;
+                }
             }
         }
 
         const items_off = self.sorted_items.items.len;
         const dirents_off = self.sorted_dirents.items.len;
-        const ok = blk: {
-            self.levels.ensureUnusedCapacity(self.allocator, 1) catch break :blk false;
-            self.drainDir(subdir_fd, depth + 1, sink) catch break :blk false;
-            break :blk true;
-        };
-        if (!ok) {
+        try self.levels.ensureUnusedCapacity(self.allocator, 1);
+        errdefer {
             self.sorted_items.shrinkRetainingCapacity(items_off);
             self.sorted_dirents.shrinkRetainingCapacity(dirents_off);
-            _ = linux.close(subdir_fd);
-            return false;
         }
+        try self.drainDir(subdir_fd, depth + 1, sink);
         self.levels.appendAssumeCapacity(.{
             .fd = subdir_fd,
             .depth = depth + 1,
@@ -1138,7 +1132,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
     /// `sink` is `null` for `nextSorted` (every entry is buffered) or a
     /// `walkInto` sink: then non-directories are offered to `sink.wantFile`
     /// first and directories contribute only their descend marker.
-    fn drainDir(self: *RecursiveGetdents64Walker, fd: posix.fd_t, depth: u16, sink: anytype) !void {
+    fn drainDir(self: *RecursiveGetdents64Walker, fd: posix.fd_t, depth: u16, sink: anytype) Allocator.Error!void {
         const lazy = @TypeOf(sink) != @TypeOf(null);
         const items_off = self.sorted_items.items.len;
         const may_have_descend = depth < self.config.max_depth;
@@ -1294,7 +1288,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
     ///   Probe with openat(O_DIRECTORY) directly: a file answers ENOTDIR,
     ///   cheaper than a statx pre-flight, and a directory is then already
     ///   open. Never taken on filesystems that report d_type.
-    fn maybeDescend(self: *RecursiveGetdents64Walker, name_z: [:0]const u8, kind_in: EntryKind, d_ino: u64) EntryKind {
+    fn maybeDescend(self: *RecursiveGetdents64Walker, name_z: [:0]const u8, kind_in: EntryKind, d_ino: u64) Allocator.Error!EntryKind {
         var kind = kind_in;
         const may_descend = kind == .directory or kind == .unknown or
             (self.config.follow_symlinks and kind == .sym_link);
@@ -1330,7 +1324,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
                 if (res.key.dev != self.root_dev) self.trust_short = false;
                 child_key = res.key;
             } else if (kind != .directory) break :blk false;
-            const gop = self.visited.getOrPut(self.allocator, child_key) catch break :blk true;
+            const gop = try self.visited.getOrPut(self.allocator, child_key);
             break :blk gop.found_existing;
         };
         if (skip_descend) return kind;
@@ -1365,6 +1359,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
         // openatZ, not openat: the slice overload would re-copy
         // and rescan the name via toPosixPath.
         const subdir_fd = opened orelse (noatime.openatZ(self.current_fd, name_z.ptr, open_flags) catch return kind);
+        errdefer _ = linux.close(subdir_fd);
         // The probe succeeded: an .unknown entry is a directory.
         if (kind == .unknown) {
             kind = .directory;
@@ -1375,12 +1370,11 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
                 if (statFd(subdir_fd)) |key| {
                     child_key = key;
                     verify_key = false;
-                    if (self.visited.getOrPut(self.allocator, key)) |gop| {
-                        if (gop.found_existing) {
-                            _ = linux.close(subdir_fd);
-                            return kind;
-                        }
-                    } else |_| {}
+                    const gop = try self.visited.getOrPut(self.allocator, key);
+                    if (gop.found_existing) {
+                        _ = linux.close(subdir_fd);
+                        return kind;
+                    }
                 }
             }
         }
@@ -1388,31 +1382,26 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
         // Push to stack - processed after current dir is exhausted.
         // Save path content; sibling dirs overwrite path_buffer.
         const path_off = self.path_stack.items.len;
-        if (self.path_stack.appendSlice(self.allocator, relative_path)) {
-            self.dir_stack.append(self.allocator, .{
-                .fd = subdir_fd,
-                .depth = self.current_depth + 1,
-                .path_len = @intCast(self.path_len),
-                .path_off = @intCast(path_off),
-                .dev = child_key.dev,
-                .ino = child_key.ino,
-                .verify_key = verify_key,
-            }) catch {
-                self.path_stack.shrinkRetainingCapacity(path_off);
-                _ = linux.close(subdir_fd);
-            };
-        } else |_| {
-            _ = linux.close(subdir_fd);
-        }
+        try self.path_stack.appendSlice(self.allocator, relative_path);
+        errdefer self.path_stack.shrinkRetainingCapacity(path_off);
+        try self.dir_stack.append(self.allocator, .{
+            .fd = subdir_fd,
+            .depth = self.current_depth + 1,
+            .path_len = @intCast(self.path_len),
+            .path_off = @intCast(path_off),
+            .dev = child_key.dev,
+            .ino = child_key.ino,
+            .verify_key = verify_key,
+        });
         return kind;
     }
 
-    fn parseNextEntry(self: *RecursiveGetdents64Walker) ?Entry {
-        const raw = self.parseRaw() orelse return null;
+    fn parseNextEntry(self: *RecursiveGetdents64Walker) Allocator.Error!bool {
+        const raw = self.parseRaw() orelse return false;
         const name = raw.name;
 
         // Unified filtering for ".", "..", and hidden files
-        if (shouldSkipEntry(name, self.config.hidden)) return null;
+        if (shouldSkipEntry(name, self.config.hidden)) return false;
 
         var kind: EntryKind = switch (raw.d_type) {
             DT_REG => .file,
@@ -1423,10 +1412,11 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
 
         // Build path for this entry
         const path_start = self.path_len;
-        if (!appendNameToPath(&self.path_buffer, &self.path_len, name)) return null;
+        if (!appendNameToPath(&self.path_buffer, &self.path_len, name)) return false;
         const name_in_path_start = self.path_len - name.len;
+        defer self.path_len = path_start;
 
-        kind = self.maybeDescend(name, kind, raw.d_ino);
+        kind = try self.maybeDescend(name, kind, raw.d_ino);
 
         // Build result entry
         self.current_entry = .{
@@ -1435,10 +1425,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
             .kind = kind,
         };
 
-        // Reset path for next entry (but subdir path_len is saved in stack)
-        self.path_len = path_start;
-
-        return self.current_entry;
+        return true;
     }
 };
 
@@ -1576,14 +1563,13 @@ const StdFsWalker = struct {
         self.dir_stack.deinit(self.allocator);
         self.path_stack.deinit(self.allocator);
         self.visited.deinit(self.allocator);
-    self.* = undefined;
+        self.* = undefined;
     }
 
     /// Portable counterpart of the getdents backend's walkInto: same sink
-    /// contract, driven by next(). Errors from next() end the walk, matching
-    /// the `next() catch null` loops this replaces.
+    /// contract, driven by next(). Allocation and sink errors abort the walk.
     pub fn walkInto(self: *StdFsWalker, sink: anytype) !void {
-        while (self.next() catch null) |entry| {
+        while (try self.next()) |entry| {
             if (entry.kind == .directory) continue;
             if (!sink.wantFile(entry.basename, entry.kind)) continue;
             const dir_rel = if (entry.path.len > entry.basename.len)
@@ -1594,7 +1580,7 @@ const StdFsWalker = struct {
         }
     }
 
-    pub fn next(self: *StdFsWalker) !?Entry {
+    pub fn next(self: *StdFsWalker) Allocator.Error!?Entry {
         if (self.finished) return null;
         const io = self.io;
 
@@ -1611,6 +1597,7 @@ const StdFsWalker = struct {
                 const path_start = self.path_len;
                 if (!appendNameToPath(&self.path_buffer, &self.path_len, entry.name)) continue;
                 const name_start = self.path_len - entry.name.len;
+                defer self.path_len = path_start;
 
                 const relative_path = self.path_buffer[0..self.path_len];
                 var kind = entry.kind;
@@ -1639,9 +1626,8 @@ const StdFsWalker = struct {
                             if (!res.is_dir) {
                                 skip_descend = true;
                             } else {
-                                if (self.visited.getOrPut(self.allocator, res.key)) |gop| {
-                                    if (gop.found_existing) skip_descend = true;
-                                } else |_| skip_descend = true;
+                                const gop = try self.visited.getOrPut(self.allocator, res.key);
+                                skip_descend = gop.found_existing;
                             }
                         } else {
                             skip_descend = true;
@@ -1656,35 +1642,30 @@ const StdFsWalker = struct {
                             .iterate = true,
                             .follow_symlinks = self.config.follow_symlinks,
                         })) |subdir| {
-                            var sub = subdir;
+                            const sub = subdir;
+                            errdefer sub.close(io);
                             if (kind == .unknown) kind = .directory;
                             // Real-directory cycle bookkeeping under follow mode.
                             // Symlinks already recorded via pre-flight above.
                             var cycle = false;
                             if (self.config.follow_symlinks and kind == .directory) {
                                 if (statFd(sub.handle)) |key| {
-                                    if (self.visited.getOrPut(self.allocator, key)) |gop| {
-                                        if (gop.found_existing) cycle = true;
-                                    } else |_| {}
+                                    const gop = try self.visited.getOrPut(self.allocator, key);
+                                    cycle = gop.found_existing;
                                 }
                             }
                             if (cycle) {
                                 sub.close(io);
                             } else {
                                 const path_off = self.path_stack.items.len;
-                                if (self.path_stack.appendSlice(self.allocator, self.path_buffer[0..self.path_len])) {
-                                    self.dir_stack.append(self.allocator, .{
-                                        .dir = sub,
-                                        .depth = self.current_depth + 1,
-                                        .path_len = @intCast(self.path_len),
-                                        .path_off = @intCast(path_off),
-                                    }) catch {
-                                        self.path_stack.shrinkRetainingCapacity(path_off);
-                                        sub.close(io);
-                                    };
-                                } else |_| {
-                                    sub.close(io);
-                                }
+                                try self.path_stack.appendSlice(self.allocator, relative_path);
+                                errdefer self.path_stack.shrinkRetainingCapacity(path_off);
+                                try self.dir_stack.append(self.allocator, .{
+                                    .dir = sub,
+                                    .depth = self.current_depth + 1,
+                                    .path_len = @intCast(self.path_len),
+                                    .path_off = @intCast(path_off),
+                                });
                             }
                         } else |_| {}
                     }
@@ -1696,9 +1677,6 @@ const StdFsWalker = struct {
                     .basename = self.path_buffer[name_start..][0..entry.name.len],
                     .kind = kind,
                 };
-
-                // Reset path for next entry
-                self.path_len = path_start;
 
                 return self.current_entry;
             }
