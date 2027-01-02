@@ -14,3 +14,7 @@ All notable changes to html are recorded here. The format follows
 ### Changed
 
 - `Document.Attribute`, `Document.Node`, `Document.Element`, and `Parser.Context`: fields no longer have defaults, so callers construct with `Attribute.init`, `Node.init`, `Element.init`, or `Context.init` instead of `.{}` or a partial literal.
+
+### Fixed
+
+- `Parser` decides CDATA after processing preceding text. `Tokenizer` reports malformed input and comment errors in the same order at every input split.
