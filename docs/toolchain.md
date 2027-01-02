@@ -41,3 +41,7 @@ find . -type f -exec sha256sum {} + | LC_ALL=C sort | sha256sum
 
 Run `./zig version`, `make test`, `make lint`, and the native qualification
 jobs after refreshing the pin.
+
+The qualification runtime checksum scripts intentionally accept `shasum -a 256`
+as a portability exception: supported macOS installations provide `shasum` but
+need not have GNU `sha256sum`. Both paths enforce the same locked SHA-256.

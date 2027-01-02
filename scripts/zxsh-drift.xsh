@@ -3,7 +3,8 @@
 
 type Options = {base: Str, head: Str, distance: Bool, json: Bool, replay: Str?, help: Bool}
 type Oracle = {revision: Str, worktree: Str, xsht: Str}
-type SourceRow = {kind: Str, status: Str, path: Str}
+enum SourceKind: Str { Added = "A", Modified = "M", Removed = "D", Renamed = "R", TypeChanged = "T" }
+type SourceRow = {kind: SourceKind, status: Str, path: Str}
 type SourceReport = {base: Int, head: Int, added: Int, modified: Int, removed: Int, renamed: Int, changes: List[SourceRow]}
 type TestReport = {base: Int, head: Int, added: List[Str], removed: List[Str]}
 type ApiReport = {base: Int, head: Int, added: List[Str], removed: List[Str], changed: List[Str]}
@@ -29,6 +30,14 @@ pure lines(text: Str) -> List[Str] {
 pure unique_sorted(items: List[Str]) -> List[Str] { items |> sort() |> unique-by . }
 pure difference(a: List[Str], b: List[Str]) -> List[Str] { [x for x in a if x not in b] |> unique_sorted(_) }
 pure problem(message: Str) -> Error { error.failure(message) }
+proc emit(text: Str) -> Result[Unit] {
+  io.write_stdout(text)?
+  io.flush_stdout()?
+  Ok(())
+}
+proc output(text: Str) {
+  emit(text) ?? { |failure| eprint "zxsh-drift: failed to write stdout"; exit 120 }
+}
 
 proc interrupted(signal: Str) {
   eprint "zxsh-drift: interrupted; no comparison written"
@@ -98,7 +107,7 @@ proc distance(root: Path, repo: Path, base: Str, head: Str) -> Result[Int] {
   let merge = git(root, repo, ["merge-base", pin, upstream])?.trim()
   if merge != pin { return Err(problem(f"{pin} is not an ancestor of {upstream}. Inspect XSH history before retargeting")) }
   let count = git(root, repo, ["rev-list", "--count", f"{pin}..{upstream}"])?.trim() as Int
-  print f"{pin}..{upstream} {count} commits"
+  output(f"{pin}..{upstream} {count} commits\n")
   if count >= 250 { return Err(problem("250-commit review threshold reached. Run the full comparison and qualify a new target")) }
   Ok(0)
 }
@@ -188,17 +197,15 @@ proc source_changes(root: Path, repo: Path, base: Str, head: Str) -> Result[Sour
     for line in lines(diff) {
       let parts = line.split("\t")
       let status = parts[0]
-      let kind = status.byte_slice(0, 1)
-      if kind == "A" {
-        added += 1
-      } else if kind == "M" {
-        modified += 1
-      } else if kind == "D" {
-        removed += 1
-      } else if kind == "R" {
-        renamed += 1
-      } else if kind != "T" {
+      let kind = status.byte_slice(0, 1).require(SourceKind) ?? { |failure|
         return Err(problem(f"git diff returned an unrecognized file-change status '{status}'"))
+      }
+      match kind {
+        Added => { added += 1 }
+        Modified => { modified += 1 }
+        Removed => { removed += 1 }
+        Renamed => { renamed += 1 }
+        TypeChanged => {}
       }
 
       yield {kind: kind, status: status, path: parts[-1]}
@@ -272,7 +279,7 @@ pure text_report(report: Report) -> Str {
 }
 
 pure usage() -> Str {
-  "usage: zxsh-drift.py [-h] [--base BASE] [--head HEAD] [--check-distance]\n                     [--replay REPLAY] [--json]"
+  "usage: zxsh-drift.xsh [-h] [--base BASE] [--head HEAD] [--check-distance]\n                     [--replay REPLAY] [--json]"
 }
 pure help(base: Str) -> Str {
   f"""{usage()}
@@ -355,11 +362,11 @@ proc entry() -> Result[Int] {
   let default_base = json.get(pins, ["target"])?.require(Str)?
   let options = parse(default_base, args) ?? {
     eprint (usage())
-    eprint f"zxsh-drift.py: error: {.message}"
+    eprint f"zxsh-drift.xsh: error: {.message}"
     return Ok(2)
   }
   if options.help {
-    print (help(default_base))
+    output(help(default_base) + "\n")
     return Ok(0)
   }
   let repo = fp"{e"XSH_REPO" ?? e"HOME"? + "/repos/laputa-systems/xsh"}"
@@ -367,7 +374,7 @@ proc entry() -> Result[Int] {
   let result = if options.distance { distance(root, repo, options.base, options.head) } else {
     let report = compare(root, repo, options)?
     check_interrupt()
-    if options.json { print (json.encode(report, ensure_ascii: true)?) } else { print (text_report(report).trim_end()) }
+    if options.json { output(json.encode(report, ensure_ascii: true)? + "\n") } else { output(text_report(report)) }
     Ok(0)
   }
   result

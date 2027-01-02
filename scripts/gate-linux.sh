@@ -293,10 +293,10 @@ run_offline() {
     selection=${1:-all}
     # Stage and verify the admitted executable outside the isolated checkout.
     if [ ! -f "$work/drift-xsh" ]; then
-        cp "$qualification_xsh" "$work/drift-xsh"
-        chmod 0555 "$work/drift-xsh"
+        cp "$qualification_xsh" "$work/drift-xsh" || die 'could not copy qualification runtime'
+        chmod 0555 "$work/drift-xsh" || die 'could not make qualification runtime executable'
     fi
-    tests/gates/linux/qualification-runtime.sh verify tests/gates/linux/qualification.xsh-runtime.lock "$work/drift-xsh"
+    tests/gates/linux/qualification-runtime.sh verify tests/gates/linux/qualification.xsh-runtime.lock "$work/drift-xsh" || die 'qualification runtime verification failed'
     BPOZ_DRIFT_XSH="$work/drift-xsh"
     export BPOZ_DRIFT_XSH
     unset XSH_MODULE_PATH

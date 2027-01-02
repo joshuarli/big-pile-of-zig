@@ -30,7 +30,7 @@ else
         https://raw.githubusercontent.com/laputa-systems/buildlib/c15befa75a744f5b6f6e3b48de2b0691a8894096/bootstrap/buildlib-tasks
 fi
 [ "$(wc -c < "$helper")" -eq 12550 ] || die 'Buildlib bootstrap size mismatch'
-digest=$(sha256sum < "$helper")
+digest=$(sha256sum "$helper")
 [ "${digest%% *}" = 414f5b44ba6c546fa7b5490f00bda1b2198b6ea308f6e2005bf01531ba4fd3ad ] || die 'Buildlib bootstrap SHA-256 mismatch'
 buildlib_program=qualification-xsh
 . "$helper"

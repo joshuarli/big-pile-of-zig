@@ -1370,3 +1370,7 @@ container privilege envelope are unchanged.
 On an Apple Silicon host, asking for `linux/amd64 native` is reclassified as
 emulated and reported unavailable rather than passed. See
 `docs/linux-qualification.md` for the recorded evidence and the workflow shape.
+
+Drift text reports quote native-test area names with single quotes without
+Python-style escaping; names containing apostrophes may render differently.
+The schema-1 JSON report retains the original names.
