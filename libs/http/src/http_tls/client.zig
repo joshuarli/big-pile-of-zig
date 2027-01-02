@@ -239,6 +239,14 @@ pub const Config = struct {
     now_sec: ?i64 = null,
     /// TCP keepalive for the dialed socket; see `plain.Keepalive`.
     keepalive: ?plain.Keepalive = null,
+    /// Optional TCP route (for example an HTTP CONNECT tunnel). TLS still
+    /// authenticates the original URL's host on the resulting stream.
+    dial: ?Dial = null,
+};
+
+pub const Dial = struct {
+    state: *const anyopaque,
+    open: *const fn (*const anyopaque, transport.Context, plain.DialOptions) anyerror!Io.net.Stream,
 };
 
 pub const ConnectError = error{
@@ -274,7 +282,11 @@ fn connectorConnect(ptr: *anyopaque, context: transport.Context) anyerror!transp
     const self: *Connector = @ptrCast(@alignCast(ptr));
     if (context.url.scheme == .http) return error.PlainUnsupported;
 
-    const stream = try plain.connectStream(context, .{ .keepalive = self.config.keepalive });
+    const options: plain.DialOptions = .{ .keepalive = self.config.keepalive };
+    const stream = if (self.config.dial) |route|
+        try route.open(route.state, context, options)
+    else
+        try plain.connectStream(context, options);
     errdefer stream.close(context.io);
 
     const wrapped = try context.gpa.create(Wrapped);

@@ -5,6 +5,9 @@
 
 const std = @import("std");
 const http = @import("http");
+const download_proxy = @import("download_proxy.zig");
+
+pub const DownloadProxy = download_proxy.Settings;
 const stdx = @import("stdx");
 const tls = @import("tls");
 const trust = @import("trust");
@@ -198,6 +201,7 @@ pub const CallOptions = struct {
     /// The evaluator's `SSL_CERT_FILE` and `SSL_CERT_DIR`.
     cert_file: ?[]const u8 = null,
     cert_dir: ?[]const u8 = null,
+    download_proxy: DownloadProxy = .{},
 };
 
 pub const Response = struct {
@@ -225,7 +229,7 @@ pub fn variantName(kind: []const u8) []const u8 {
         .{ "Dns", &.{ "dns-not-found", "dns-lookup" } },
         .{ "ConnectTimeout", &.{ "dns-timeout", "net-dns-timeout", "net-connect-timeout" } },
         .{ "Timeout", &.{ "net-timeout", "net-headers-timeout", "net-tls-timeout", "net-body-idle-timeout" } },
-        .{ "Connect", &.{"net-connect"} },
+        .{ "Connect", &.{ "net-connect", "net-proxy" } },
         .{ "Tls", &.{"net-tls"} },
         .{ "Hardware", &.{"net-hardware"} },
         .{ "Certificate", &.{"net-certificate"} },
@@ -674,6 +678,7 @@ pub const Client = struct {
         agent.roots.deinit(self.gpa);
         if (agent.pem) |pem| self.gpa.free(pem);
         if (agent.trust_failure) |message| self.gpa.free(message);
+        agent.download_proxy.deinit(self.gpa);
         self.gpa.free(agent.key);
         self.gpa.destroy(agent);
     }
@@ -715,7 +720,7 @@ pub const Client = struct {
     fn agentFor(self: *Client, arena: Allocator, options: CallOptions, bundleRejection: *const fn (Allocator, []const u8) Error!?[]u8) Error!*Agent {
         const key = try self.gpa.print("{s}\x00{}\x00{s}\x00{s}\x00{s}", .{ options.pool, options.tls_verify, options.ca_certificate orelse "", options.cert_file orelse "", options.cert_dir orelse "" });
         errdefer self.gpa.free(key);
-        for (self.agents.items) |agent| if (std.mem.eql(u8, agent.key, key)) {
+        for (self.agents.items) |agent| if (std.mem.eql(u8, agent.key, key) and agent.download_proxy.eql(options.download_proxy)) {
             self.gpa.free(key);
             return agent;
         };
@@ -734,7 +739,10 @@ pub const Client = struct {
             if (agent.pem) |pem| self.gpa.free(pem);
             if (agent.trust_failure) |message| self.gpa.free(message);
         }
+        agent.download_proxy = try options.download_proxy.clone(self.gpa);
+        errdefer agent.download_proxy.deinit(self.gpa);
         var config: http.tls.client.Config = .{ .alpn = &.{"http/1.1"}, .offer_tls12 = true };
+        if (agent.download_proxy.setting != null) config.dial = .{ .state = &agent.download_proxy, .open = openDownloadRoute };
         if (!options.tls_verify) {
             config.insecure_no_chain_anchor = true;
         } else if (options.ca_certificate) |path| {
@@ -894,6 +902,7 @@ pub const Agent = struct {
     auto_pool: Pool,
     auto_connector: http.tls.client.Connector,
     policy: TrustPolicy,
+    download_proxy: DownloadProxy = .{},
     roots: http.tls.Bundle = .empty,
     pem: ?[]u8 = null,
     /// Why system trust is unusable; an https request fails with it.
@@ -1105,9 +1114,36 @@ pub fn tlsFailure(err: anyerror) ?Failure {
 
 const Sent = union(enum) { response: http.client.Response, failure: Failure };
 
-fn send(pool: *Pool, exchange: *const Exchange, method: []const u8, url: Url, headers: []const Header, body: []const u8) Error!Sent {
+fn openDownloadRoute(
+    state: *const anyopaque,
+    context: http.client.transport.Context,
+    options: http.client.plain.DialOptions,
+) anyerror!Io.net.Stream {
+    const policy: *const DownloadProxy = @ptrCast(@alignCast(state));
+    const setting = policy.selected(context.url.host) orelse return http.client.plain.connectStream(context, options);
+    const endpoint = try setting.parse();
+    const gpa = context.gpa;
+    const auth = try endpoint.authorization(gpa);
+    defer if (auth) |value| gpa.free(value);
+    var route = context;
+    route.proxy = .{ .host = endpoint.host, .port = endpoint.port, .authorization = auth orelse "" };
+    return http.client.plain.connectStream(route, options);
+}
+
+fn send(pool: *Pool, exchange: *const Exchange, method: []const u8, url: Url, headers: []const Header, body: []const u8, route: DownloadProxy) Error!Sent {
     const arena = exchange.arena;
     if (headerFailure(headers)) |refused| return .{ .failure = refused };
+    // Choose the policy again for every URL, including an HTTPS-to-HTTP
+    // redirect. The plain pool has no forwarding adapter yet. Refuse such a
+    // hop before it reaches the pool or DNS; never dial around a named proxy.
+    const selected = route.selectedFor(url.https, url.host);
+    const endpoint = if (selected) |setting| blk: {
+        if (!url.https) return .{ .failure = refuse("net-proxy", try arena.print("{s}: HTTP download forwarding is not supported", .{setting.name})) };
+        break :blk setting.parse() catch |err| {
+            const reason = if (err == error.UnsupportedProxy) "names a proxy that is not an http:// proxy" else "is not a valid proxy URL";
+            return .{ .failure = refuse("net-proxy", try arena.print("{s} {s}", .{ setting.name, reason })) };
+        };
+    } else null;
     const authority = try url.authority(arena);
     const all = try wireHeaders(arena, headers, body.len, authority);
     const fields = try arena.alloc(http.Header, all.len);
@@ -1140,7 +1176,24 @@ fn send(pool: *Pool, exchange: *const Exchange, method: []const u8, url: Url, he
             return .{ .failure = refuse("net-tls-timeout", "TLS negotiation timed out") };
         if (url.https) if (tlsFailure(err)) |refused| return .{ .failure = refused };
         if (head_budget) |ns| if (!timedOut(exchange) and (nowNs() -| sent_at) +| poll_slack_ns >= ns) return .{ .failure = refuse("net-headers-timeout", "request dispatch or response headers timed out") };
-        return .{ .failure = try sendFailure(exchange, err, dial_deadline) };
+        const failure = try sendFailure(exchange, err, dial_deadline);
+        if (endpoint) |proxy| {
+            if (timedOut(exchange)) return .{ .failure = failure };
+            const reason: ?[]const u8 = switch (err) {
+                error.TunnelFailed => "did not open a valid HTTP tunnel",
+                error.ProxyAuthenticationRequired => "answered HTTP 407 when asked for a tunnel",
+                error.TunnelRefused => "refused to open a tunnel",
+                error.InvalidProxy => "cannot send proxy credentials when asked for a tunnel",
+                else => null,
+            };
+            const address = try proxy.address(arena);
+            if (reason) |problem| {
+                const target = try download_proxy.authority(arena, url.host, url.port);
+                return .{ .failure = refuse("net-proxy", try arena.print("proxy {s} {s} to {s}", .{ address, problem, target })) };
+            }
+            return .{ .failure = refuse(failure.kind, try arena.print("proxy {s}: {s}", .{ address, failure.message })) };
+        }
+        return .{ .failure = failure };
     };
     return .{ .response = response };
 }
@@ -1289,7 +1342,12 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
         .progress = progress,
     };
     var body = request.body;
-    var headers = request.headers;
+    // Proxy credentials must not become an origin header, even when NO_PROXY
+    // or a redirect makes the connection direct.
+    var headers = if (request.transfer == .download and hasName(request.headers, "proxy-authorization"))
+        try withoutNames(arena, request.headers, &.{"proxy-authorization"})
+    else
+        request.headers;
     var output: ?Output = null;
     defer if (output) |*staged| staged.discard();
     if (request.body_file) |path| switch (try readSource(arena, path, "net-body-file")) {
@@ -1326,7 +1384,7 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
         if (url.https) {
             if (try agent.refusal(arena)) |failure| return .{ .failure = failure };
         }
-        var response = switch (try send(pool, &exchange, method, url, headers, body)) {
+        var response = switch (try send(pool, &exchange, method, url, headers, body, agent.download_proxy)) {
             .response => |value| value,
             .failure => |refused| {
                 if (url.https) if (try agent.policy.check()) |failure| return .{ .failure = failure };
@@ -1692,4 +1750,32 @@ test "system roots add every directory SSL_CERT_DIR lists" {
     const missing = try arena.print("{s}/first:{s}/third", .{ directory, directory });
     try testing.expect(std.mem.find(u8, (try systemRoots(arena, .{ .cert_dir = missing }, accept)).?.failure, "third: No such file") != null);
     try testing.expectEqual(@as(?SystemRoots, null), try systemRoots(arena, .{}, accept));
+}
+
+test "download proxy refuses a would-proxy HTTP initial or redirected hop before pool admission" {
+    const testing = std.testing;
+    var storage = std.heap.ArenaAllocator.init(testing.allocator);
+    defer storage.deinit();
+    const arena = storage.allocator();
+    var pool: Pool = undefined;
+    try pool.init(.{ .allocator = testing.allocator, .io = testing.io });
+    defer pool.deinit();
+    const exchange: Exchange = .{ .arena = arena, .timeouts = .{ .total = 10 }, .total_deadline = nowNs() +| 10 * std.time.ns_per_ms, .progress = null };
+    const settings: DownloadProxy = .{
+        .setting = .{ .name = "HTTPS_PROXY", .value = "http://127.0.0.1:0" },
+        .http_setting = .{ .name = "all_proxy", .value = "http://127.0.0.1:0" },
+    };
+    const origin = parseUrl("https://origin.invalid/").url;
+    const direct_request = parseUrl("http://never-dial.invalid/initial").url;
+    const redirect = (try redirectUrl(arena, origin, "http://never-dial.invalid/redirected")).url;
+    for ([_]Url{ direct_request, redirect }) |url| {
+        const sent = try send(&pool, &exchange, "GET", url, &.{}, "", settings);
+        try testing.expect(sent == .failure);
+        try testing.expectEqualStrings("net-proxy", sent.failure.kind);
+        try testing.expectEqualStrings("all_proxy: HTTP download forwarding is not supported", sent.failure.message);
+        // A pool bucket is created before a dial. Zero buckets proves that the
+        // refused hop reached neither pool admission nor destination DNS.
+        try testing.expectEqual(@as(usize, 0), pool.stats().origins);
+        try testing.expectEqual(@as(usize, 0), pool.stats().dials);
+    }
 }

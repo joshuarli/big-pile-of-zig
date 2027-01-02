@@ -28,6 +28,7 @@ const time = stdx.time;
 const HostName = Io.net.HostName;
 const IpAddress = Io.net.IpAddress;
 
+const h1 = @import("../h1/root.zig");
 const Header = @import("../header.zig").Header;
 const common = @import("common.zig");
 const transport = @import("transport.zig");
@@ -84,6 +85,17 @@ pub const Error = error{
     ConcurrencyUnavailable,
     /// Allocation failed.
     OutOfMemory,
+    /// The proxy's credentials cannot stand in a field, or fill the head.
+    InvalidProxy,
+    /// This connector's proxy route is an HTTPS CONNECT tunnel.
+    ProxyUnsupported,
+    /// The proxy wants other credentials, or any (407).
+    ProxyAuthenticationRequired,
+    /// The proxy answered CONNECT with another status than 2xx.
+    TunnelRefused,
+    /// The proxy answered CONNECT with something else than one response head,
+    /// or closed the connection.
+    TunnelFailed,
 };
 
 // ast-grep-ignore: public-struct-field-default -- options bag; h1 is the cleartext default
@@ -147,7 +159,14 @@ pub const Connection = struct {
         errdefer stream.close(context.io);
 
         const self = try context.gpa.create(Connection);
-        self.* = .{
+        self.* = .over(context, stream, config.protocol);
+        self.out.init(&self.raw_writer);
+        return self;
+    }
+
+    /// `out` is for the caller to initialize, once this has its final place.
+    fn over(context: transport.Context, stream: Io.net.Stream, protocol: Protocol) Connection {
+        return .{
             .allocator = context.gpa,
             .io = context.io,
             .stream = stream,
@@ -163,14 +182,12 @@ pub const Connection = struct {
                 .end = 0,
             },
             .out = undefined,
-            .protocol = config.protocol,
+            .protocol = protocol,
             .cancel = context.progress,
             .deadline = context.deadline,
             .read_cause = null,
             .write_cause = null,
         };
-        self.out.init(&self.raw_writer);
-        return self;
     }
 
     fn handle(self: *Connection) transport.Connection {
@@ -456,6 +473,7 @@ pub const Keepalive = struct {
 /// Resolve and connect the URL's host without wrapping the stream in an HTTP
 /// connection. A TLS connector uses this and then adds its own record layer.
 pub fn connectStream(context: transport.Context, options: DialOptions) Error!Io.net.Stream {
+    if (context.proxy != null and context.url.scheme != .https) return error.ProxyUnsupported;
     const stream = try dial(context);
     errdefer stream.close(context.io);
     if (options.no_delay) {
@@ -470,7 +488,78 @@ pub fn connectStream(context: transport.Context, options: DialOptions) Error!Io.
         ) catch return error.SystemResources;
     }
     if (options.keepalive) |value| try applyKeepalive(stream, value);
+    if (context.proxy) |proxy| try openTunnel(context, proxy, stream);
     return stream;
+}
+
+/// Longest CONNECT request, and longest head of its answer.
+const max_tunnel_head = 16 * 1024;
+const max_tunnel_headers = 64;
+
+/// Ask the proxy for a tunnel to the URL's host. After this, every byte on the
+/// stream is the host's. From Baskingspot/http cfe47e34a4d392f5c634aba0cf5b614e128f9203.
+fn openTunnel(
+    context: transport.Context,
+    proxy: transport.Proxy,
+    stream: Io.net.Stream,
+) Error!void {
+    // This borrows the stream for the deadline and the hook of its reads and
+    // writes, and is never closed.
+    var connection: Connection = .over(context, stream, .h1);
+    // The caller's existing absolute dial deadline bounds resolve, connect
+    // and CONNECT together; this is deliberately stricter than separate
+    // renewed CONNECT timeouts and cannot extend the total exchange budget.
+    connection.deadline = context.dialDeadline();
+
+    var buffer: [max_tunnel_head]u8 = undefined;
+    const request = try writeConnect(&buffer, context.url, proxy);
+    writeFully(&connection, request) catch |err| return dialError(err);
+
+    var headers: [max_tunnel_headers]Header = undefined;
+    var conn: h1.ClientConn = .init(.{ .recv_buffer = &buffer, .headers = &headers });
+    conn.start(.CONNECT);
+    while (true) {
+        var iovecs: [1][]u8 = .{conn.recvBuffer()};
+        const count = readOnce(&connection, &iovecs) catch |err| return dialError(err);
+        if (count == 0) return error.TunnelFailed;
+        var event = conn.received(count) catch return error.TunnelFailed;
+        while (event == .response) {
+            const status = event.response.head.status;
+            if (status.class() != .informational) {
+                if (status.code() == 407) return error.ProxyAuthenticationRequired;
+                if (status.class() != .success) return error.TunnelRefused;
+                // A TLS server waits for its client, so these are not from it.
+                if (conn.cursor != conn.used) return error.TunnelFailed;
+                return;
+            }
+            conn.start(.CONNECT);
+            event = conn.next() catch return error.TunnelFailed;
+        }
+    }
+}
+
+fn writeConnect(buffer: []u8, url: Url, proxy: transport.Proxy) Error![]const u8 {
+    var authority_buffer: [HostName.max_len + "[]:65535".len]u8 = undefined;
+    const authority = (if (mem.findScalar(u8, url.host, ':') != null)
+        mem.print(&authority_buffer, "[{s}]:{d}", .{ url.host, url.port })
+    else
+        mem.print(&authority_buffer, "{s}:{d}", .{ url.host, url.port })) catch
+        return error.InvalidHost;
+
+    var out: Io.Writer = .fixed(buffer);
+    const w: h1.Writer = .init(&out);
+    w.requestLine(.CONNECT, authority, .@"HTTP/1.1") catch return error.InvalidHost;
+    w.field("Host", authority) catch return error.InvalidHost;
+    if (proxy.authorization.len != 0) {
+        w.field("Proxy-Authorization", proxy.authorization) catch return error.InvalidProxy;
+    }
+    w.endFields() catch return error.InvalidProxy;
+    return out.buffered();
+}
+
+/// A stop during a dial has one name, whichever step it ended.
+fn dialError(err: Error) Error {
+    return if (err == error.Canceled) error.Stopped else err;
 }
 
 /// Apply the TCP keepalive socket options. Linux names the idle timer
@@ -510,7 +599,12 @@ fn dial(context: transport.Context) Error!Io.net.Stream {
     }
 
     var addresses: [max_addresses]IpAddress = undefined;
-    const count = try resolve(context, deadline, &addresses);
+    var route = context;
+    if (context.proxy) |proxy| {
+        route.url.host = proxy.host;
+        route.url.port = proxy.port;
+    }
+    const count = try resolve(route, deadline, &addresses);
     if (count == 0) return error.UnknownHostName;
 
     var last: Error = error.UnknownHostName;
