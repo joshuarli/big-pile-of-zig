@@ -273,6 +273,7 @@ pub fn lower(allocator: std.mem.Allocator, input: []const u21) ![]u21 {
 /// casing belongs to the caller; this does not segment words.
 pub fn title(allocator: std.mem.Allocator, input: []const u21) ![]u21 {
     var out: std.ArrayList(u21) = .empty;
+    errdefer out.deinit(allocator);
     for (input) |cp| {
         var buf: [3]u21 = undefined;
         try out.appendSlice(allocator, toTitleFull(cp, &buf));
@@ -300,6 +301,7 @@ pub fn foldSimple(cp: u21) u21 {
 /// The full case folding of a string. The caller frees the result.
 pub fn fold(allocator: std.mem.Allocator, input: []const u21) ![]u21 {
     var out: std.ArrayList(u21) = .empty;
+    errdefer out.deinit(allocator);
     for (input) |cp| {
         var buf: [3]u21 = undefined;
         try out.appendSlice(allocator, foldFull(cp, &buf));
@@ -590,6 +592,26 @@ test "string casing and the final sigma" {
     const titled = try title(allocator, &.{ 0x01C6, 'a' });
     defer allocator.free(titled);
     try testing.expectEqualSlices(u21, &.{ 0x01C5, 'A' }, titled);
+}
+
+const CaseMap = fn (std.mem.Allocator, []const u21) anyerror![]u21;
+
+fn checkCaseMapAllocations(allocator: std.mem.Allocator, map: *const CaseMap) !void {
+    // Repeat a character with an expanding mapping to exercise buffer growth.
+    allocator.free(try map(allocator, &@as([64]u21, @splat(0x0390))));
+}
+
+test "full uppercase and lowercase release partial output on allocation failure" {
+    try testing.checkAllAllocationFailures(testing.allocator, checkCaseMapAllocations, .{&upper});
+    try testing.checkAllAllocationFailures(testing.allocator, checkCaseMapAllocations, .{&lower});
+}
+
+test "full titlecase releases partial output on allocation failure" {
+    try testing.checkAllAllocationFailures(testing.allocator, checkCaseMapAllocations, .{&title});
+}
+
+test "full case folding releases partial output on allocation failure" {
+    try testing.checkAllAllocationFailures(testing.allocator, checkCaseMapAllocations, .{&fold});
 }
 
 test "case folding" {

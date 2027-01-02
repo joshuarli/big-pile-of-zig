@@ -397,6 +397,27 @@
             "6ca9498f8c48abc707242e21ad60145e7c570a5d"
           ],
           "note": "Fixed-literal budget and both boundary controls only. Preserve the previous import base."
+        },
+        {
+          "name": "encoding",
+          "commits": [
+            "6ba2449b6d87af5d2275b788a4b3fec34e27c5ce"
+          ],
+          "note": "DecodingReader backpressure and short-limit controls only, proved 3/6 to 6/6 on #263. EncodingWriter changes remain separate."
+        },
+        {
+          "name": "text",
+          "commits": [
+            "1224e78d0da7ed4157d19a44e99bbcbbe0c0f37e"
+          ],
+          "note": "Titlecase and fold cleanup on allocation failure; controls cover all four casing operations. Native proof on #265: 20/22 to 22/22."
+        },
+        {
+          "name": "image",
+          "commits": [
+            "32c6953c5951ab9f38c9f0f19e5e3cd62ed47a37"
+          ],
+          "note": "APNG transparent compositing and play-count checks only. Native matched APNG proof on #266: 5/7 to 7/7."
         }
       ],
       "skipped": "Upstream workflows, support infrastructure, branding and new dependencies without a named consumer.",
