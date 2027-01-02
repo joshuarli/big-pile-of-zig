@@ -347,6 +347,16 @@ const OomEntries = struct {
 };
 
 const OomOnce = struct {
+    fn init(fail_index: usize) testing.FailingAllocator {
+        // Disable both resize and remap in the control and injected runs.
+        // A growth must allocate at the same index regardless of which
+        // allocation can be resized in place on this process or host.
+        return testing.FailingAllocator.init(testing.allocator, .{
+            .fail_index = fail_index,
+            .resize_fail_index = 0,
+        });
+    }
+
     fn alloc(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, ra: usize) ?[*]u8 {
         const failing: *testing.FailingAllocator = @ptrCast(@alignCast(ctx));
         const result = failing.allocator().rawAlloc(len, alignment, ra);
@@ -399,7 +409,7 @@ fn expectOomOrSame(
 ) !void {
     var expected_bytes: [32 * 1024]u8 = undefined;
     var expected = std.Io.Writer.fixed(&expected_bytes);
-    var counting = testing.FailingAllocator.init(testing.allocator, .{});
+    var counting = OomOnce.init(std.math.maxInt(usize));
     try collectOomEntries(backend, io, path, sorted, use_sink, counting.allocator(), &expected);
     try testing.expectEqual(counting.allocated_bytes, counting.freed_bytes);
     try testing.expect(std.mem.find(u8, expected.buffered(), "b7/dir55/leaf\n") != null);
@@ -415,7 +425,7 @@ fn expectOomOrSame(
     for (0..counting.alloc_index) |i| {
         var actual_bytes: [32 * 1024]u8 = undefined;
         var actual = std.Io.Writer.fixed(&actual_bytes);
-        var failing = testing.FailingAllocator.init(testing.allocator, .{ .fail_index = i });
+        var failing = OomOnce.init(i);
         var vtable = failing.allocator().vtable.*;
         vtable.alloc = OomOnce.alloc;
         const allocator: std.mem.Allocator = .{ .ptr = &failing, .vtable = &vtable };
@@ -493,7 +503,7 @@ test "recursive glob does not turn walker allocation failure into an incomplete 
     // Exercise the ordinary recursive sink and the component-matching next()
     // path. Both must report a complete result or an allocation error.
     for ([_][]const u8{ "**/*.txt", "**/keep/*.txt" }) |pattern| {
-        var counting = testing.FailingAllocator.init(testing.allocator, .{});
+        var counting = OomOnce.init(std.math.maxInt(usize));
         {
             var results = (try zlob.matchAt(counting.allocator(), io, path, pattern, flags)) orelse
                 return error.ExpectedMatches;
@@ -505,7 +515,7 @@ test "recursive glob does not turn walker allocation failure into an incomplete 
         try testing.expectEqual(counting.allocated_bytes, counting.freed_bytes);
 
         for (0..counting.alloc_index) |i| {
-            var failing = testing.FailingAllocator.init(testing.allocator, .{ .fail_index = i });
+            var failing = OomOnce.init(i);
             var vtable = failing.allocator().vtable.*;
             vtable.alloc = OomOnce.alloc;
             const allocator: std.mem.Allocator = .{ .ptr = &failing, .vtable = &vtable };
