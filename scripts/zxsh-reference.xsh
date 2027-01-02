@@ -360,7 +360,7 @@ type Started = {event: Str, run_id: Str, selected: List[Str]}
 type Finished = {event: Str, run_id: Str, completed: Int, selected: Int, counts: Map[Int]}
 type Event = {event: Str, run_id: Str}
 type CaseFinished = {case_id: Str, outcome: Str}
-type Ledger = {outcomes: Map[Str], count_text: Str}
+type Ledger = {outcomes: Map[Str], count_text: Str, selected: Int, counts: Map[Int]}
 const labels = ["passed", "failed", "skipped", "timed_out"]
 
 pure normalized_detail(detail: Str) -> Str {
@@ -413,7 +413,93 @@ proc load_ledger(path: Path) -> Result[Ledger] {
   # Maps expose sorted keys. Match the old display's declared JSON order.
   let count_order = json.declared_keys(lines[last], ["counts"])?
   let count_text = [f"{finished.counts[label]} {label}" for label in count_order if finished.counts[label] != 0].join(", ")
-  {outcomes: outcomes, count_text: count_text}
+  {outcomes: outcomes, count_text: count_text, selected: finished.selected, counts: finished.counts}
+}
+
+# Private output only. The Python inventory producer remains the active,
+# independent oracle until this preview is qualified and explicitly adopted.
+type NativeProvenance = {revision: Str, build: Map[Any], toolchain: Map[Any], environment: Map[Any]}
+type ScratchRun = {tmpdir: Str}
+type Scratch = {native_run: ScratchRun}
+type ScratchProvenance = {environment: Scratch}
+
+proc validate_inventory_provenance(path: Path, revision: Str) -> Result[Any] {
+  let raw = json.read(path)?
+  let record = raw.require(NativeProvenance)?
+  fail f"{path} provenance names another revision" unless record.revision == revision
+  fail f"{path} is missing provenance fields" unless ! record.build.is_empty() and ! record.toolchain.is_empty() and ! record.environment.is_empty()
+  let scratch = raw.require(ScratchProvenance)?.environment.native_run.tmpdir
+  fail "Linux reference requires an absolute environment.native_run.tmpdir" unless scratch.starts_with("/")
+  let actual = fp"{scratch}".resolve_lenient()?.display()
+  let temporary = p"/tmp".resolve_lenient()?.display()
+  fail "Linux reference scratch must be outside /tmp" when actual == temporary or actual.starts_with(temporary + "/")
+  raw
+}
+
+proc require_inventory_musl(binary: Path) {
+  let headers = env ({LC_ALL: "C"}) { captured(["readelf", "-h", "-l", "-d", binary.display()])? }?
+  fail f"{binary} is not a static x86-64 ELF" unless "Advanced Micro Devices X86-64" in headers and ! (
+    headers.lines() |> any { .trim().starts_with("INTERP ") or "(NEEDED)" in . }
+  )
+  let symbols = env ({LC_ALL: "C"}) { captured(["nm", "-j", binary.display()])? }?
+  let names = symbols.lines()
+  fail f"{binary} does not have the musl startup symbols" unless "__init_libc" in names and "__libc_start_main_impl" not in names
+}
+
+proc inventory_products(worktree: Path, revision: Str) -> Result[Path] {
+  let host = system.uname()?
+  fail "linux-x86-64-musl requires a native Linux x86_64 host" unless host.sysname == "Linux" and host.machine == "x86_64"
+  fail "invalid revision" unless valid_revision(revision)
+  let source = worktree.resolve()?
+  let dir = source / f"target/{triple}/verification"
+  let xsht = dir / "xsht"
+  fail f"expected the {triple} verification artifact at {xsht}" unless xsht.resolve()? == xsht
+  let top = captured(["git", "-C", dir.display(), "rev-parse", "--show-toplevel"])?.trim()
+  fail f"{source} is not the reference checkout" unless top == source.display()
+  let head = captured(["git", "-C", source.display(), "rev-parse", "HEAD"])?.trim()
+  fail f"{source} is not at {revision}" unless head == revision
+  fail f"{source} has local changes" unless captured(
+    ["git", "-C", source.display(), "status", "--porcelain", "--untracked-files=no"],
+  )? == ""
+  for product in products {
+    fail f"{dir / product} is not a regular reference product" unless fs.stat(dir / product, follow_symlinks: false)?.kind == "file"
+  }
+  require_inventory_musl(xsht)
+  require_inventory_musl(dir / "xsh")
+  dir
+}
+
+proc inventory_preview(worktree: Path, out: Path, revision: Str, events: Path, description: Path) {
+  fail f"refusing existing output directory {out}" when out.exists()
+  let description_value = validate_inventory_provenance(description, revision)?
+  let dir = inventory_products(worktree, revision)?
+  let ledger = load_ledger(events)?
+  let listed = cd (worktree) {
+    captured([(dir / "xsht").display(), "test", "--list-json"])?
+  }?
+  let ids = json.decode(listed)?.require(List[Str])? |> sort() |> unique-by .
+  fail f"{events} does not cover the full native inventory" unless ! ids.is_empty() and ids == ledger.outcomes.keys()
+  let tests = "id\toutcome\n" + [f"{id}\t{ledger.outcomes[id]}\n" for id in ids].join("")
+  let record = {
+    platform: "linux-x86-64-musl",
+    revision: revision,
+    command: "xsht test --events-jsonl EVENTS (verification profile, from the repository root)",
+    events_sha256: hash.sha256(events)?.hex(),
+    xsh_sha256: hash.sha256(dir / "xsh")?.hex(),
+    xsht_sha256: hash.sha256(dir / "xsht")?.hex(),
+    selected: ledger.selected,
+    counts: ledger.counts,
+    xsh_test_helper_sha256: hash.sha256(dir / "xsh-test-helper")?.hex(),
+    provenance: description_value,
+    tests_sha256: hash.sha256(bytes.from_text(tests)).hex(),
+  }
+  let receipt = json.encode(record, pretty: true, ensure_ascii: true)? + "\n"
+  # Never create even a private output until selection, provenance, and every
+  # product have been checked. Existing canonical paths are not overwritten.
+  out.mkdir(parents: false)
+  (out / "tests.tsv").write(tests)
+  (out / "reference.json").write(receipt)
+  print f"zxsh-inventory: linux-x86-64-musl tests.tsv: {ids.len()} rows"
 }
 
 proc compare_events(first: Path, second: Path) [fs, error, io] {
@@ -610,6 +696,10 @@ proc main() [fs, process, env, time, error, io] {
       "provenance" => {
         fail "provenance requires REVISION NAME" unless argv.len() == 5
         print (provenance(argv[3], root, argv[4])?)
+      }
+      "inventory-preview" => {
+        fail "inventory-preview requires an XSH checkout, new output directory, REVISION EVENTS PROVENANCE" unless argv.len() == 6
+        inventory_preview(repo, root, argv[3], fp"{argv[4]}", fp"{argv[5]}")
       }
       "inventory" => {
         fail "inventory requires REVISION NAME" unless argv.len() == 5

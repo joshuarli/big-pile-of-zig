@@ -1,0 +1,13 @@
+no-start ValueError XSH rc 3
+no-finish ValueError XSH rc 3
+mixed-run ValueError XSH rc 3
+bad-event ValueError XSH rc 3
+duplicate-id ValueError XSH rc 3
+unknown-outcome ValueError XSH rc 3
+missing-selection ValueError XSH rc 3
+wrong-completed ValueError XSH rc 3
+wrong-total ValueError XSH rc 3
+wrong-counts ValueError XSH rc 3
+foreign-finish ValueError XSH rc 3
+invalid-json JSONDecodeError XSH rc 3
+Python exact-selection guard rejected valid subset (frozen actual inventory fixture)

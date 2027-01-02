@@ -1,0 +1,8 @@
+artifact 48601123 events 9607294
+xsh f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc
+xsht 31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c
+xsh-test-helper dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1
+zxsh-inventory: linux-x86-64-musl tests.tsv: 18939 rows
+seconds 53.27898666400142
+private reference 18939 {'cancelled': 0, 'failed': 1, 'not_executed': 0, 'passed': 18584, 'skipped': 354, 'timed_out': 0} 181a11fb902679fe6dd32ae4dd3b84e3704551f18672a84d93bd7f45bef84e75 f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d
+committed tests exact match True
