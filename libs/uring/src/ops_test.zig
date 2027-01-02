@@ -3,18 +3,16 @@
 //! the pointer arguments only have to exist.
 
 const std = @import("std");
+// Zig 0.18 calls the same integer-backed layout bitpack.
+const BitLayout = std.lang.Type.ContainerLayout;
+const bit_layout: BitLayout = if (@hasField(BitLayout, "bitpack")) .bitpack else .@"packed";
 const linux = std.os.linux;
 const posix = std.posix;
 const testing = std.testing;
 
 const Loop = @import("loop.zig").Loop(Tag);
 
-const Tag = packed struct(u64) {
-    op: u8,
-    slot: u16,
-    gen: u16,
-    spare: u24 = 0,
-};
+const Tag = @Struct(bit_layout, u64, &.{ "op", "slot", "gen", "spare" }, &.{ u8, u16, u16, u24 }, &.{ .{}, .{}, .{}, .{ .default_value_ptr = &@as(u24, 0) } });
 
 const tag: Tag = .{ .op = 3, .slot = 7, .gen = 9 };
 

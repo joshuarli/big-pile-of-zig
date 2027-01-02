@@ -40,6 +40,9 @@
 //! integers cost five calls there and none here.
 
 const std = @import("std");
+// Zig 0.18 calls the same integer-backed layout bitpack.
+const BitLayout = std.lang.Type.ContainerLayout;
+const bit_layout: BitLayout = if (@hasField(BitLayout, "bitpack")) .bitpack else .@"packed";
 const assert = std.debug.assert;
 const testing = std.testing;
 const Io = std.Io;
@@ -108,7 +111,7 @@ fn wireSize(comptime T: type, comptime api: []const u8) comptime_int {
         .int => @divExact(@bitSizeOf(T), 8),
         .@"enum" => |info| wireSize(info.tag_type, api),
         .@"struct" => |info| {
-            if (info.layout != .@"packed") @compileError(
+            if (info.layout != bit_layout) @compileError(
                 api ++ ": " ++ @typeName(T) ++ " has no wire form; " ++
                     "only a packed struct does",
             );
@@ -222,7 +225,7 @@ pub fn Writer(comptime endian: std.lang.Endian) type {
                     @backingInt(value),
                 ),
                 .@"struct" => |info| {
-                    if (comptime info.layout != .@"packed") @compileError(
+                    if (comptime info.layout != bit_layout) @compileError(
                         "wire.Writer.append: " ++ @typeName(T) ++ " has no wire form; " ++
                             "only a packed struct does",
                     );
@@ -428,7 +431,7 @@ pub fn Reader(comptime endian: std.lang.Endian) type {
                     return @fromBackingInt(self.assumePeek(info.tag_type));
                 },
                 .@"struct" => |info| {
-                    if (comptime info.layout != .@"packed") @compileError(
+                    if (comptime info.layout != bit_layout) @compileError(
                         "wire.Reader: " ++ @typeName(T) ++ " has no wire form; " ++
                             "only a packed struct does",
                     );
@@ -1234,12 +1237,7 @@ test "packed struct" {
 
     // A packed struct has a defined bit layout and no padding, so it is its
     // backing integer. A flags byte is one append.
-    const Flags = packed struct {
-        read: bool,
-        write: bool,
-        exec: bool,
-        reserved: u5,
-    };
+    const Flags = @Struct(bit_layout, u8, &.{ "read", "write", "exec", "reserved" }, &.{ bool, bool, bool, u5 }, &@splat(.{}));
     var storage: [8]u8 = undefined;
     var writer: Big = .init(&storage);
     try writer.append(Flags, .{ .read = true, .write = false, .exec = true, .reserved = 0 });
@@ -1258,7 +1256,7 @@ test "packed struct" {
     // Fields fill the backing integer from its low bit, so on a big-endian
     // writer the first declared field lands in the last byte. This is the
     // backing integer's byte order, not a protocol bit order.
-    const Pair = packed struct { low: u16, high: u16 };
+    const Pair = @Struct(bit_layout, u32, &.{ "low", "high" }, &.{ u16, u16 }, &@splat(.{}));
     var pair_storage: [4]u8 = undefined;
     var pair_writer: Big = .init(&pair_storage);
     try pair_writer.append(Pair, .{ .low = 0x0102, .high = 0x0304 });

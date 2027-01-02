@@ -444,11 +444,14 @@ pub fn main(init: process.Init) u8 {
         process.fatal("testingx: cannot parse flags: {t}", .{err});
     // The build graph no longer hands a seed to a simple-mode runner, so pick
     // one here and print it in the summary; --seed reproduces the run.
-    testing.random_seed = parsed.seed orelse seed: {
+    const run_seed: u32 = parsed.seed orelse seed: {
         var seed_bytes: [4]u8 = undefined;
         io.random(&seed_bytes);
         break :seed mem.readInt(u32, &seed_bytes, .little);
     };
+    // Preserve the runner's existing u32 seed contract, even when std
+    // exposes a wider random_seed. Never truncate a value read from std.
+    testing.random_seed = run_seed;
 
     if (builtin.test_functions.len == 0) {
         print("no tests found\n", .{});
@@ -518,7 +521,7 @@ pub fn main(init: process.Init) u8 {
 
     const shuffle_seed: ?u32 = switch (parsed.flags.shuffle) {
         .off => null,
-        .on => testing.random_seed,
+        .on => run_seed,
         .seed => |seed| seed,
     };
     if (shuffle_seed) |seed| shuffleIndices(selected.items, seed);

@@ -119,7 +119,7 @@ const Evidence = struct {
         if (address < base) return error.InvalidLibraryBase;
         return .{
             .address = address,
-            .dli_fname = mem.span(info.dli_fname),
+            .dli_fname = mem.span(@as([*c]const u8, @ptrCast(info.dli_fname))),
             .dli_fbase = base,
             .offset = address - base,
         };
@@ -139,21 +139,21 @@ const Symbols = struct {
     set: SetFn,
 
     fn init() !Symbols {
-        const handle = c.dlopen("libc.so.6", c.RTLD_NOW | c.RTLD_LOCAL) orelse
+        const handle = c.dlopen(@ptrCast("libc.so.6"), c.RTLD_NOW | c.RTLD_LOCAL) orelse
             return error.LibcDlopenFailed;
         errdefer _ = c.dlclose(handle);
         var map: ?*c.struct_link_map = null;
         if (c.dlinfo(handle, c.RTLD_DI_LINKMAP, @ptrCast(&map)) != 0 or map == null)
             return error.LibcLinkMapFailed;
         const library = map.?;
-        const path = mem.span(library.l_name);
+        const path = mem.span(@as([*c]const u8, @ptrCast(library.l_name)));
         const own = try Evidence.resolve(@ptrCast(&builtinCopy));
         var result: Symbols = undefined;
         result.handle = handle;
         result.libc_path = path;
         result.libc_base = library.l_addr;
         inline for (.{ "memcpy", "memmove", "memset" }, 0..) |name, index| {
-            const ptr = c.dlsym(handle, name) orelse return error.LibcDlsymFailed;
+            const ptr = c.dlsym(handle, @ptrCast(name)) orelse return error.LibcDlsymFailed;
             const reference = try Evidence.resolve(ptr);
             const local = try Evidence.resolve(@ptrCast(@extern(
                 if (index == 2) SetFn else CopyFn,

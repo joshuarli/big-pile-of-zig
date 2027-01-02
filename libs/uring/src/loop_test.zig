@@ -3,6 +3,9 @@
 //! enter.
 
 const std = @import("std");
+// Zig 0.18 calls the same integer-backed layout bitpack.
+const BitLayout = std.lang.Type.ContainerLayout;
+const bit_layout: BitLayout = if (@hasField(BitLayout, "bitpack")) .bitpack else .@"packed";
 const linux = std.os.linux;
 const testing = std.testing;
 
@@ -12,14 +15,8 @@ const initBufferGroup = @import("loop.zig").initBufferGroup;
 
 /// A packed tag in handoff's shape: an operation, a slot, and a generation that
 /// makes a stale completion detectable.
-const Tag = packed struct(u64) {
-    op: Op,
-    slot: u16,
-    gen: u16,
-    spare: u24 = 0,
-
-    const Op = enum(u8) { recv, send, timer, _ };
-};
+const TagOp = enum(u8) { recv, send, timer, _ };
+const Tag = @Struct(bit_layout, u64, &.{ "op", "slot", "gen", "spare" }, &.{ TagOp, u16, u16, u24 }, &.{ .{}, .{}, .{}, .{ .default_value_ptr = &@as(u24, 0) } });
 
 const Wait = Loop(Tag).Wait;
 
@@ -56,7 +53,7 @@ test "a tag of op, slot, and generation survives the ring unchanged" {
     try testing.expectEqual(@as(usize, 1), app.count);
     try testing.expectEqual(@as(u16, 0xBEEF), app.seen[0].slot);
     try testing.expectEqual(@as(u16, 0x1234), app.seen[0].gen);
-    try testing.expectEqual(Tag.Op.recv, app.seen[0].op);
+    try testing.expectEqual(TagOp.recv, app.seen[0].op);
     try testing.expectEqual(@as(usize, 0), app.deferred_seen);
 }
 
@@ -266,10 +263,10 @@ test "a cancel publishes what is still queued, or it finds nothing" {
 
     try testing.expectEqual(@as(usize, 2), app.count);
     // The cancel found the poll, because it was published first.
-    try testing.expectEqual(Tag.Op.send, app.seen[0].op);
+    try testing.expectEqual(TagOp.send, app.seen[0].op);
     try testing.expectEqual(@as(i32, 0), app.results[0]);
     // And the poll it cancelled ended in ECANCELED.
-    try testing.expectEqual(Tag.Op.timer, app.seen[1].op);
+    try testing.expectEqual(TagOp.timer, app.seen[1].op);
     try testing.expectEqual(linux.E.CANCELED, linux.errno(app.results[1]));
 }
 

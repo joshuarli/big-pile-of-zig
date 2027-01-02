@@ -14,6 +14,9 @@
 //! not a silent overwrite.
 
 const std = @import("std");
+// Zig 0.18 calls the same integer-backed layout bitpack.
+const BitLayout = std.lang.Type.ContainerLayout;
+const bit_layout: BitLayout = if (@hasField(BitLayout, "bitpack")) .bitpack else .@"packed";
 const testing = std.testing;
 
 const map_mod = @import("bounded_array_hash_map.zig");
@@ -103,7 +106,7 @@ fn hashesPaddingBits(comptime T: type) bool {
         .array => |info| hashesPaddingBits(info.child),
         .vector => |info| hashesPaddingBits(info.child),
         .@"struct" => |info| blk: {
-            if (info.layout == .@"packed") break :blk @bitSizeOf(T) % 8 != 0;
+            if (info.layout == bit_layout) break :blk @bitSizeOf(T) % 8 != 0;
             const count = comptime info.field_names.len;
             inline for (0..count) |i| {
                 if (hashesPaddingBits(comptime info.field_types[i])) break :blk true;
@@ -181,8 +184,8 @@ test "hashesPaddingBits flags exactly the keys that cannot be probed" {
     const Narrow = struct { a: u3, b: u8 };
     const Wide = struct { a: u8, b: u16 };
     const Extern = extern struct { a: u16, b: u16 };
-    const Packed8 = packed struct { a: u3, b: u5 };
-    const Packed7 = packed struct { a: u3, b: u4 };
+    const Packed8 = @Struct(bit_layout, u8, &.{ "a", "b" }, &.{ u3, u5 }, &@splat(.{}));
+    const Packed7 = @Struct(bit_layout, u7, &.{ "a", "b" }, &.{ u3, u4 }, &@splat(.{}));
     const Tagged = union(enum) { x: u8, y: u16 };
 
     // Byte-sized and wider keys hash the same at comptime and at runtime.

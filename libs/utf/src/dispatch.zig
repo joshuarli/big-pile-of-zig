@@ -20,6 +20,9 @@
 //! before; `-Ddispatch` overrides. aarch64 always chooses at comptime.
 
 const std = @import("std");
+// Zig 0.18 calls the same integer-backed layout bitpack.
+const BitLayout = std.lang.Type.ContainerLayout;
+const bit_layout: BitLayout = if (@hasField(BitLayout, "bitpack")) .bitpack else .@"packed";
 const compat = @import("compat.zig");
 const builtin = @import("builtin");
 const simd = @import("simd.zig");
@@ -209,7 +212,7 @@ fn pass(comptime T: type) Pass {
 /// store and reload around the call.
 fn fieldBits(comptime T: type) usize {
     const s = @typeInfo(T).@"struct";
-    if (s.layout == .@"packed") return @bitSizeOf(T);
+    if (s.layout == bit_layout) return @bitSizeOf(T);
     var bits: usize = 0;
     const count = comptime compat.fieldCount(s);
     inline for (0..count) |i| bits += switch (@typeInfo(compat.FieldType(s, i))) {
@@ -246,7 +249,7 @@ inline fn argFromWords(comptime T: type, w: []const usize) T {
 inline fn toWord(x: anytype) usize {
     const T = @TypeOf(x);
     const s = switch (@typeInfo(T)) {
-        .@"struct" => |s| if (s.layout == .@"packed") return scalarWord(x) else s,
+        .@"struct" => |s| if (s.layout == bit_layout) return scalarWord(x) else s,
         else => return scalarWord(x),
     };
     // A struct of scalars, field by field from the low bits.
@@ -276,7 +279,7 @@ inline fn scalarWord(x: anytype) usize {
 
 inline fn fromWord(comptime T: type, w: usize) T {
     const s = switch (@typeInfo(T)) {
-        .@"struct" => |s| if (s.layout == .@"packed") return scalarFromWord(T, w) else s,
+        .@"struct" => |s| if (s.layout == bit_layout) return scalarFromWord(T, w) else s,
         else => return scalarFromWord(T, w),
     };
     var x: T = undefined;
@@ -646,7 +649,7 @@ const ConvertResult = @import("result.zig").ConvertResult;
 
 test "arguments and results cross as words unchanged" {
     const Opts = struct { a: u8, b: bool };
-    const P = packed struct(u8) { x: u3, y: u5 };
+    const P = @Struct(bit_layout, u8, &.{ "x", "y" }, &.{ u3, u5 }, &@splat(.{}));
     const E = enum(u8) { one = 1, two = 2 };
     const s: []const u16 = &.{ 1, 2, 3 };
     var w: [6]usize = undefined;

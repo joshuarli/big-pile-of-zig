@@ -36,7 +36,7 @@ const Probe = struct {
 };
 
 fn probeSymbol(handle: *anyopaque, name: [*:0]const u8) !Probe {
-    const func = c.dlsym(handle, name) orelse return error.DlsymFailed;
+    const func = c.dlsym(handle, @ptrCast(name)) orelse return error.DlsymFailed;
     var info: c.Dl_info = mem.zeroes(c.Dl_info);
     if (c.dladdr(func, &info) == 0) {
         return error.DladdrFailed;
@@ -47,9 +47,9 @@ fn probeSymbol(handle: *anyopaque, name: [*:0]const u8) !Probe {
 
     return .{
         .address = address,
-        .symbol = if (info.dli_sname != null) mem.span(info.dli_sname) else null,
+        .symbol = if (info.dli_sname != null) mem.span(@as([*c]const u8, @ptrCast(info.dli_sname))) else null,
         .offset = address - base,
-        .library_path = if (info.dli_fname != null) mem.span(info.dli_fname) else "",
+        .library_path = if (info.dli_fname != null) mem.span(@as([*c]const u8, @ptrCast(info.dli_fname))) else "",
     };
 }
 
@@ -83,9 +83,9 @@ fn writeSymbol(w: *Io.Writer, name: []const u8, probe: Probe, first: bool) !void
 }
 
 pub fn main(init: process.Init) !void {
-    const handle = c.dlopen("libc.so.6", c.RTLD_NOW) orelse {
+    const handle = c.dlopen(@ptrCast("libc.so.6"), c.RTLD_NOW) orelse {
         print("libc-probe: dlopen(libc.so.6) failed: {s}\n", .{
-            if (c.dlerror()) |e| mem.span(e) else "unknown",
+            if (c.dlerror()) |e| mem.span(@as([*c]const u8, @ptrCast(e))) else "unknown",
         });
         process.exit(1);
     };
