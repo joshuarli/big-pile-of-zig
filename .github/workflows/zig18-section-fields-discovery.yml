@@ -1,16 +1,16 @@
-name: Zig 0.18 section fields discovery-only proof (bounded acquisition)
+name: Zig 0.18 section fields discovery-only proof (verified archive retry)
 
 # Inert until the exact review commit is approved and this unique ref created.
 on:
   push:
-    branches: [proof/zig18-section-fields-discovery-acquisition]
+    branches: [proof/zig18-section-fields-discovery-cached]
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: zig18-section-fields-discovery-acquisition
+  group: zig18-section-fields-discovery-cached
   cancel-in-progress: false
 
 defaults:
@@ -32,8 +32,55 @@ env:
 jobs:
   discovery:
     runs-on: ubuntu-26.04
-    timeout-minutes: 18
+    timeout-minutes: 28
     steps:
+      - name: Initialize acquisition receipt
+        run: |
+          mkdir -p receipt inputs work
+          printf 'HOLD\n' > receipt/disposition
+
+      - name: Restore only exact pinned development archive
+        id: dev-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: inputs/dev.tar.xz
+          key: zig18-dev-linux-amd64-261029d23b9fcfa9d8f5f6addac84b3527e76c539f2e5529ad001d42b0f027ab
+
+      - name: Acquire and admit development archive
+        timeout-minutes: 9
+        env:
+          CACHE_HIT: ${{ steps.dev-cache.outputs.cache-hit }}
+        run: |
+          file=inputs/dev.tar.xz
+          bytes=57622228
+          sha=261029d23b9fcfa9d8f5f6addac84b3527e76c539f2e5529ad001d42b0f027ab
+          url=https://ziglang.org/builds/zig-x86_64-linux-0.18.0-dev.2026+93ba569b8.tar.xz
+          printf 'cache_hit=%s\nurl=%s\nexpected_bytes=%s\nsha256=%s\n' "$CACHE_HIT" "$url" "$bytes" "$sha" >receipt/dev-acquisition.txt
+          if [ "$CACHE_HIT" = true ]; then
+            test -f "$file"
+          else
+            test ! -e "$file"
+            partial="$file.partial"
+            status=0
+            curl --proto '=https' -fsSL --connect-timeout 20 --max-time 450 -o "$partial" "$url" || status=$?
+            actual=0
+            if [ -f "$partial" ]; then actual=$(wc -c <"$partial"); fi
+            printf 'curl_exit=%s\ntransport_bytes=%s\n' "$status" "$actual" >>receipt/dev-acquisition.txt
+            test "$status" -eq 0
+            test "$actual" = "$bytes"
+            printf '%s  %s\n' "$sha" "$partial" | sha256sum -c - | tee -a receipt/dev-acquisition.txt
+            mv "$partial" "$file"
+          fi
+          test "$(wc -c <"$file")" = "$bytes"
+          printf '%s  %s\n' "$sha" "$file" | sha256sum -c - | tee -a receipt/dev-acquisition.txt
+
+      - name: Cache verified archive before discovery
+        if: steps.dev-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: inputs/dev.tar.xz
+          key: zig18-dev-linux-amd64-261029d23b9fcfa9d8f5f6addac84b3527e76c539f2e5529ad001d42b0f027ab
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -58,7 +105,7 @@ jobs:
         run: |
           mkdir -p receipt inputs work
           printf 'HOLD\n' > receipt/disposition
-          test "$GITHUB_REF" = refs/heads/proof/zig18-section-fields-discovery-acquisition
+          test "$GITHUB_REF" = refs/heads/proof/zig18-section-fields-discovery-cached
           test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
           test "$(git -C candidate rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
@@ -96,7 +143,8 @@ jobs:
             test "$(wc -c <"inputs/$file")" = "$bytes"
             printf '%s  %s\n' "$sha" "$file" >>inputs/SHA256SUMS
           }
-          fetch dev.tar.xz 57622228 261029d23b9fcfa9d8f5f6addac84b3527e76c539f2e5529ad001d42b0f027ab 'https://ziglang.org/builds/zig-x86_64-linux-0.18.0-dev.2026+93ba569b8.tar.xz' 180
+          test "$(wc -c <inputs/dev.tar.xz)" = 57622228
+          printf '%s  %s\n' 261029d23b9fcfa9d8f5f6addac84b3527e76c539f2e5529ad001d42b0f027ab dev.tar.xz >>inputs/SHA256SUMS
           fetch translate-c.tar.gz 160674 d4e9c91a43c664cae1fafebe98b787a3d588cd510b5fe763ce3c47bb9da12055 'https://codeberg.org/ziglang/translate-c/archive/97e75c54c6a70c7edd0f80ed138c7501f7e6bfdb.tar.gz'
           fetch aro.tar.gz 985945 52846b9446b81326f71c055db28a97c6cdd0ed0e5b97d27c319c8f6cb014f4c4 'https://codeberg.org/ziglang/arocc/archive/fdc1952d75806512b1230095b37129f21903876c.tar.gz'
           printf '%s  %s\n' 09770d785e66c831456e17d200209031a90b3a87a75062ac409db211a6e917bb prior-provider.zip e27cd32eb97b4a5bcc689f587b8ceca212a8390ea0c736d014b0ed3a4b450bca expected.steps 142231c7dba284332a8fa38345ee3cd6c0e22a04218d95ea047a7cf4860dfc3e prior-discovery.zip 735082c438728385f48edbf0d154c35fdeb6aec48ea4866754a42e8664409002 prior-package-api-discovery.zip >>inputs/SHA256SUMS
@@ -135,7 +183,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: zig18-section-fields-discovery-acquisition
+          name: zig18-section-fields-discovery-cached
           path: receipt/
           retention-days: 14
           include-hidden-files: true
