@@ -59,11 +59,7 @@ case "$mode" in
         expected_digest=${identity#* }
         [ -f "$runtime_product" ] && [ ! -L "$runtime_product" ] && [ -x "$runtime_product" ] || die 'runtime is not a regular executable'
         [ "$(wc -c < "$runtime_product")" -eq "$expected_size" ] || die 'runtime size mismatch'
-        if command -v sha256sum >/dev/null 2>&1; then
-            actual=$(sha256sum < "$runtime_product") || die 'could not hash runtime'
-        else
-            actual=$(shasum -a 256 < "$runtime_product") || die 'could not hash runtime'
-        fi
+        actual=$(sha256sum < "$runtime_product") || die 'could not hash runtime'
         [ "${actual%% *}" = "$expected_digest" ] || die 'runtime SHA-256 mismatch'
         od -An -N20 -t u1 "$runtime_product" | awk -v machine="$machine" '
             { for (i=1; i<=NF; i++) b[++n]=$i }

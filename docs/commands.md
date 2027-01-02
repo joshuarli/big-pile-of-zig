@@ -190,8 +190,7 @@ export ZIG_CANDIDATE_PAYLOAD_SHA256=$(
 ./zig build check
 ```
 
-On macOS without `sha256sum`, use `shasum -a 256` for both hash commands. Keep
-the extraction unchanged while using it. The launcher checks the candidate's
+Keep the extraction unchanged while using it. The launcher checks the candidate's
 file contents and compiler version on each invocation. Unset both
 variables to select the pinned release bundled in the checkout.
 

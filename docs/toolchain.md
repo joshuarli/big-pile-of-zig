@@ -9,7 +9,7 @@ source snapshots and relocated consumers can build offline.
 
 The launcher supports Darwin arm64, Linux x86_64 and Linux aarch64. It
 requires a POSIX shell, standard file utilities, tar with xz support and
-either `sha256sum` or `shasum`. It extracts archives into a writable
+`sha256sum`. It extracts archives into a writable
 `.work/toolchain/` directory.
 
 macOS native linking requires the macOS SDK from Xcode Command Line Tools.
@@ -41,7 +41,3 @@ find . -type f -exec sha256sum {} + | LC_ALL=C sort | sha256sum
 
 Run `./zig version`, `make test`, `make lint`, and the native qualification
 jobs after refreshing the pin.
-
-The qualification runtime checksum scripts intentionally accept `shasum -a 256`
-as a portability exception: supported macOS installations provide `shasum` but
-need not have GNU `sha256sum`. Both paths enforce the same locked SHA-256.
