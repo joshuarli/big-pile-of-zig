@@ -150,7 +150,7 @@ printf '%s  %s\n' f8148fb4fec741dfc0f22ccb34b725799565f4cb630638bb935dab5b009706
 printf '%s  %s\n' a84e7251befc90fa92915973518fed1d89381b40b1a6526cbce064a63f72e98d "$proof/check-compat-receipts.py" | sha256sum -c - >>"$receipt/compat-control-source.txt"
 printf '%s  %s\n' fe6ea629c668a760c2b307645c7bca101737b3b0d12c36a55cf3e8db726e735b "$dev_lib/std/lang.zig" | sha256sum -c - >"$receipt/lexer-terminal-api.txt"
 printf '%s  %s\n' 9716ae3ffe4391a205dbb99668317d8ff9cfae28c9497bf84ca4023cbbe91bcf "$dev_lib/std/Io/Terminal.zig" | sha256sum -c - >>"$receipt/lexer-terminal-api.txt"
-printf '%s  %s\n' db418cc77bcfb9f5fcd54b5d4b2fb822f8d593146879eba2a955362e7bbc3f "$dev_lib/std/debug.zig" | sha256sum -c - >>"$receipt/lexer-terminal-api.txt"
+printf '%s  %s\n' db418cc77bcfb9f5fcd54b5d4b4b2fb822f8d593146879eba2a955362e7bbc3f "$dev_lib/std/debug.zig" | sha256sum -c - >>"$receipt/lexer-terminal-api.txt"
 printf '%s\n' "candidate=$revision" "prior_five_lanes=HOLD" "prior_stable_subset=HOLD_DECLARED_SKIP" "prior_arm_bytes=PASS_PARENT_ONLY" "prior_dev_fastmem=PASS_PARENT_COMPILE_ONLY" "prior_dev_encoding_generator=PASS_PARENT_ONLY" "uring=COMPILE_ONLY" "native_original_lanes=test-unit-utf,test-unit-ziglint" >"$receipt/scope.txt"
 
 direct_test() {
