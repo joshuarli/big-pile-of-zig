@@ -328,3 +328,222 @@ test "getdents64 backend: follow_symlinks breaks ancestor cycles, walks siblings
     try testing.expectEqual(@as(usize, 1), c_leaves);
     try testing.expectEqual(@as(usize, 1), d_leaves);
 }
+
+const OomEntries = struct {
+    output: *std.Io.Writer,
+
+    pub fn wantFile(_: *OomEntries, _: []const u8, _: walker.EntryKind) bool {
+        return true;
+    }
+
+    pub fn emitFile(self: *OomEntries, dir: []const u8, name: []const u8) !void {
+        if (dir.len != 0) {
+            try self.output.writeAll(dir);
+            try self.output.writeByte('/');
+        }
+        try self.output.writeAll(name);
+        try self.output.writeByte('\n');
+    }
+};
+
+const OomOnce = struct {
+    fn alloc(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, ra: usize) ?[*]u8 {
+        const failing: *testing.FailingAllocator = @ptrCast(@alignCast(ctx));
+        const result = failing.allocator().rawAlloc(len, alignment, ra);
+        if (result == null and failing.has_induced_failure) {
+            failing.fail_index = std.math.maxInt(usize);
+        }
+        return result;
+    }
+};
+
+fn collectOomEntries(
+    comptime backend: walker.Backend,
+    io: std.Io,
+    path: []const u8,
+    sorted: bool,
+    use_sink: bool,
+    allocator: std.mem.Allocator,
+    output: *std.Io.Writer,
+) !void {
+    var w = try walker.WalkerType(backend).init(allocator, io, path, .{
+        .max_depth = 64,
+        .follow_symlinks = true,
+        .sorted = sorted,
+    });
+    defer w.deinit();
+    if (use_sink) {
+        var sink = OomEntries{ .output = output };
+        try w.walkInto(&sink);
+    } else {
+        while (try w.next()) |entry| {
+            try output.writeByte(@backingInt(entry.kind));
+            try output.writeAll(entry.path);
+            try output.writeByte('\n');
+        }
+    }
+}
+
+fn nextFd(io: std.Io) !std.posix.fd_t {
+    const fd = try std.Io.Dir.cwd().openFile(io, ".", .{ .allow_directory = true });
+    defer fd.close(io);
+    return fd.handle;
+}
+
+fn expectOomOrSame(
+    comptime backend: walker.Backend,
+    io: std.Io,
+    path: []const u8,
+    sorted: bool,
+    use_sink: bool,
+) !void {
+    var expected_bytes: [32 * 1024]u8 = undefined;
+    var expected = std.Io.Writer.fixed(&expected_bytes);
+    var counting = testing.FailingAllocator.init(testing.allocator, .{});
+    try collectOomEntries(backend, io, path, sorted, use_sink, counting.allocator(), &expected);
+    try testing.expectEqual(counting.allocated_bytes, counting.freed_bytes);
+    try testing.expect(std.mem.find(u8, expected.buffered(), "b7/dir55/leaf\n") != null);
+    try testing.expect(std.mem.find(u8, expected.buffered(), "alias/linked\n") != null);
+    try testing.expect(std.mem.find(u8, expected.buffered(), "d/d/d/d/d/d/d/d/d/d/d/d/deep\n") != null);
+    try testing.expect(counting.alloc_index > 3);
+
+    // A persistent fault would hide a swallowed error if a later allocation
+    // also failed. Fail only the selected allocation and compare complete
+    // output if the walk still reports success (e.g. an optional reserve).
+    const available_fd = try nextFd(io);
+    var propagated: usize = 0;
+    for (0..counting.alloc_index) |i| {
+        var actual_bytes: [32 * 1024]u8 = undefined;
+        var actual = std.Io.Writer.fixed(&actual_bytes);
+        var failing = testing.FailingAllocator.init(testing.allocator, .{ .fail_index = i });
+        var vtable = failing.allocator().vtable.*;
+        vtable.alloc = OomOnce.alloc;
+        const allocator: std.mem.Allocator = .{ .ptr = &failing, .vtable = &vtable };
+
+        errdefer std.debug.print("walker {s} sorted={} sink={} allocation {d}\n", .{
+            @tagName(backend), sorted, use_sink, i,
+        });
+        if (collectOomEntries(backend, io, path, sorted, use_sink, allocator, &actual)) {
+            try testing.expectEqualSlices(u8, expected.buffered(), actual.buffered());
+        } else |err| {
+            try testing.expectEqual(error.OutOfMemory, err);
+            propagated += 1;
+        }
+        try testing.expect(failing.has_induced_failure);
+        try testing.expectEqual(failing.allocated_bytes, failing.freed_bytes);
+    }
+    try testing.expect(propagated > 3);
+    try testing.expectEqual(available_fd, try nextFd(io));
+}
+
+fn walkerOomFixture(comptime backend: walker.Backend) !void {
+    var tree: Tree = .{ .io = undefined };
+    try tree.init(@tagName(backend) ++ "_oom");
+    defer tree.deinit();
+    try tree.mkdirs("scan");
+    try tree.mkdirs("target");
+    try tree.touch("target/linked");
+    try tree.mkdirs("scan/d/d/d/d/d/d/d/d/d/d/d/d");
+    try tree.touch("scan/d/d/d/d/d/d/d/d/d/d/d/d/deep");
+
+    // Grow both the saved-directory stacks and the visited set, without
+    // requiring the process to hold all of the directory handles at once.
+    for (0..8) |batch| {
+        for (0..56) |i| {
+            var buf: [64]u8 = undefined;
+            try tree.mkdirs(try std.fmt.bufPrint(&buf, "scan/b{d}/dir{d}", .{ batch, i }));
+            try tree.touch(try std.fmt.bufPrint(&buf, "scan/b{d}/dir{d}/leaf", .{ batch, i }));
+        }
+    }
+    var root_buf: [512]u8 = undefined;
+    const path = try std.fmt.bufPrint(&root_buf, "{s}/scan", .{tree.root});
+    const scan = try std.Io.Dir.cwd().openDir(tree.io, path, .{});
+    defer scan.close(tree.io);
+    try scan.symLink(tree.io, "../target", "alias", .{});
+
+    for ([_]bool{ false, true }) |use_sink| {
+        try expectOomOrSame(backend, tree.io, path, false, use_sink);
+        if (comptime walker.WalkerType(backend).supports_sorted) {
+            try expectOomOrSame(backend, tree.io, path, true, use_sink);
+        }
+    }
+}
+
+test "std_fs walker reports allocation failures while descending" {
+    try walkerOomFixture(.std_fs);
+}
+
+test "getdents64 walkers report allocation failures while descending" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    try walkerOomFixture(.getdents64);
+}
+
+test "recursive glob does not turn walker allocation failure into an incomplete result" {
+    const zlob = @import("zlob");
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for ([_][]const u8{ "a/keep", "z/keep" }) |dir| try tmp.dir.createDirPath(io, dir);
+    try tmp.dir.writeFile(io, .{ .sub_path = "a/keep/a.txt", .data = "" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "z/keep/z.txt", .data = "" });
+    const path = try tmp.dir.realPathFileAlloc(io, ".", testing.allocator);
+    defer testing.allocator.free(path);
+    const flags: zlob.ZlobFlags = .{ .doublestar_recursive = true };
+
+    // Exercise the ordinary recursive sink and the component-matching next()
+    // path. Both must report a complete result or an allocation error.
+    for ([_][]const u8{ "**/*.txt", "**/keep/*.txt" }) |pattern| {
+        var counting = testing.FailingAllocator.init(testing.allocator, .{});
+        {
+            var results = (try zlob.matchAt(counting.allocator(), io, path, pattern, flags)) orelse
+                return error.ExpectedMatches;
+            defer results.deinit();
+            try testing.expectEqual(@as(usize, 2), results.len());
+            try testing.expectEqualStrings("a/keep/a.txt", results.get(0));
+            try testing.expectEqualStrings("z/keep/z.txt", results.get(1));
+        }
+        try testing.expectEqual(counting.allocated_bytes, counting.freed_bytes);
+
+        for (0..counting.alloc_index) |i| {
+            var failing = testing.FailingAllocator.init(testing.allocator, .{ .fail_index = i });
+            var vtable = failing.allocator().vtable.*;
+            vtable.alloc = OomOnce.alloc;
+            const allocator: std.mem.Allocator = .{ .ptr = &failing, .vtable = &vtable };
+            errdefer std.debug.print("recursive glob {s} allocation {d}\n", .{ pattern, i });
+            if (zlob.matchAt(allocator, io, path, pattern, flags)) |maybe_results| {
+                var results = maybe_results orelse return error.ExpectedMatches;
+                defer results.deinit();
+                try testing.expectEqual(@as(usize, 2), results.len());
+                try testing.expectEqualStrings("a/keep/a.txt", results.get(0));
+                try testing.expectEqualStrings("z/keep/z.txt", results.get(1));
+            } else |err| {
+                try testing.expectEqual(error.OutOfMemory, err);
+            }
+            try testing.expect(failing.has_induced_failure);
+            try testing.expectEqual(failing.allocated_bytes, failing.freed_bytes);
+        }
+    }
+}
+
+test "getdents64 walker reports allocation failure when re-keying a directory" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "entry", .data = "" });
+
+    var failing = testing.FailingAllocator.init(testing.allocator, .{});
+    var w = try walker.WalkerType(.getdents64).init(failing.allocator(), io, ".", .{ .base_dir = tmp.dir });
+    defer w.deinit();
+
+    // Simulate a listed directory whose actual key is different, as at a
+    // mount boundary, without needing mount privileges on the test host.
+    // Init with follow off leaves the visited set empty; the first real key
+    // now needs storage after getdents refills.
+    w.config.follow_symlinks = true;
+    w.fresh = true;
+    w.current_verify = true;
+    failing.fail_index = failing.alloc_index;
+    try testing.expectError(error.OutOfMemory, w.next());
+    try testing.expect(failing.has_induced_failure);
+}
