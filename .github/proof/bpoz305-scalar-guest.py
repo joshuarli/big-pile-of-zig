@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import shlex
 import statistics
 import subprocess
 
@@ -93,6 +94,60 @@ def self_test():
     for bad in (rows(off=104),rows(on=81),rows(indexed=104)):
         legacy.require(effect(bad)["disposition"] == "HOLD_EFFECT","threshold weakened")
     print("6 additional split-admission, budget and effect controls passed; synthetic only")
+    compiler = "/proof/.work/toolchain/linux-x86_64-" + ("a" * 64) + "/bin/zig"
+    good = [
+        f"info(verbose): {compiler} build-exe -Ofast -target x86_64-linux-musl "
+        f"-Mroot=src/{module}.zig -Ofast -target x86_64-linux-musl -Mdep=dep.zig --name {name}"
+        for name, module in (("zxsh", "main"), ("zxsht", "main_xsht"), ("xsh-test-helper", "test_helper"))
+    ]
+    native_compile_receipts("\n".join(good), "a" * 64)
+    for bad in (
+        good[1:],
+        good + good[:1],
+        [good[0].replace("-Ofast", "-Osafe", 1), *good[1:]],
+        [good[0].replace("x86_64-linux-musl", "x86_64-linux-gnu", 1), *good[1:]],
+        [good[0].replace("-Mroot=src/main.zig", "-Mroot=src/different.zig"), *good[1:]],
+        [good[0].replace("a" * 64, "b" * 64), *good[1:]],
+        [good[0].replace(" --name zxsh", " --name unrelated --name zxsh"), *good[1:]],
+    ):
+        try:
+            native_compile_receipts("\n".join(bad), "a" * 64)
+        except legacy.Hold:
+            pass
+        else:
+            raise AssertionError("native root receipt negative admitted")
+    print("8 native root compile receipt controls passed; synthetic only")
+
+def native_compile_receipts(log, archive_sha):
+    # Pinned Zig 0.17.1 spells ReleaseFast as -Ofast in the emitted
+    # build-exe command. Check the root module, not dependency flags.
+    roots = {"zxsh": "src/main.zig", "zxsht": "src/main_xsht.zig",
+             "xsh-test-helper": "src/test_helper.zig"}
+    compiler = f"/.work/toolchain/linux-x86_64-{archive_sha}/bin/zig"
+    seen = set()
+    for line in log.splitlines():
+        if not line.startswith("info(verbose): "):
+            continue
+        cmd = shlex.split(line.removeprefix("info(verbose): "))
+        if len(cmd) < 2 or cmd[1] != "build-exe":
+            continue
+        names = [cmd[i+1] for i, arg in enumerate(cmd[:-1]) if arg == "--name"]
+        relevant = [name for name in names if name in roots]
+        if not relevant:
+            continue
+        name = relevant[0]
+        modules = [i for i, arg in enumerate(cmd) if arg.startswith("-M")]
+        legacy.require(names == [name] and name not in seen and cmd[0].endswith(compiler)
+                       and modules and cmd[modules[0]] == "-Mroot=" + roots[name],
+                       f"ambiguous native product command: {name}")
+        flags = cmd[2:modules[0]]
+        targets = [flags[i+1:i+2] for i, arg in enumerate(flags) if arg == "-target"]
+        legacy.require([arg for arg in flags if arg.startswith("-O")] == ["-Ofast"]
+                       and targets == [["x86_64-linux-musl"]],
+                       f"ReleaseFast native root command differs: {name}")
+        seen.add(name)
+    legacy.require(seen == set(roots), "incomplete ReleaseFast native product commands")
+
 
 def proof_product(root, evidence, lock, selected_arms=None):
     records = {}
@@ -113,9 +168,7 @@ def proof_product(root, evidence, lock, selected_arms=None):
         if flag!="absent":
             want.append("-Dexperimental-scalar-compare="+flag)
         legacy.require(argv==want,"build argument drift")
-        recorded_log=(evidence/f"build-{arm}.log").read_text().lower()
-        legacy.require("-oreleasefast" in recorded_log and "x86_64-linux-musl" in recorded_log,
-                       "ReleaseFast native product command absent")
+        native_compile_receipts((evidence/f"build-{arm}.log").read_text(), lock["zig_archive_sha256"])
         known = {}
         for tool in legacy.TOOLS:
             binary = product / tool

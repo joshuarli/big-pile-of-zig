@@ -60,7 +60,7 @@ jobs:
           cd "$controller"
           printf '%s  %s\n' \
             e011bf2af1042d76812bb893a2c507238f400a890de8da5e3bc63365d2e568d7 bpoz305-matched-three-arm.py \
-            235279e9c36b4e1b4d0ef728f772ee60739529dc13ea02752c26d3345071bfd0 bpoz305-scalar-guest.py \
+            198d46f0ef94573ba127a6abf3016d07a06909cc829356ec9434db6072cfff52 bpoz305-scalar-guest.py \
             ecb3233ae23e2bde1c1d11b4df47844a1f743b3da77dc1b3ee12aed7cd278018 bpoz305-scalar-guest.lock.json \
             6297e379e413db4736a8728865349592fe6fdf07582114b2b5dbc009d248dd04 bpoz305-scalar-build.sh \
             5c3cc89cea2911aa23fb241d8112ea46c5ed684613687e197c04c61576f93cde bpoz305-split-transport.py \
@@ -141,7 +141,7 @@ jobs:
           cd "$controller"
           printf '%s  %s\n' \
             e011bf2af1042d76812bb893a2c507238f400a890de8da5e3bc63365d2e568d7 bpoz305-matched-three-arm.py \
-            235279e9c36b4e1b4d0ef728f772ee60739529dc13ea02752c26d3345071bfd0 bpoz305-scalar-guest.py \
+            198d46f0ef94573ba127a6abf3016d07a06909cc829356ec9434db6072cfff52 bpoz305-scalar-guest.py \
             ecb3233ae23e2bde1c1d11b4df47844a1f743b3da77dc1b3ee12aed7cd278018 bpoz305-scalar-guest.lock.json \
             6297e379e413db4736a8728865349592fe6fdf07582114b2b5dbc009d248dd04 bpoz305-scalar-build.sh \
             5c3cc89cea2911aa23fb241d8112ea46c5ed684613687e197c04c61576f93cde bpoz305-split-transport.py \
