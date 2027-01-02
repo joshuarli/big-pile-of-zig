@@ -616,7 +616,12 @@ Missing or unknown event data stays `unclassified`. These annotations
 describe the observed failure without changing verdicts, gap counts or
 protected IDs.
 
-For each integration batch, activate the [Buildlib environment](#buildlib-fleet-checks)
+Source-only integration may use the independently reviewed [scoped native
+admission](zxsh-source-integration-proposal.md). That admission never replaces
+full release or ratchet qualification. For unclassified changes, use the
+full procedure below.
+
+For a strict qualification batch, activate the [Buildlib environment](#buildlib-fleet-checks)
 and prepare the [Repomod fixture](#repomod-fleet-checks). Run the full gate
 twice in the same clean Linux checkout and fixture. Keep the build cache intact.
 
@@ -681,7 +686,7 @@ the host. Use the Linux fixture configured for `zxsh-parity` and run
   -Dzxsh-repomod="$STUFF_REPO" -Dzxsh-repomod-tools="$REPOMOD_TOOLS"
 ```
 
-Use `zxsh-qualify` for integration. Focused `zxsh-parity` runs can also include
+Use `zxsh-qualify` for strict qualification. Focused `zxsh-parity` runs can also include
 Repomod alongside any selected Buildlib check. Selecting either Repomod
 option requires the other.
 This opt-in check uses the ReleaseSafe parity binaries and leaves the
