@@ -1,0 +1,212 @@
+{
+  "schema": "bpoz.zxsh-source-offline-replay.v1",
+  "original": {
+    "run": 53268608918,
+    "job": 164963738567,
+    "artifact": 18454662743,
+    "zip_sha256": "f18f9529f7c5d7464dcbb2121ccc407ae3c660cccd006a6f70cf6df2e7a7f357",
+    "driver": "4fcb9cb5209436bcacd87e6c829f0df9bd7ab707",
+    "workflow_blob": "ee0572876cf852187102581d503e95dca31e17d9",
+    "verifier_blob": "02d7dbc38cc6e3dc80ecc04183d55be34c96e99e",
+    "scope_blob": "be21292239fecb320715f929de6044f62f095b46",
+    "scope_sha256": "ced286e943b28bff2d8de1f38aa0712be7ae2bcf20094a99b32873b3b621568b",
+    "disposition": "source-only-hold",
+    "base": "7a091b2c1ef55f1330291661565b3791ab18abe8",
+    "base_tree": "ecc7d0b7fb6b3c86912419c1ad5d56a2a56cea2f",
+    "head": "681004591f8b404ab4e4d664ca175ead65ad2c98",
+    "head_tree": "32af51891586da6e85d4239f817f68d7639f1e61",
+    "actual_counts_per_arm": {
+      "passed": 231,
+      "unsupported": 39,
+      "differ": 6
+    },
+    "protected": 231,
+    "changed": [],
+    "gains": [],
+    "inner_tar_sha256": "af25a2b2b350e2765886f08a6bf4c781afd4c946a7101a2a2e8298e8e3406ddf",
+    "runner_id": 1000083735,
+    "fixture": {
+      "image": "oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f",
+      "id": "2ceddeff85b2bb505ffebf491ea82cbc3fcf839c130ea4121888fd1971457408",
+      "privileged": false,
+      "security_options": "default",
+      "uid": 1000,
+      "gid": 1000,
+      "seccomp": 2,
+      "kernel": "7.0.0-1024-azure",
+      "machine": "x86_64"
+    },
+    "products_sha256": {
+      "base": {
+        "zxsh": "6d670011c0790a7e75cfb881610ac635cc72b109babaa8d7ca7fe1361d4941da",
+        "zxsht": "ccea971c04bbd457d6996854f40dd3156b365fd3a063e1466cd8fb1fc7e4434f",
+        "xsh-test-helper": "b6b9d3cd15ac0ad8b0b1ab76491ce35f77cb636e5537582926879d6694e3cea4"
+      },
+      "head": {
+        "zxsh": "9fee849b9e7f3db0b5910c6794031925ba580aa7fca2bfb1c8408fbfa2539328",
+        "zxsht": "861e5003add3fe982b647c18f64ad1eea8ad3b71c946b06fa19b7f7b0ac679b0",
+        "xsh-test-helper": "3025f5591a7b5e32586ddfdf8b41a46598c1273321c62b554eb2ddab4c70f13c"
+      }
+    }
+  },
+  "local_rc2_reference": {
+    "source": "90408d3ff512f45585fbc72d2a184f27762d73e6",
+    "path": "docs/evidence/zxsh-focused-a160b271.json",
+    "blob": "268673af1b53261a52141f99bb4b62c22af4ad99",
+    "sha256": "5b66ba85d16229ae2b119753613ca0a8a9f06b92bfd8a2ab685e46e4111857ae",
+    "old_unredacted_stderr_sha256": "a9eb90d3a87f9a25d97da20266f71da02826348544dc455b2abed4630d9d9838",
+    "correct_normalized_sha256": "5621fa6672bd0e7c4df0f92e6d7a64c3508686451f43510b7d4b31897fb4d1ee",
+    "reason": "Prior manifest took raw local-path hash rather than hash of archive-redacted bytes. Three hosted arms exit 2, stdout empty, identical raw stderr; replacing only known absolute fixture path yields byte-identical stored normalized expected stderr."
+  },
+  "classification": {
+    "other_three": "Exact dynamic test root and sibling tools/zxsh invocation path only; complete messages, exit/expected status, spans and invocation fields equal.",
+    "parser_two": "Full assertion preamble and unified plus lines reconstruct exact underlying diagnostic. Each shortened right preview is validated as an exact prefix before comparing complete diagnostic. Parser-form also retains exact nested stderr.",
+    "signal": "Same full eight trace records; only authenticated generated test root and start_us/duration_us physical observations differ. The frozen effect-trace case demands process.kill module.result, status7, hook stdout, signal ordering and no division-by-zero, not timing values. Both still fail the same assertion. All event IDs/order, parent/depth/kind, spans, signal number/phase, forwarding and pre_cancel_ms stay unchanged; timestamps are retained in replay. BPOZ-342 signal/deadline release hold is unaffected."
+  },
+  "replay": {
+    "disposition": "scoped-offline-replay-only",
+    "original_hold": true,
+    "strict_release_qualified": false,
+    "native_ids": 276,
+    "protected": 231,
+    "unchanged_legacy": 45,
+    "reconciled_reasons": {
+      "tests/xsh/par-map-thread-limit.xsh::test_a_stage_goes_on_with_the_workers_it_has": {
+        "normalized_sha256": "9b188327b6dabd4f47656d3e10c65b39552ab6939bc6f46c50c405e88b580b00",
+        "observed_times": {
+          "base": null,
+          "head": null
+        }
+      },
+      "tests/xsh/par-map-thread-limit.xsh::test_a_stage_without_workers_fails_after_cleanup": {
+        "normalized_sha256": "6121532c26a46a1fa40444f5c4dbec69dded9ce89c075932ff10a362a1cd29d0",
+        "observed_times": {
+          "base": null,
+          "head": null
+        }
+      },
+      "tests/xsh/parser-diagnostics.xsh::test_stream_stage_flag_migration_offers_no_fix_when_ambiguous": {
+        "normalized_sha256": "c9287c67e4c73c326b8140c3644ddeaf0f75fc0f22679037ac837e8ee938bdb1",
+        "observed_times": {
+          "base": null,
+          "head": null
+        }
+      },
+      "tests/xsh/parser-forms.xsh::test_a_computed_key_without_brackets_is_named": {
+        "normalized_sha256": "0cc3b5fdc842af56731d623b5954fcd989a73a774ac272a51bdb9d88d516630d",
+        "observed_times": {
+          "base": null,
+          "head": null
+        }
+      },
+      "tests/xsh/signal-hook-pipelines.xsh::test_self_send_checkpoint_preserves_effect_trace": {
+        "normalized_sha256": "ef1a7d77a7be4be6b50bcbb21af090453a2ec61b6cbbd6f1a85e957c06ccdcc1",
+        "observed_times": {
+          "base": [
+            [
+              1,
+              1798877447388204,
+              null
+            ],
+            [
+              2,
+              1798877447388270,
+              null
+            ],
+            [
+              3,
+              1798877447388277,
+              null
+            ],
+            [
+              4,
+              1798877447388283,
+              null
+            ],
+            [
+              5,
+              1798877447388283,
+              2
+            ],
+            [
+              6,
+              1798877447388296,
+              null
+            ],
+            [
+              7,
+              1798877447388298,
+              null
+            ],
+            [
+              8,
+              1798877447388204,
+              145
+            ]
+          ],
+          "head": [
+            [
+              1,
+              1798877468349818,
+              null
+            ],
+            [
+              2,
+              1798877468349879,
+              null
+            ],
+            [
+              3,
+              1798877468349888,
+              null
+            ],
+            [
+              4,
+              1798877468349895,
+              null
+            ],
+            [
+              5,
+              1798877468349895,
+              2
+            ],
+            [
+              6,
+              1798877468349920,
+              null
+            ],
+            [
+              7,
+              1798877468349921,
+              null
+            ],
+            [
+              8,
+              1798877468349818,
+              153
+            ]
+          ]
+        }
+      },
+      "tests/xsh/statement-propagation.xsh::test_statement_propagation_matches_in_stream_callbacks": {
+        "normalized_sha256": "36aadbd0538a44a34ffad6c119c3f4ff352881ffef6b2381e694045e42a953d8",
+        "observed_times": {
+          "base": null,
+          "head": null
+        }
+      }
+    },
+    "corrected_rc2": {
+      "rust": "5621fa6672bd0e7c4df0f92e6d7a64c3508686451f43510b7d4b31897fb4d1ee",
+      "base": "5621fa6672bd0e7c4df0f92e6d7a64c3508686451f43510b7d4b31897fb4d1ee",
+      "head": "5621fa6672bd0e7c4df0f92e6d7a64c3508686451f43510b7d4b31897fb4d1ee"
+    },
+    "negative_controls": 25
+  },
+  "limits": "Offline adjudication of exactly the eight false verifier failures in original red workflow. No new execution, no source integration authorization or strict/release qualification, no mutation of any original receipt, ratchet, pin or production branch. Await independent review of code and exact source evidence.",
+  "direct": {
+    "total": 11,
+    "other_ten_original_checks_passed": true,
+    "rc2_corrected_by_offline_replay": true
+  }
+}
