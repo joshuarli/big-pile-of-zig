@@ -1,6 +1,6 @@
 const std = @import("std");
 const Layout = std.lang.Type.ContainerLayout;
-const bit_layout: Layout = if (@hasField(Layout, "bitpack")) .bitpack else .@"packed";
+const bit_layout: Layout = @field(Layout, if (@hasField(Layout, "bitpack")) "bitpack" else "packed");
 const TagOp = enum(u8) { recv, send, timer, _ };
 const Tag = @Struct(bit_layout, u64, &.{ "op", "slot", "gen", "spare" }, &.{ TagOp, u16, u16, u24 }, &.{ .{}, .{}, .{}, .{ .default_value_ptr = &@as(u24, 0) } });
 const P = @Struct(bit_layout, u8, &.{ "x", "y" }, &.{ u3, u5 }, &@splat(.{}));

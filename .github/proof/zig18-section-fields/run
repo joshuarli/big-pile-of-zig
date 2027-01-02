@@ -1,5 +1,5 @@
 #!/bin/sh
-# One bounded compiler compatibility subset, not full qualification; all commands run in the offline OCI envelope.
+# One bounded dev lexer/terminal subset, not full qualification; all commands run in the offline OCI envelope.
 set -eu
 umask 077
 export LC_ALL=C
@@ -14,7 +14,7 @@ finish() {
     status=$?
     trap - EXIT
     printf '%s\n' "$status" >"$receipt/driver.exit"
-    if [ "$status" -eq 0 ]; then printf '%s\n' 'COMPATIBILITY_SUBSET_PASS_ONLY' >"$receipt/disposition"; else printf '%s\n' 'HOLD' >"$receipt/disposition"; fi
+    if [ "$status" -eq 0 ]; then printf '%s\n' 'DEV_LEX_TERMINAL_SUBSET_PASS_ONLY' >"$receipt/disposition"; else printf '%s\n' 'HOLD' >"$receipt/disposition"; fi
     exit "$status"
 }
 trap finish EXIT
@@ -142,12 +142,16 @@ find "$work/cache/pkg-dev" -maxdepth 1 -type d | sort >"$receipt/dev-package-dir
 # incompatibilities; neither io_uring execution nor the full encoding table,
 # Fastmem perf, or five-lane aggregate gate is claimed.
 test -n "${FOCUSED_INVOCATION:-}"
-revision=979019f9481892a36421523f2b30f483fd57f0e0
+revision=cb1bf7566d02510f869d98d091a0dc0523a0d8c8
 printf '%s  %s\n' 4e798905146020000732314a80cfb83cb3d1bf3659e0b88c04ae77a66779d35b /candidate/build/qualification_receipt.zig | sha256sum -c - >"$receipt/qualification-source.txt"
-printf '%s  %s\n' 33b3c7f1ec29cfc39030f752c99c17438baf843f18ab225b8251bb4858eba213 "$proof/bitpack-control.zig" | sha256sum -c - >"$receipt/compat-control-source.txt"
+printf '%s  %s\n' 42dfd86106e860847fa1df7ec0b0c056d827b881718b0c308153a0cabf10fb08 "$proof/bitpack-control.zig" | sha256sum -c - >"$receipt/compat-control-source.txt"
 printf '%s  %s\n' 27a85c6bd2cf0e534bcaf099756cbb02b580a294585f81dd83f35cac28d35d39 "$proof/runner-control-root.zig" | sha256sum -c - >>"$receipt/compat-control-source.txt"
+printf '%s  %s\n' f8148fb4fec741dfc0f22ccb34b725799565f4cb630638bb935dab5b00970618 "$proof/runner-trace-root.zig" | sha256sum -c - >>"$receipt/compat-control-source.txt"
 printf '%s  %s\n' a84e7251befc90fa92915973518fed1d89381b40b1a6526cbce064a63f72e98d "$proof/check-compat-receipts.py" | sha256sum -c - >>"$receipt/compat-control-source.txt"
-printf '%s\n' "candidate=$revision" "prior_five_lanes=HOLD" "prior_arm_bytes=PASS_PARENT_ONLY" "uring=COMPILE_ONLY" "fastmem=INSTALL_COMPILE_ONLY" "encoding=GENERATOR_UNIT_SUBSET" "native_original_lanes=test-unit-utf,test-unit-ziglint" >"$receipt/scope.txt"
+printf '%s  %s\n' fe6ea629c668a760c2b307645c7bca101737b3b0d12c36a55cf3e8db726e735b "$dev_lib/std/lang.zig" | sha256sum -c - >"$receipt/lexer-terminal-api.txt"
+printf '%s  %s\n' 9716ae3ffe4391a205dbb99668317d8ff9cfae28c9497bf84ca4023cbbe91bcf "$dev_lib/std/Io/Terminal.zig" | sha256sum -c - >>"$receipt/lexer-terminal-api.txt"
+printf '%s  %s\n' db418cc77bcfb9f5fcd54b5d4b2fb822f8d593146879eba2a955362e7bbc3f "$dev_lib/std/debug.zig" | sha256sum -c - >>"$receipt/lexer-terminal-api.txt"
+printf '%s\n' "candidate=$revision" "prior_five_lanes=HOLD" "prior_stable_subset=HOLD_DECLARED_SKIP" "prior_arm_bytes=PASS_PARENT_ONLY" "prior_dev_fastmem=PASS_PARENT_COMPILE_ONLY" "prior_dev_encoding_generator=PASS_PARENT_ONLY" "uring=COMPILE_ONLY" "native_original_lanes=test-unit-utf,test-unit-ziglint" >"$receipt/scope.txt"
 
 direct_test() {
     arm=$1; shift
@@ -191,16 +195,6 @@ runner_witness() (
     verify_elf "$out"
     timeout 30s "$out" --seed=0xfedcba98 --shuffle=on --plain
 )
-encoding_generator() (
-    arm=$1
-    cd /candidate
-    out="$work/$arm-encoding-generator"
-    # The original failed gen/main.zig unit-test source and actual runner.
-    # No long table/stream suite is run or claimed here.
-    direct_test "$arm" -j2 -target x86_64-linux-musl -O ReleaseSafe --test-runner libs/testingx/src/runner.zig --test-no-exec "-femit-bin=$out" libs/encoding/gen/main.zig
-    verify_elf "$out"
-    timeout 60s "$out" --seed=0x1 --plain
-)
 native_two_lanes() (
     arm=$1
     case "$arm" in stable) compiler=zig_stable;; dev) compiler=zig_dev;; *) exit 1;; esac
@@ -210,44 +204,54 @@ native_two_lanes() (
         "-Dqualification-revision=$revision" "-Dqualification-target=x86_64-linux-musl" \
         "-Dqualification-profile=zig18-compat-$arm" "-Dqualification-invocation=$FOCUSED_INVOCATION-$arm"
 )
-fastmem_install_compile() (
-    arm=$1
-    case "$arm" in stable) compiler=zig_stable;; dev) compiler=zig_dev;; *) exit 1;; esac
-    cd /candidate/libs/fastmem
-    test -f .development
-    prefix="$work/$arm-fastmem-compile-only"
-    # Original package install graph builds the actual failed bench and probe
-    # executables. It does not execute them or the Fastmem perf tests.
-    "$compiler" build install -j2 --summary all -Dtarget=x86_64-linux-musl -Doptimize=Debug --prefix "$prefix"
-    verify_elf "$prefix/bin/bench-fastmem"
-    verify_elf "$prefix/bin/libc-probe"
-    printf '%s\n' 'original Fastmem bench and libc-probe built; no perf/benchmark execution'
+runner_trace_witness() (
+    cd /candidate
+    out="$work/dev-runner-trace-control"
+    direct_test dev -j1 -target x86_64-linux-musl -O Debug --test-runner libs/testingx/src/runner.zig --test-no-exec "-femit-bin=$out" "$proof/runner-trace-root.zig"
+    verify_elf "$out"
+    status=0
+    timeout 30s "$out" --seed=0xfedcba98 --plain >"$receipt/dev-runner-trace-child.out" 2>"$receipt/dev-runner-trace-child.err" || status=$?
+    printf '%s\n' "$status" >"$receipt/dev-runner-trace-child.exit"
+    cat "$receipt/dev-runner-trace-child.out" "$receipt/dev-runner-trace-child.err"
+    test "$status" = 1
+    grep -F 'CompatControlFailure' "$receipt/dev-runner-trace-child.err"
+    grep -F 'trace control deliberate failure' "$receipt/dev-runner-trace-child.err"
+    grep -F '0 passed, 1 failed, 0 skipped' "$receipt/dev-runner-trace-child.err"
+    if grep -q "$(printf '\033')" "$receipt/dev-runner-trace-child.err"; then echo 'unexpected terminal escape'; exit 1; fi
 )
-# Both arms run every deliberately listed subset stage. HOLD on missing/fail,
-# while individual out/err/exit files always survive an independent failure.
-for arm in stable dev; do
-    STABLE_TIMEOUT_SECONDS=45 DEV_TIMEOUT_SECONDS=45 stage_record "$arm-compat-control" control "$arm"
-    STABLE_TIMEOUT_SECONDS=75 DEV_TIMEOUT_SECONDS=75 stage_record "$arm-uring-compile" uring_compile "$arm"
-    STABLE_TIMEOUT_SECONDS=45 DEV_TIMEOUT_SECONDS=45 stage_record "$arm-wire" stdx_test "$arm" wire 'packed struct'
-    STABLE_TIMEOUT_SECONDS=45 DEV_TIMEOUT_SECONDS=45 stage_record "$arm-static-map" stdx_test "$arm" static_map hashesPaddingBits
-    STABLE_TIMEOUT_SECONDS=60 DEV_TIMEOUT_SECONDS=60 stage_record "$arm-runner" runner_witness "$arm"
-    STABLE_TIMEOUT_SECONDS=90 DEV_TIMEOUT_SECONDS=90 stage_record "$arm-encoding-generator" encoding_generator "$arm"
-    STABLE_TIMEOUT_SECONDS=300 DEV_TIMEOUT_SECONDS=300 stage_record "$arm-native-two-lanes" native_two_lanes "$arm"
-    STABLE_TIMEOUT_SECONDS=150 DEV_TIMEOUT_SECONDS=150 stage_record "$arm-fastmem-install" fastmem_install_compile "$arm"
+compare_dev_shape() {
+    python3.15 -I -B - "$proof/check-compat-receipts.py" "$receipt/prior-stable-compat.json" "$receipt/dev-compat.json" "$FOCUSED_INVOCATION" "$revision" <<'PYTHON'
+import runpy
+import sys
+read = runpy.run_path(sys.argv[1])["read"]
+old = read(sys.argv[2], "stable", "53281056101-1", "979019f9481892a36421523f2b30f483fd57f0e0")
+new = read(sys.argv[3], "dev", sys.argv[4], sys.argv[5])
+assert old == new, (old, new)
+print("Dev selected lanes have the same run-kind shape as historical stable; not new stable qualification")
+PYTHON
+}
+# Re-execute only failed dev stages and deliberate failure trace control.
+# Parent stable, Fastmem compile, and generator passes remain prior evidence.
+DEV_TIMEOUT_SECONDS=45 stage_record dev-compat-control control dev
+DEV_TIMEOUT_SECONDS=75 stage_record dev-uring-compile uring_compile dev
+DEV_TIMEOUT_SECONDS=45 stage_record dev-wire stdx_test dev wire 'packed struct'
+DEV_TIMEOUT_SECONDS=45 stage_record dev-static-map stdx_test dev static_map hashesPaddingBits
+DEV_TIMEOUT_SECONDS=60 stage_record dev-runner runner_witness dev
+DEV_TIMEOUT_SECONDS=60 stage_record dev-runner-trace runner_trace_witness
+DEV_TIMEOUT_SECONDS=420 stage_record dev-native-two-lanes native_two_lanes dev
+
+for name in compat-control uring-compile wire static-map runner runner-trace; do
+    test "$(cat "$receipt/dev-$name.exit")" = 0
 done
-for arm in stable dev; do
-    for name in compat-control uring-compile wire static-map runner encoding-generator native-two-lanes fastmem-install; do
-        test "$(cat "$receipt/$arm-$name.exit")" = 0
-    done
-    grep -F 'All 4 tests passed' "$receipt/$arm-compat-control.out" "$receipt/$arm-compat-control.err"
-    grep -F 'All 1 tests passed' "$receipt/$arm-wire.out" "$receipt/$arm-wire.err"
-    grep -F 'All 1 tests passed' "$receipt/$arm-static-map.out" "$receipt/$arm-static-map.err"
-    grep -E 'testingx: 2 passed, 0 failed, 0 skipped .*seed: 0xfedcba98' "$receipt/$arm-runner.out" "$receipt/$arm-runner.err"
-    grep -E 'testingx: [1-9][0-9]* passed, 0 failed, 0 skipped' "$receipt/$arm-encoding-generator.out" "$receipt/$arm-encoding-generator.err"
-    if grep -Ei '([1-9][0-9]*[[:space:]]+skipped|[1-9][0-9]*[[:space:]]+skip(s)?([[:space:][:punct:]]|$)|skip(ped)?[=:][[:space:]]*[1-9][0-9]*)' "$receipt/$arm-native-two-lanes.out" "$receipt/$arm-native-two-lanes.err" >"$receipt/$arm-skipped-test-summary.txt"; then
-        printf 'positive skipped-test count in %s native subset\n' "$arm"
-        exit 1
-    fi
-done
-stage compat-receipt-admission python3.15 -I -B "$proof/check-compat-receipts.py" "$receipt/stable-compat.json" "$receipt/dev-compat.json" "$FOCUSED_INVOCATION" "$revision"
-sha256sum "$receipt/stable-compat.json" "$receipt/dev-compat.json" >"$receipt/compat-receipts.sha256"
+grep -F 'All 4 tests passed' "$receipt/dev-compat-control.out" "$receipt/dev-compat-control.err"
+grep -F 'All 1 tests passed' "$receipt/dev-wire.out" "$receipt/dev-wire.err"
+grep -F 'All 1 tests passed' "$receipt/dev-static-map.out" "$receipt/dev-static-map.err"
+grep -E 'testingx: 2 passed, 0 failed, 0 skipped .*seed: 0xfedcba98' "$receipt/dev-runner.out" "$receipt/dev-runner.err"
+printf '%s\n' DEV_TARGETED_CONTROLS_PASS_ONLY >"$receipt/dev-control-disposition.txt"
+test "$(cat "$receipt/dev-native-two-lanes.exit")" = 0
+stage dev-compat-shape-admission compare_dev_shape
+if grep -Ei '([1-9][0-9]*[[:space:]]+skipped|[1-9][0-9]*[[:space:]]+skip(s)?([[:space:][:punct:]]|$)|skip(ped)?[=:][[:space:]]*[1-9][0-9]*)' "$receipt/dev-native-two-lanes.out" "$receipt/dev-native-two-lanes.err" >"$receipt/dev-skipped-test-summary.txt"; then
+    printf '%s\n' DEV_ORIGINAL_TWO_LANES_WITH_SKIP_HOLD >"$receipt/dev-two-lane-disposition.txt"
+    exit 1
+fi
+sha256sum "$receipt/dev-compat.json" >"$receipt/dev-compat-receipt.sha256"
