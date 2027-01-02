@@ -1,0 +1,4 @@
+proposal/libs/process/src/post_fork.zig:1:1: error: unable to load "post_fork.zig": FileNotFound
+proposal/libs/process/src/status.zig:340:44: note: file imported here
+            if (number == .KILL or @import("post_fork.zig").processGroup(status.pid) != pgid) _ = status.signal_fn(status.pid, @intCast(@intFromEnum(number)));
+                                           ^~~~~~~~~~~~~~~

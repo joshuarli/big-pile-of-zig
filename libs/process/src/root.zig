@@ -4,6 +4,7 @@ const builtin = @import("builtin");
 pub const post_fork = @import("post_fork.zig");
 pub const descriptors = @import("descriptors.zig");
 pub const Status = @import("status.zig").Status;
+pub const WaitObservation = @import("status.zig").WaitObservation;
 pub const Term = @import("status.zig").Term;
 pub const Usage = @import("status.zig").Usage;
 pub const Reaped = @import("status.zig").Reaped;
@@ -443,12 +444,16 @@ pub const Child = struct {
 
     /// Like `wait`, running `checkpoint` before each poll of the child.
     pub fn waitChecking(self: *Child, io: Io, timeout: Io.Timeout, checkpoint: ?Checkpoint) !?Term {
-        const active = checkpoint orelse return self.wait(io, timeout);
+        return self.waitCheckingObserved(io, timeout, checkpoint, null);
+    }
+
+    pub fn waitCheckingObserved(self: *Child, io: Io, timeout: Io.Timeout, checkpoint: ?Checkpoint, observed: ?*WaitObservation) !?Term {
+        const active = checkpoint orelse return self.status.waitWokenObserved(io, timeout, null, observed);
         const deadline = timeout.toDeadline(io);
         while (true) {
             const wake = if (active.wake) |next| next(active.context) else null;
             try active.check(self.status);
-            if (try self.status.waitWoken(io, nextWait(io, deadline, exit_poll), wake)) |term| return term;
+            if (try self.status.waitWokenObserved(io, nextWait(io, deadline, exit_poll), wake, observed)) |term| return term;
             if (expired(io, deadline)) return null;
         }
     }

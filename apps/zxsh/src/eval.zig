@@ -34263,7 +34263,8 @@ const Machine = struct {
                 if (child.status.waitWoken(io, slice, wake) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span)) |term| break term;
                 if (deadline == .none or !deadlineReached(io, deadline.deadline)) continue;
             } else {
-                const waited = child.waitChecking(io, deadline, relay.checkpoint()) catch |err| {
+                var wait_observation: process.WaitObservation = .{};
+                const waited = child.waitCheckingObserved(io, deadline, relay.checkpoint(), if (ending_timing.enabled()) &wait_observation else null) catch |err| {
                     if (err == error.Interrupted) {
                         try self.saveInterruptedCommand(child, &.{}, launch_clock, inst.span);
                         transferred = true;
@@ -34281,7 +34282,12 @@ const Machine = struct {
                     ending_timing.note(.wait_term, shutdown.primary.load(.acquire), relay.signal, @intFromBool(scope_first));
                     break term;
                 }
-                ending_timing.note(.wait_empty, shutdown.primary.load(.acquire), relay.signal, @intFromBool(scope_first));
+                const detail = @as(u64, @backingInt(wait_observation.cause)) |
+                    (@as(u64, @intFromBool(wait_observation.terminal_observed)) << 8) |
+                    (@as(u64, @intFromBool(wait_observation.terminal_suppressed)) << 9);
+                const poll = @as(u64, wait_observation.pidfd_revents) |
+                    (@as(u64, wait_observation.wake_revents) << 16);
+                ending_timing.noteEmptyWait(shutdown.primary.load(.acquire), relay.signal, scope_first, detail, wait_observation.suppression_revents, poll);
             }
             if (scope_first) return self.expireRun(&child, &relay, argv, inst.span);
             if (relay.signal != 0) {

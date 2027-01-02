@@ -57,6 +57,8 @@ pub const Event = enum(u32) {
     outcome_decided,
     picked_status,
     runtime_status,
+    // Only after a final empty wait. Numeric ordinals of v1 rows stay intact.
+    wait_empty_detail,
 };
 
 const Slot = struct {
@@ -135,6 +137,15 @@ pub fn note(kind: Event, a: u64, b: u64, c: u64) void {
     at(kind, timestamp(), a, b, c);
 }
 
+/// Emit the original wait_empty row plus one decision-only observation with
+/// the same timestamp. No additional clock read or per-poll logging.
+pub fn noteEmptyWait(primary: u64, relay: u64, scope_first: bool, detail: u64, suppression: u64, poll: u64) void {
+    if (!enabled()) return;
+    const now = timestamp();
+    at(.wait_empty, now, primary, relay, @intFromBool(scope_first));
+    at(.wait_empty_detail, now, detail, suppression, poll);
+}
+
 /// A handler passes its already captured monotonic clock. Atomic writes only:
 /// reservation and publication are distinct, so a signal interrupting a
 /// normal record takes its own unique slot and cannot race ordinary stores.
@@ -187,7 +198,7 @@ pub fn finish(sealed: u32, primary: u8, escalation: u8) void {
     defer _ = std.c.close(fd);
     const count = sealed & count_mask;
     var buffer: [192]u8 = undefined;
-    if (!writeAll("zxsh-ending-timing v1 CLOCK_MONOTONIC\n")) return;
+    if (!writeAll("zxsh-ending-timing v2 CLOCK_MONOTONIC\n")) return;
     var incomplete: u32 = 0;
     var invalid_clock: u32 = 0;
     var clock_rows: u32 = 0;

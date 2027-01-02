@@ -49,6 +49,26 @@ pub fn killProcess(pid: pid_t, signal_number: u8) bool {
 
 pub const WaitError = error{Canceled} || std.Io.Cancelable;
 
+// Diagnostic-only observation of decisions the existing wait path already
+// made. No extra wait, poll, signal or clock call. Sticky terminal/suppression
+// facts describe all slices of one waitChecking call; cause and poll bits
+// describe only the final waitWoken slice.
+pub const WaitObservation = struct {
+    pub const Cause = enum(u8) { none, term, wake, deadline };
+    cause: Cause = .none,
+    terminal_observed: bool = false,
+    terminal_suppressed: bool = false,
+    suppression_revents: u16 = 0,
+    pidfd_revents: u16 = 0,
+    wake_revents: u16 = 0,
+
+    fn beginSlice(self: *WaitObservation) void {
+        self.cause = .none;
+        self.pidfd_revents = 0;
+        self.wake_revents = 0;
+    }
+};
+
 /// Every live `Status`, so that `reapAny` can tell the owner of the child it
 /// reaped. The lock also keeps a signal from reaching a pid that `reapAny`
 /// has just freed; it is taken before a status's own lock.
@@ -201,16 +221,36 @@ pub const Status = struct {
     /// Like `tryWait`, but null while `wake` can be read: the caller has to look
     /// at what came before the end of the child.
     pub fn tryWaitWoken(self: *Status, wake: ?posix.fd_t) ?Term {
+        return self.tryWaitWokenObserved(wake, null);
+    }
+
+    fn tryWaitWokenObserved(self: *Status, wake: ?posix.fd_t, observed: ?*WaitObservation) ?Term {
         const term = self.tryWait() orelse return null;
+        if (observed) |out| out.terminal_observed = true;
         const fd = wake orelse return term;
         var ready = [1]posix.pollfd{.{ .fd = fd, .events = posix.POLL.IN, .revents = 0 }};
-        return if (c.poll(&ready, ready.len, 0) > 0) null else term;
+        if (c.poll(&ready, ready.len, 0) > 0) {
+            if (observed) |out| {
+                out.terminal_suppressed = true;
+                out.suppression_revents |= @bitCast(ready[0].revents);
+            }
+            return null;
+        }
+        return term;
     }
 
     /// Like `wait`, but returns null as soon as `wake` can be read.
     pub fn waitWoken(self: *Status, io: std.Io, timeout: std.Io.Timeout, wake: ?posix.fd_t) WaitError!?Term {
+        return self.waitWokenObserved(io, timeout, wake, null);
+    }
+
+    pub fn waitWokenObserved(self: *Status, io: std.Io, timeout: std.Io.Timeout, wake: ?posix.fd_t, observed: ?*WaitObservation) WaitError!?Term {
+        if (observed) |out| out.beginSlice();
         const deadline = timeout.toDeadline(io);
-        if (self.tryWaitWoken(wake)) |term| return term;
+        if (self.tryWaitWokenObserved(wake, observed)) |term| {
+            if (observed) |out| out.cause = .term;
+            return term;
+        }
         const pidfd: ?posix.fd_t = if (@import("builtin").os.tag == .linux) fd: {
             const linux = std.os.linux;
             const rc = linux.pidfd_open(self.pid, 0);
@@ -219,8 +259,14 @@ pub const Status = struct {
         defer if (pidfd) |fd| {
             _ = c.close(fd);
         };
-        while (true) : (if (self.tryWaitWoken(wake)) |term| return term) {
-            if (deadline == .deadline and std.Io.Clock.Timestamp.untilNow(deadline.deadline, io).raw.nanoseconds >= 0) return null;
+        while (true) : (if (self.tryWaitWokenObserved(wake, observed)) |term| {
+            if (observed) |out| out.cause = .term;
+            return term;
+        }) {
+            if (deadline == .deadline and std.Io.Clock.Timestamp.untilNow(deadline.deadline, io).raw.nanoseconds >= 0) {
+                if (observed) |out| out.cause = .deadline;
+                return null;
+            }
             if (pidfd != null or wake != null) {
                 // `poll` skips a negative descriptor.
                 var ready = [2]posix.pollfd{
@@ -230,9 +276,24 @@ pub const Status = struct {
                 const rc = c.poll(&ready, ready.len, 2);
                 if (rc > 0) {
                     try io.checkCancel();
-                    if (ready[1].revents != 0) return null;
+                    if (ready[1].revents != 0) {
+                        if (observed) |out| {
+                            out.cause = .wake;
+                            out.pidfd_revents = @bitCast(ready[0].revents);
+                            out.wake_revents = @bitCast(ready[1].revents);
+                        }
+                        return null;
+                    }
                     // The child ended first, whatever comes before it is reaped.
-                    if (self.tryWait()) |term| return term;
+                    if (self.tryWait()) |term| {
+                        if (observed) |out| {
+                            out.cause = .term;
+                            out.terminal_observed = true;
+                            out.pidfd_revents = @bitCast(ready[0].revents);
+                            out.wake_revents = @bitCast(ready[1].revents);
+                        }
+                        return term;
+                    }
                     continue;
                 }
                 if (rc == 0 or c.errno(rc) == .INTR) {
@@ -332,3 +393,37 @@ pub const Status = struct {
         self.signalLeavers(pgid, number);
     }
 };
+
+test "diagnostic wait distinguishes ready wake, cached term suppression, and deadline" {
+    const io = std.testing.io;
+    var status: Status = .{ .pid = c.getpid(), .pgid = null, .io = io, .term = .{ .exited = 7 } };
+    var pipe: [2]posix.fd_t = undefined;
+    try std.testing.expectEqual(@as(c_int, 0), c.pipe(&pipe));
+    defer for (pipe) |fd| {
+        _ = c.close(fd);
+    };
+    try std.testing.expectEqual(@as(isize, 1), c.write(pipe[1], "!", 1));
+
+    var observed: WaitObservation = .{};
+    try std.testing.expect(try status.waitWokenObserved(io, .none, pipe[0], &observed) == null);
+    try std.testing.expectEqual(WaitObservation.Cause.wake, observed.cause);
+    try std.testing.expect(observed.terminal_observed and observed.terminal_suppressed);
+    try std.testing.expect(observed.suppression_revents != 0 and observed.wake_revents != 0);
+
+    // Scope deadline zero in this independent observation unit control only;
+    // the frozen ending fixture and its 300 ms limit never change.
+    observed = .{};
+    const due: std.Io.Timeout = .{ .deadline = std.Io.Clock.Timestamp.now(io, .awake) };
+    try std.testing.expect(try status.waitWokenObserved(io, due, pipe[0], &observed) == null);
+    try std.testing.expectEqual(WaitObservation.Cause.deadline, observed.cause);
+    try std.testing.expect(observed.terminal_observed and observed.terminal_suppressed);
+    try std.testing.expect(observed.suppression_revents != 0);
+    try std.testing.expectEqual(@as(u16, 0), observed.wake_revents);
+
+    // The cached term remains intact after both prior null returns.
+    observed = .{};
+    const term = (try status.waitWokenObserved(io, .none, null, &observed)).?;
+    try std.testing.expectEqual(@as(u32, 7), term.exited);
+    try std.testing.expectEqual(WaitObservation.Cause.term, observed.cause);
+    try std.testing.expect(observed.terminal_observed and !observed.terminal_suppressed);
+}
