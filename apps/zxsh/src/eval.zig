@@ -1932,7 +1932,24 @@ test "result call chains release shared suffixes after branches" {
 
 const ProcessStatus = union(enum) { exited: u32, signal: u32, exec };
 /// What a status knows about its processes beyond how it ended.
-const StatusRecord = struct { refs: u32, segments: ?*ListObj, usage: ?process.Usage };
+const StatusRecord = struct {
+    refs: u32,
+    /// Tells the child that ran from every other, as the PID and the times that XSH
+    /// compares do. 0 where none ran.
+    child: u64,
+    segments: ?*ListObj,
+    usage: ?process.Usage,
+
+    var children: std.atomic.Value(u64) = .init(0);
+
+    fn eql(a: ?*const StatusRecord, b: ?*const StatusRecord) bool {
+        const left = a orelse return b == null;
+        const right = b orelse return false;
+        if (left.child != right.child) return false;
+        const segments = left.segments orelse return right.segments == null;
+        return valuesEqual(.{ .list = segments }, .{ .list = right.segments orelse return false });
+    }
+};
 const SegmentHistory = union(enum) {
     available: *StatusRecord,
     /// A handle's status, whose segments are unsupported.
@@ -5102,6 +5119,7 @@ const Machine = struct {
                 const segments = if (record.segments) |list| (try self.transferSlot(.{ .list = list }, span)).list else null;
                 errdefer if (segments) |list| self.release(.{ .list = list });
                 const copy = try self.statusRecord(segments, record.usage);
+                copy.child = record.child;
                 break :blk .{ .process_status = .{ .term = status.term, .segments = if (status.segments == .available) .{ .available = copy } else .{ .handle = copy } } };
             } else value,
             .tag => |tag| if (tag.payload) |payload| blk: {
@@ -31821,7 +31839,7 @@ const Machine = struct {
     /// Takes ownership of `segments` on success.
     fn statusRecord(self: *Machine, segments: ?*ListObj, usage: ?process.Usage) error{OutOfMemory}!*StatusRecord {
         const record = try self.heap.create(StatusRecord);
-        record.* = .{ .refs = 1, .segments = segments, .usage = usage };
+        record.* = .{ .refs = 1, .child = if (usage == null) 0 else StatusRecord.children.fetchAdd(1, .monotonic) + 1, .segments = segments, .usage = usage };
         return record;
     }
 
@@ -35956,7 +35974,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         else
             v.typed_null == b.result_fail.typed_null and annotationsEqual(v.annotations, b.result_fail.annotations) and (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) and v.detail.sameMessage(b.result_fail.detail) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and v.detail.sameMessage(b.result_fail.detail),
         .int => |v| v == b.int,
-        .process_status => |v| std.meta.eql(v.term, b.process_status.term),
+        .process_status => |v| std.meta.eql(v.term, b.process_status.term) and StatusRecord.eql(v.segments.record(), b.process_status.segments.record()),
         .command => |v| commandsEqual(v.items.items, b.command.items.items),
         .tag => |v| v.declaration == b.tag.declaration and v.ordinal == b.tag.ordinal and if (v.payload) |payload| if (b.tag.payload) |other| valuesEqual(.{ .list = payload }, .{ .list = other }) else false else b.tag.payload == null,
         .float => |v| v == b.float,

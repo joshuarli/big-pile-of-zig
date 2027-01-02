@@ -385,6 +385,82 @@
         }
       },
       "skipped": "Upstream deployment, CI, flake, site generator, and proprietary brand assets."
+    },
+    {
+      "date": "2027-01-02",
+      "base": "6ff6c543cdae42e85a5dbfb3bacbcb471ca101d2",
+      "ticket": "BPOZ-1153218239233245168232167046244181041",
+      "backports": [
+        {
+          "name": "compress",
+          "commits": [
+            "6ca9498f8c48abc707242e21ad60145e7c570a5d"
+          ],
+          "note": "Fixed-literal budget and both boundary controls only. Preserve the previous import base."
+        },
+        {
+          "name": "encoding",
+          "commits": [
+            "6ba2449b6d87af5d2275b788a4b3fec34e27c5ce"
+          ],
+          "note": "DecodingReader backpressure and short-limit controls (3/6 to 6/6, #263); EncodingWriter terminal state, preserving-rebase failures and short capacity (2/6 to 6/6), plus UTF-8 zero-capacity fatal/prefix handling (3/5 to 5/5). Matched Zig 0.17.1 native Linux AMD64 musl Debug; combined reader/writer 12/12. Source blobs: io fe2ba44ef812726ff55e7e8f5c7ee605dae2e44b, utf8 89fe7ee0faf5224b82be625cd75d4b87e04347d2. Combined receipt SHA256 cf87cd67755584fe5faf2712377857e01af3c61129a4ee043a0c6995d3f36d7f; full ordinary qualification pending."
+        },
+        {
+          "name": "text",
+          "commits": [
+            "1224e78d0da7ed4157d19a44e99bbcbbe0c0f37e"
+          ],
+          "note": "Titlecase and fold cleanup on allocation failure; controls cover all four casing operations. Native proof on #265: 20/22 to 22/22."
+        },
+        {
+          "name": "image",
+          "commits": [
+            "32c6953c5951ab9f38c9f0f19e5e3cd62ed47a37"
+          ],
+          "note": "APNG transparent compositing and play-count checks only. Native matched APNG proof on #266: 5/7 to 7/7."
+        },
+        {
+          "name": "html",
+          "commits": [
+            "cd566211c7c07c2ca2703b62fda11009f2ae6a85",
+            "df1594b3d051287a3dc00d1720e5c79bbced0d12",
+            "e51a1b2907045bc00df3b412112adbff1f757fc4"
+          ],
+          "note": "Only CDATA/tree feedback and split parse-error ordering; last commit contributes test helper only, existing table NULL behavior passes baseline. Native Zig 0.17.1 AMD64 musl Debug: two stock negatives repaired; 7/7 root, 3706 WPT tree and 7045 tokenizer corpus runs with no new or stale divergences, 2/2 deterministic seeds. Exact source and receipt digests in BPOZ commit 3ae8d4628b50d6ac8dd6ca662849a235b73cae52. Limits and import pin unchanged; full ordinary qualification pending."
+        }
+      ],
+      "skipped": "Upstream workflows, support infrastructure, branding and new dependencies without a named consumer.",
+      "reviewed": [
+        {"name":"aho-corasick","from":"6ce6555115db9144eada2997ffec672b3228819a","reviewed_tip":"3d36b893f621bb2ad69c43bcb5e6b6b87a19dde0","ahead":20,"disposition":"SIMD small-pattern prefilter, qualify match equivalence and throughput"},
+        {"name":"bencode","from":"25e2510b8ab00ba63905a3eee6eaee7c2f62ca39","reviewed_tip":"b8a05082f78603efa352596055d1734abb38b12e","ahead":19,"disposition":"no material behavior change selected"},
+        {"name":"cli","from":"4cf7ba9be70cb2c97b7fcea1410a74977dda1126","reviewed_tip":"ba8f0c161884ea942a700b09d218a476e96a0db9","ahead":16,"disposition":"no material behavior change selected"},
+        {"name":"compress","from":"9b58e4b3b36128f6151e088f7edcd4073f45df16","reviewed_tip":"e88b1b0cb320517a0244a14985473fae6ef34e6f","ahead":139,"disposition":"backport fixed-literal budget first; preserve local XZ, bzip2 and Zstd APIs"},
+        {"name":"crypto","from":"94a41333b13ce78bcc49638842ad987bdacf2ae9","reviewed_tip":"1347f68f4b440c12e89ad36b1941fc6dc3bb51a9","ahead":262,"disposition":"hold provider and ABI changes for independent consumer qualification"},
+        {"name":"docgen","from":"f899f61d1791e3684a4e24477b24435fae6e24e4","reviewed_tip":"a65a68360728bd8f3f46abe16634c0c607238cdd","ahead":25,"disposition":"hold generator changes until a named documentation consumer"},
+        {"name":"encoding","from":"2f5c4231a59eacc53573c45d3eb288ed3fc29163","reviewed_tip":"46edc573ed816a28cc398ca70d8b2af622106d12","ahead":76,"disposition":"backport writer backpressure, then qualify current utf and testingx dependencies"},
+        {"name":"fastmem","from":"98fe5f8ea102f5f055a5c3c6715281f3d6727861","reviewed_tip":"9c35c5e04c76ccdff9d78422e2c7a1ba640dccd6","ahead":20,"disposition":"review shared arch dispatch with utf, retain local exported kernels"},
+        {"name":"grpc","from":"bd2617e407cd2a40a3eac97e8c9f9ba49e722d93","reviewed_tip":"fd8f32dce795e013884520591ef32a57280239c0","ahead":29,"disposition":"review bounded message handling against local server and TLS contracts"},
+        {"name":"html","from":"95e5988b069e708c89386c9b9b76649ed09a316e","reviewed_tip":"c1b01a22bd6d542b4685f5da875bcdd1f828c631","ahead":72,"disposition":"review parser limits, tokenizer behavior and fixture parity as one slice"},
+        {"name":"http","from":"1ad7acbaf9d37f335b72b961b509a314344e2f5e","reviewed_tip":"e6b462b9e7acd97cca77c7979743344713feb8cc","ahead":67,"disposition":"adapt proxy donor separately; defer broad protocol and transport changes"},
+        {"name":"image","from":"3975cd428ff6e2637d2e2bbea6bdf0ad78f57e25","reviewed_tip":"8d4055f59d16e212002ab89d763c8991a680ad97","ahead":60,"disposition":"review APNG composition and decoder correctness by format, after compress"},
+        {"name":"json5","from":"b358c09f97663a453aaa438a0bf63f9e223e7db6","reviewed_tip":"b15c8ef7d0f2f3c124f0d913692bce9e50c2a566","ahead":18,"disposition":"gate new text dependency on ES5.1 identifier conformance"},
+        {"name":"metrics","from":"0d23594fae1f7dff651d75b844814ecf4466ec62","reviewed_tip":"571d3adf7221dca908e36e2fda8bb9c299078911","ahead":17,"disposition":"no material behavior change selected; preserve local bounds API"},
+        {"name":"pg","from":"8ed4c286bdc0a08928d0a892137ae00ee7f93330","reviewed_tip":"576720126f9ddc814a7c0e5c205ca3a454ab2581","ahead":26,"disposition":"no production changed behavior selected from fixture refactoring"},
+        {"name":"protobuf","from":"79d23cf7796baddce9f401c4640a99c1c4fe1325","reviewed_tip":"fcc52fee9da6b90148a1a4764851b008f2d87b11","ahead":25,"disposition":"review ProtoJSON parser and encoding contracts independently"},
+        {"name":"quic","from":"1657d6e1052162cbbec046b562fbab63ea81bd7d","reviewed_tip":"eb9182a3c8b4057b08c5dd4b0cf75f9e570cfdcc","ahead":123,"disposition":"hold protocol/API changes for TLS cluster and named consumer"},
+        {"name":"sigv4","from":"f49c52b7934de1b7a89f87aa55bbfedc6a50cdcc","reviewed_tip":"7e73c654516f484efd28d103712311d402e9573c","ahead":17,"disposition":"no material behavior change selected"},
+        {"name":"stdx","from":"1e0886d26e542bfa6f5ceb0493abe42851b8291c","reviewed_tip":"2effedd545aa4984f1d0eab0b3c2ba34287064e2","ahead":93,"disposition":"select used bounded containers, sorting or fswatch only with consumer proof"},
+        {"name":"testingx","from":"48c39775cf69dbc04ff4bbcfef763fba1f1846a2","reviewed_tip":"95d25fb7e1f48fb3f00e7f58730b784f3476974c","ahead":21,"disposition":"review new property-check runner independently of product dependencies"},
+        {"name":"text","from":"801d11be070668577aa582ebbcc041114050d2cf","reviewed_tip":"f79cddac24b95c9a424cf250b3e355e799af5cec","ahead":63,"disposition":"backport casing allocation cleanup before larger table and bidi rewrite"},
+        {"name":"tls","from":"c26558c28d0c9783430e270e1166f63175190898","reviewed_tip":"5b8a64937003fad04d894dbba17736de94cfe2ca","ahead":129,"disposition":"hold provider/client migration; preserve TLS 1.2 and current native defaults"},
+        {"name":"toml","from":"133dbbedb5d9016a3359cd52d916947114876a1e","reviewed_tip":"a3871ebcb0d31a793270870333fbf18fbbb802ff","ahead":21,"disposition":"no material behavior change selected"},
+        {"name":"tracy","from":"a53431b5c484ddaab2da8fdd30f52754cfe1cb0d","reviewed_tip":"7290d71ef40b483cd5256c6dc306207cbe9e95c2","ahead":17,"disposition":"no material behavior change selected"},
+        {"name":"uring","from":"ff3222f4e29b23940f6899bfc1117ba5a2c9bba2","reviewed_tip":"850400595af6209a3e6d60d2affe2087b913cdcb","ahead":18,"disposition":"hold submission-loop changes for native io_uring behavioral evidence"},
+        {"name":"utf","from":"9650a3c2c8a658df0628a95f1ed76e938ba003f0","reviewed_tip":"927ede1faedfd2af3d565d8900795b1b0497028d","ahead":34,"disposition":"review portable dispatch and big-endian fixes with fastmem and arch"},
+        {"name":"websocket","from":"8973b87a7a8d7b14459d478a7cadce5369b97a4f","reviewed_tip":"578a526445e61370d0ad0ddfe3fed6071cc176fb","ahead":21,"disposition":"no material behavior change selected"},
+        {"name":"zigdoc","from":"115df043f92b7a7263a5de7f1bc29e445298ee9f","reviewed_tip":"3d9ff82d9ef6307574d411cd877e3cc1d1d8edff","ahead":17,"disposition":"review runner/compiler compatibility with a named consumer"},
+        {"name":"ziglint","from":"d24901cf438641773e60496ad50210e4fc729252","reviewed_tip":"b3464f91994c85d88c0f5df23256fad448a138fc","ahead":107,"disposition":"select resolver fixes/perf only, preserve local profile and diagnostics"}
+      ]
     }
   ],
   "method": {
