@@ -1,0 +1,15 @@
+1/2 arm-generic-control.test.generic target retains all supported feature semantics...feature=enable_select_opt
+feature=ete
+feature=fp_armv8
+feature=fuse_adrp_add
+feature=fuse_aes
+feature=neon
+feature=trbe
+feature=use_postra_scheduler
+model=generic llvm_model=generic
+OK
+2/2 arm-generic-control.test.the three Neoverse byte-gate models resolve unchanged...model=neoverse_v1 llvm_model=neoverse-v1
+model=neoverse_v2 llvm_model=neoverse-v2
+model=neoverse_v3 llvm_model=neoverse-v3
+OK
+All 2 tests passed.

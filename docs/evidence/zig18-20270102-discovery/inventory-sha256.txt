@@ -1,0 +1,3 @@
+e27cd32eb97b4a5bcc689f587b8ceca212a8390ea0c736d014b0ed3a4b450bca  /receipt/prior.expected.steps
+e27cd32eb97b4a5bcc689f587b8ceca212a8390ea0c736d014b0ed3a4b450bca  /receipt/stable-candidate.steps
+e27cd32eb97b4a5bcc689f587b8ceca212a8390ea0c736d014b0ed3a4b450bca  /receipt/development.steps

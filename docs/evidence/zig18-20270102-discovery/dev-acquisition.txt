@@ -1,0 +1,5 @@
+cache_hit=true
+url=https://ziglang.org/builds/zig-x86_64-linux-0.18.0-dev.2026+93ba569b8.tar.xz
+expected_bytes=57622228
+sha256=261029d23b9fcfa9d8f5f6addac84b3527e76c539f2e5529ad001d42b0f027ab
+inputs/dev.tar.xz: OK

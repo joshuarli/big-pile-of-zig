@@ -1,0 +1,6 @@
+# Zig 0.18 package discovery: PASS ONLY
+Official run 53276754498, artifact 18457316928, SHA256 2686763ee51713984a7338c11d2b26d112bd05d1365e845e8cb086f62ac50575 (download checksum and ZIP CRC independently verified). Candidate 3bec27eb1127f5879bbb40f2d3d3cfbeb9bcc9cb/tree 8f68a11bbfe38beef22c74f044233b7bcee7ee85; driver f64994bc1364440c224c39e2f7024e721069e7a1.
+Exact pinned archive restored from verified key; stable and development CPU controls 2/2 each. All three recorded package-step lists are byte-identical, 56 rows, SHA256 e27cd32eb97b4a5bcc689f587b8ceca212a8390ea0c736d014b0ed3a4b450bca. Stable generic and dev armv8a share the six supported resolved features, with removed stable tuning flags and added dev aclass/trace dependency explicit in receipts. All three original Neoverse names resolved.
+Disposition DISCOVERY_PASS_ONLY. This establishes package configuration and exact discovery, not builds or execution of all packages, cross-architecture qualification, optimized codegen parity, or production pin promotion. Stable remains the production compiler. Continue exact candidate focused native product qualification.
+
+Exact source delta is available from candidate parent2383eb07..3bec27eb; archived source.diff SHA256 42efb8bbf4e6595a4259694ecdd65e38e4a5008136fd20acc1dfbd41cc239bdf.

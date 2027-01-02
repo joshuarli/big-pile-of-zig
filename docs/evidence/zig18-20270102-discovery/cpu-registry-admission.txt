@@ -1,0 +1,7 @@
+/work/stable/bin/zig: OK
+/work/dev/zig: OK
+/work/stable/lib/zig/std/Target/aarch64.zig: OK
+/work/dev/lib/std/Target/aarch64.zig: OK
+/work/dev/lib/std/Target.zig: OK
+/work/dev/lib/std/Target/Query.zig: OK
+/work/dev/lib/std/zig/system.zig: OK
