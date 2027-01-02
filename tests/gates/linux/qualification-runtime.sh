@@ -1,9 +1,9 @@
 #!/bin/sh
 # Verify the Buildlib consumer lock against the Docker scratch input, or the
-# actual native ELF before it can be executed. No runtime selection via PATH.
+# actual native executable before it can be executed. No selection via PATH.
 set -eu
 die() { printf 'qualification-runtime: %s\n' "$*" >&2; exit 1; }
-[ "$#" -ge 3 ] || die 'usage: qualification-runtime.sh recipe LOCK DOCKERFILE | verify LOCK ELF | runtime LOCK ELF SCRIPT [ARG ...]'
+[ "$#" -ge 3 ] || die 'usage: qualification-runtime.sh recipe LOCK DOCKERFILE | verify LOCK EXECUTABLE | runtime LOCK EXECUTABLE SCRIPT [ARG ...]'
 mode=$1
 lock=$2
 input=$3

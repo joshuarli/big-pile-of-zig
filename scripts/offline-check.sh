@@ -4,7 +4,9 @@ cd "$(dirname "$0")/.."
 repo="$PWD"
 
 work="$repo/.work/tmp/offline"
-: "${BPOZ_DRIFT_XSH:?offline-check: set BPOZ_DRIFT_XSH to the pinned Rust XSH executable}"
+if [ -z "${BPOZ_DRIFT_XSH:-}" ]; then
+    BPOZ_DRIFT_XSH=$(scripts/qualification-xsh.sh --runtime-path)
+fi
 case "$BPOZ_DRIFT_XSH" in
     "$work"/*) echo 'offline-check: runtime must not be inside the disposable offline directory' >&2; exit 1 ;;
     /*) ;;
@@ -60,6 +62,8 @@ for dir in "$work/checkout" "$work/relocated"; do
         git init -q
         git -c user.email=offline-check@invalid -c user.name=offline-check add -A
         git -c user.email=offline-check@invalid -c user.name=offline-check commit -qm "offline snapshot"
+        mkdir -p .work/tmp
+        TMPDIR="$dir/.work/tmp" "$BPOZ_DRIFT_XSH" scripts/test-zxsh-drift.xsh
     )
 done
 tar -xf "$snapshot" -C "$work/corrupt"
@@ -75,7 +79,8 @@ run_checkout() {
         export PATH
         ZIG_GLOBAL_CACHE_DIR="$cache/global"
         ZIG_LOCAL_CACHE_DIR="$cache/local"
-        export ZIG_GLOBAL_CACHE_DIR ZIG_LOCAL_CACHE_DIR
+        TMPDIR="$dir/.work/tmp"
+        export ZIG_GLOBAL_CACHE_DIR ZIG_LOCAL_CACHE_DIR TMPDIR
         unset ZIG_LIB_DIR ZIG_EXE || true
 
         # Seatbelt masks setuid, setgid and sticky bits on chmod unless this

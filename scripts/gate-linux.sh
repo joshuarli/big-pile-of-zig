@@ -264,8 +264,7 @@ run_offline_copy() {
         git -c user.email=offline@invalid -c user.name=offline commit -qm 'offline snapshot'
     ) || die "could not initialise the $label checkout"
     (cd "$dir" && mkdir -p .work/tmp &&
-        "$BPOZ_DRIFT_XSH" scripts/test-zxsh-drift.xsh &&
-        sh scripts/test-zxsh-drift-help.sh "$BPOZ_DRIFT_XSH") ||
+        TMPDIR="$dir/.work/tmp" "$BPOZ_DRIFT_XSH" scripts/test-zxsh-drift.xsh) ||
         die "Git drift integration failed for $label"
     status=0
     (
@@ -274,7 +273,8 @@ run_offline_copy() {
         export PATH
         ZIG_GLOBAL_CACHE_DIR="$work/cache/offline-$label/global"
         ZIG_LOCAL_CACHE_DIR="$work/cache/offline-$label/local"
-        export ZIG_GLOBAL_CACHE_DIR ZIG_LOCAL_CACHE_DIR
+        TMPDIR="$dir/.work/tmp"
+        export ZIG_GLOBAL_CACHE_DIR ZIG_LOCAL_CACHE_DIR TMPDIR
         unset ZIG_LIB_DIR ZIG_EXE || true
         printf '== offline %s: ./zig version ==\n' "$label" >> "$log"
         sandbox-exec -p "$profile" ./zig version >> "$log" 2>&1 || exit 1

@@ -421,7 +421,7 @@ and needs no compiled oracle.
 ```sh
 export XSH_REPO="$HOME/repos/laputa-systems/xsh"
 git -C "$XSH_REPO" fetch --no-tags origin refs/heads/master:refs/remotes/origin/master &&
-  python3 -I scripts/zxsh-drift.py --check-distance
+  scripts/qualification-xsh.sh scripts/zxsh-drift.xsh --check-distance
 ```
 
 At 250 new commits the check exits 1. Prioritize the full comparison below
@@ -431,12 +431,16 @@ pin approval, replay unchanged Buildlib and Repomod and qualify Linux twice.
 Compare protected IDs, changed contracts and both frontier runs before
 integration. Keep earlier inventories and ratchets. A shorter distance
 still warrants comparison when a fleet workload adopts new XSH behavior.
-Run `python3 -I scripts/test-zxsh-drift.py` to test the review threshold
-and the Git integration. The offline check exercises the policy with fixed
-Git responses. Both Linux offline shards test the CLI on a temporary Git
-history during checkout preparation, before entering the Git-free sandbox.
+Run `scripts/qualification-xsh.sh scripts/test-zxsh-drift.xsh` to test the
+review threshold, selection, reports, failures and interruption. The offline
+check exercises the policy with fixed Git responses. Both Linux offline shards
+and the macOS offline check test the CLI on a temporary Git history during
+checkout preparation, before entering the Git-free sandbox. The pinned Rust
+runtime is acquired before isolation and staged for the isolated check.
+For an already staged executable, set `BPOZ_DRIFT_XSH` to its absolute path;
+the check verifies it against the qualification runtime lock.
 
-`python3 -I scripts/zxsh-drift.py` compares the pinned target with a later
+`scripts/qualification-xsh.sh scripts/zxsh-drift.xsh` compares the pinned target with a later
 XSH revision without moving the pin. It is read-only and needs an exact
 detached worktree and host verification `xsht` for each revision. Its text
 report summarizes source, native-test, API, semantic-source and XSHT-help

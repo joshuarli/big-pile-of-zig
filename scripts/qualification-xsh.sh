@@ -1,5 +1,5 @@
 #!/bin/sh
-# Bootstrap the locked native Linux XSH release through Buildlib.
+# Bootstrap the locked native Linux or Darwin XSH release through Buildlib.
 set -eu
 die() { printf 'qualification-xsh: %s\n' "$*" >&2; exit 1; }
 [ "$#" -ge 1 ] || die 'usage: qualification-xsh SCRIPT [ARG ...] | --runtime-path | --host-libc-test'
