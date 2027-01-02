@@ -35,7 +35,7 @@ def stable_path_normalizer(arm, case, observation, raw):
     expected_file = file.replace("/", "__")
     stage = observation["base"]
     assert observation["path"] == file
-    match = re.fullmatch(re.escape(checkout)+r"/\.work/([a-z0-9]{8})/"+re.escape(expected_file), stage)
+    match = re.fullmatch(re.escape(checkout)+r"/\.work/([a-z0-9_]{8})/"+re.escape(expected_file), stage)
     assert match, stage
     runroot = stage.rsplit("/", 1)[0]
     pid = observation["runner_pid"]

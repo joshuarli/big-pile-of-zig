@@ -1,0 +1,122 @@
+name: ZXSH authenticated current offline source review
+# No native build, qualification, merge, status write, or release publishing.
+on:
+  push:
+    branches: [proof/zxsh-hosted-replay-1116ea1e]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: zxsh-hosted-replay-1116ea1e
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  BASE: 8d0c4f4cdf386be9dad710eab229c4c917406924
+  BASE_TREE: 13ab7f954ea8a583ee83fd650feedfcd0a0d4456
+  HEAD: 1116ea1e8ab5877ea9042477ceadc5e2d16101bf
+  HEAD_TREE: adcd0e64ad154cc938a261909c24e70c366a1c9f
+jobs:
+  offline-replay:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-hosted-replay-1116ea1e' && github.run_attempt == 1
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: driver
+          sparse-checkout: .github/proof
+      - name: Authenticate exact retained producer and current pair
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git -C driver status --porcelain --untracked-files=all)"
+          proof="$PWD/driver/.github/proof"
+          printf '%s  %s\n' 81119c37081bda55c548ce356c35f4e2dd4528c4c806b804646788c13b473402 "$proof/zxsh-source-review.py" | sha256sum -c -
+          test "$(git hash-object "$proof/zxsh-source-underscore-controls.py")" = "3b7b64a8ac4d51e8f108d6526130431ed098f9bb"
+          out="$RUNNER_TEMP/zxsh-replay-receipts"
+          mkdir "$out"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/53277256868" > "$out/original-run.json"
+          jq -e '.id==53277256868 and .workflow_id==477631208 and .run_attempt==1 and .event=="push" and .head_sha=="5a45a88a15f248602f0d48a3c2293517c7532c94" and .head_branch=="proof/zxsh-source-1116ea1e" and .path==".github/workflows/zxsh-source-1116ea1e.yml" and .conclusion=="failure" and .repository.id==1471404024 and .head_repository.id==1471404024' "$out/original-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/164991519370" > "$out/original-job.json"
+          jq -e '.id==164991519370 and .run_id==53277256868 and .run_attempt==1 and .head_sha=="5a45a88a15f248602f0d48a3c2293517c7532c94" and .runner_id==1000084091 and .name=="source-pair" and .conclusion=="failure" and any(.steps[]; .number==6 and .name=="Build, run and compare exact source arms in a stock fixture" and .conclusion=="failure") and any(.steps[]; .number==7 and .conclusion=="success") and any(.steps[]; .number==8 and .conclusion=="success")' "$out/original-job.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18458188472" > "$out/original-artifact.json"
+          jq -e '.id==18458188472 and .expired==false and .digest=="sha256:638cda0f38bb9caa8f2201e8c8b1667dd8959a03321dd7ea3452cfe390630f0a" and .workflow_run.id==53277256868 and .workflow_run.head_sha=="5a45a88a15f248602f0d48a3c2293517c7532c94" and .workflow_run.repository_id==1471404024' "$out/original-artifact.json"
+          gh api "repos/$GITHUB_REPOSITORY/git/commits/$BASE" > "$out/base.json"
+          gh api "repos/$GITHUB_REPOSITORY/git/commits/$HEAD" > "$out/head.json"
+          gh api "repos/$GITHUB_REPOSITORY/git/commits/5a45a88a15f248602f0d48a3c2293517c7532c94" > "$out/producer.json"
+          jq -e --arg rev "$BASE" --arg tree "$BASE_TREE" '.sha==$rev and .tree.sha==$tree' "$out/base.json"
+          jq -e --arg rev "$HEAD" --arg tree "$HEAD_TREE" '.sha==$rev and .tree.sha==$tree' "$out/head.json"
+          jq -e '.sha=="5a45a88a15f248602f0d48a3c2293517c7532c94" and .tree.sha=="83e7b112e3343b09a97c5960ec854f8087066848"' "$out/producer.json"
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" > "$out/main-before.json"
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dot/bpoz287-command-question-words" > "$out/head-before.json"
+          jq -e --arg rev "$BASE" '.object.sha==$rev' "$out/main-before.json"
+          jq -e --arg rev "$HEAD" '.object.sha==$rev' "$out/head-before.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18458188472/zip" > "$RUNNER_TEMP/source-evidence.zip"
+          printf '%s  %s\n' 638cda0f38bb9caa8f2201e8c8b1667dd8959a03321dd7ea3452cfe390630f0a "$RUNNER_TEMP/source-evidence.zip" | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/git/blobs/641e54d68cf55791d545672a4e52513582728fb6" --jq .content | base64 -d > "$RUNNER_TEMP/zxsh-parity.py"
+          test "$(git hash-object "$RUNNER_TEMP/zxsh-parity.py")" = 641e54d68cf55791d545672a4e52513582728fb6
+      - name: Rehash archive and independently replay only the exact path-alphabet correction
+        run: |
+          proof="$PWD/driver/.github/proof"
+          out="$RUNNER_TEMP/zxsh-replay-receipts"
+          python3 -I -B - "$RUNNER_TEMP" "$out" "$proof" <<'PY'
+          import hashlib, json, pathlib, sys, tarfile, zipfile
+          temp,out,proof=map(pathlib.Path,sys.argv[1:])
+          def sha(b): return hashlib.sha256(b).hexdigest()
+          with (temp/"source-evidence.zip").open("rb") as f:
+              assert hashlib.file_digest(f,"sha256").hexdigest()=="638cda0f38bb9caa8f2201e8c8b1667dd8959a03321dd7ea3452cfe390630f0a"
+          with zipfile.ZipFile(temp/"source-evidence.zip") as z:
+              assert set(z.namelist())=={"source-evidence.tar","source-evidence.sha256"}
+              expected=z.read("source-evidence.sha256").decode().split()[0]
+              assert expected=="f7c3c2bb4904d2ae9df6d6780811cbec5ed042ddb2a597253dfa220923053003"
+              assert z.getinfo("source-evidence.tar").file_size==365178880
+              digest=hashlib.sha256()
+              with z.open("source-evidence.tar") as source,(temp/"source-evidence.tar").open("xb") as dest:
+                  while chunk:=source.read(1024*1024):
+                      digest.update(chunk);dest.write(chunk)
+              assert digest.hexdigest()==expected
+          with tarfile.open(temp/"source-evidence.tar","r") as t:
+              def read(path): return t.extractfile("evidence/"+path).read()
+              assert read("driver-revision").strip()==b"5a45a88a15f248602f0d48a3c2293517c7532c94"
+              executor=json.loads(read("executor-job.json"))
+              assert len(executor)==1 and executor[0]["id"]==164991519370 and executor[0]["run_id"]==53277256868 and executor[0]["run_attempt"]==1 and executor[0]["runner_id"]==1000084091
+              assert read("raw-verifier.status")==b"1\n"
+              assert read("source-review.json")==b""
+              for row in read("driver.sha256").decode().splitlines():
+                  digest,path=row.split("  ",1)
+                  assert sha(read(pathlib.Path(path).name))==digest
+              old=read("zxsh-source-review.py")
+              assert sha(old)=="89f1a80a10f16ec71688ecaecbf677934b6a1a304db6a1b26ddd057928129843"
+              assert old.count(b"[a-z0-9]{8}")==1 and (proof/"zxsh-source-review.py").read_bytes()==old.replace(b"[a-z0-9]{8}",b"[a-z0-9_]{8}",1)
+              for name,expected in (("zxsh-source-scope.json","ced286e943b28bff2d8de1f38aa0712be7ae2bcf20094a99b32873b3b621568b"),("frozen-tests.tsv","f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d"),("frozen-passing.txt","8202142fce9b7e7a78f6aad4220d58d4d74c4c2d00be7c49fcd7e19af9556f6f"),("zxsh-source-rc2-receipt.json","5b66ba85d16229ae2b119753613ca0a8a9f06b92bfd8a2ab685e46e4111857ae")):
+                  data=read(name);assert sha(data)==expected;(temp/name).write_bytes(data)
+              assert b" false <no value>" in read("fixture")
+              assert b"uid=1000(compat) gid=1000(compat)" in read("fixture-env") and b"Seccomp:\t2" in read("fixture-env")
+              for name in ("source-verdict.json","fixture","fixture-env","raw-verifier.status"):
+                  (out/name).write_bytes(read(name))
+          PY
+          python3 -I -B "$proof/zxsh-source-review.py" "$RUNNER_TEMP/source-evidence.tar" "$RUNNER_TEMP/zxsh-source-scope.json" "$RUNNER_TEMP/frozen-tests.tsv" "$RUNNER_TEMP/frozen-passing.txt" "$RUNNER_TEMP/zxsh-source-rc2-receipt.json" "$BASE" "$BASE_TREE" "$HEAD" "$HEAD_TREE" | tee "$out/current-offline-review.json"
+          python3 -I -B "$proof/zxsh-source-underscore-controls.py" "$RUNNER_TEMP/source-evidence.tar" "$proof/zxsh-source-review.py" "$RUNNER_TEMP/zxsh-parity.py" "$out/current-offline-review.json" | tee "$out/underscore-controls.json"
+      - name: Recheck current pair, record evidence without merge authorization
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out="$RUNNER_TEMP/zxsh-replay-receipts"
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" > "$out/main-after.json"
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dot/bpoz287-command-question-words" > "$out/head-after.json"
+          jq -es --arg rev "$BASE" 'length==2 and all(.[];.object.sha==$rev)' "$out/main-before.json" "$out/main-after.json"
+          jq -es --arg rev "$HEAD" 'length==2 and all(.[];.object.sha==$rev)' "$out/head-before.json" "$out/head-after.json"
+          jq -e '.disposition=="scoped-source-review-pass" and .native_ids==276 and .protected==231 and .unchanged_legacy==45 and .negative_controls==25 and .merge_authorized==false and .strict_release_qualified==false' "$out/current-offline-review.json"
+          jq -e '.total_negative_controls==34 and .additional_negative_controls==9 and .merge_authorized==false and .strict_release_qualified==false' "$out/underscore-controls.json"
+          jq -n --arg base "$BASE" --arg head "$HEAD" --arg base_tree "$BASE_TREE" --arg head_tree "$HEAD_TREE" --arg driver "$GITHUB_SHA" '{schema:"bpoz.authenticated-current-source-review.v1",base:$base,head:$head,base_tree:$base_tree,head_tree:$head_tree,driver:$driver,original_run:53277256868,original_job:164991519370,original_artifact:18458188472,original_zip_sha256:"638cda0f38bb9caa8f2201e8c8b1667dd8959a03321dd7ea3452cfe390630f0a",current_pair_at_observation:true,merge_authorized:false,strict_release_qualified:false}' > "$out/identity.json"
+          (cd "$out"; sha256sum -- * > receipts.sha256)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: zxsh-authenticated-current-offline-review
+          path: ${{ runner.temp }}/zxsh-replay-receipts/
+          if-no-files-found: error
