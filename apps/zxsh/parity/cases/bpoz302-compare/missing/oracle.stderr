@@ -1,0 +1,2 @@
+xsht: interface qualification failed: entry main.xsh: <cwd>/original/main.xsh::removed: missing candidate declaration
+entry <cwd>/original/main.xsh: <cwd>/original/main.xsh::removed: missing candidate checked body contract

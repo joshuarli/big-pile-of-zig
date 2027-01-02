@@ -1,0 +1,161 @@
+{
+  "source": "73ef7640f888135f95204c0c1908d6db9c448d5b",
+  "sha256": "8c34a74b2ead172df4b9d956a7d849f405050c82fe81aecb4e021ff5a73c814a",
+  "rows": [
+    {
+      "fixture": "command-question-words",
+      "args": [],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "err[zxsh.unsupported]: `run` is not supported by zxsh yet\n  <fixture>/command-question-words.xsh:6:16\n  let trimmed = (run.text /bin/echo a?? b??c ?? ?).trim()\n                 ^^^ unsupported\n\nerr[zxsh.unsupported]: `?` after a command is not supported by zxsh yet\n  <fixture>/command-question-words.xsh:8:9\n  print a ?? \"b\" ??\n          ^ unsupported\n\nerr[zxsh.unsupported]: `?` after a command is not supported by zxsh yet\n  <fixture>/command-question-words.xsh:9:19\n  run /bin/echo ${x}?? \"q\"?? @parts?? (x)??\n                    ^ unsupported\n\nerr[zxsh.unsupported]: `?` after a command is not supported by zxsh yet\n  <fixture>/command-question-words.xsh:10:15\n  run /bin/echo ?? ?\n                ^ unsupported\n\nerr[zxsh.unsupported]: `?` after a command is not supported by zxsh yet\n  <fixture>/command-question-words.xsh:11:17\n  run /bin/echo a ?? | run cat\n                  ^ unsupported\n\nerr[zxsh.unsupported]: `run` is not supported by zxsh yet\n  <fixture>/command-question-words.xsh:14:13\n  for line in run.stream --text /bin/echo a ?? b { print $line }\n              ^^^ unsupported\n"
+      },
+      "equal_to_old": true,
+      "equal_to_rust": false
+    },
+    {
+      "fixture": "status-equality",
+      "args": [],
+      "result": {
+        "status": 0,
+        "stdout": "true true false true true\ntrue true true true\ntrue true true\nfalse true\ntrue true\ntrue true\n",
+        "stderr": ""
+      },
+      "equal_to_old": true,
+      "equal_to_rust": false
+    },
+    {
+      "fixture": "cli-options",
+      "args": [
+        "--max-items=4",
+        "--run-n=5"
+      ],
+      "result": {
+        "status": 0,
+        "stdout": "4:5\n",
+        "stderr": ""
+      },
+      "equal_to_old": true,
+      "equal_to_rust": true
+    },
+    {
+      "fixture": "cli-options",
+      "args": [
+        "--max_items=4",
+        "--run_n=5"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "unknown argument at argv[0]: --max_items\n\nusage: cli-options [OPTIONS]\n\noptions:\n  --max-items MAX-ITEMS  Int, default: 3\n  -n, --run-n RUN\n  -h, --help  show this help\n"
+      },
+      "equal_to_old": true,
+      "equal_to_rust": false
+    },
+    {
+      "fixture": "cli-options",
+      "args": [
+        "-n4"
+      ],
+      "result": {
+        "status": 0,
+        "stdout": "3:4\n",
+        "stderr": ""
+      },
+      "equal_to_old": true,
+      "equal_to_rust": true
+    },
+    {
+      "fixture": "cli-options",
+      "args": [
+        "--run=4"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "unknown argument at argv[0]: --run\n\nusage: cli-options [OPTIONS]\n\noptions:\n  --max-items MAX-ITEMS  Int, default: 3\n  -n, --run-n RUN\n  -h, --help  show this help\n"
+      },
+      "equal_to_old": true,
+      "equal_to_rust": false
+    },
+    {
+      "fixture": "cli-options",
+      "args": [
+        "--help"
+      ],
+      "result": {
+        "status": 0,
+        "stdout": "usage: cli-options [OPTIONS]\n\noptions:\n  --max-items MAX-ITEMS  Int, default: 3\n  -n, --run-n RUN\n  -h, --help  show this help\n",
+        "stderr": ""
+      },
+      "equal_to_old": true,
+      "equal_to_rust": false
+    },
+    {
+      "fixture": "cli-route",
+      "args": [
+        "todo",
+        "--nosuch"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "unknown subcommand `--nosuch`\n\nusage: cli-route todo COMMAND [ARGS]...\n\ncommands:\n  sync\n\nRun `cli-route todo COMMAND --help` for the arguments of a command.\n"
+      },
+      "equal_to_old": true,
+      "equal_to_rust": false
+    },
+    {
+      "fixture": "cli-route",
+      "args": [
+        "todo"
+      ],
+      "result": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "missing subcommand\n\nusage: cli-route todo COMMAND [ARGS]...\n\ncommands:\n  sync\n\nRun `cli-route todo COMMAND --help` for the arguments of a command.\n"
+      },
+      "equal_to_old": true,
+      "equal_to_rust": false
+    },
+    {
+      "fixture": "cli-route",
+      "args": [
+        "todo",
+        "sync"
+      ],
+      "result": {
+        "status": 0,
+        "stdout": "sync\n",
+        "stderr": ""
+      },
+      "equal_to_old": true,
+      "equal_to_rust": true
+    },
+    {
+      "fixture": "cli-route",
+      "args": [],
+      "result": {
+        "status": 0,
+        "stdout": "\n",
+        "stderr": ""
+      },
+      "equal_to_old": true,
+      "equal_to_rust": true
+    },
+    {
+      "fixture": "cli-route",
+      "args": [
+        "todo",
+        "--help"
+      ],
+      "result": {
+        "status": 0,
+        "stdout": "usage: cli-route todo COMMAND [ARGS]...\n\ncommands:\n  sync\n\nRun `cli-route todo COMMAND --help` for the arguments of a command.\n",
+        "stderr": ""
+      },
+      "equal_to_old": true,
+      "equal_to_rust": true
+    }
+  ]
+}

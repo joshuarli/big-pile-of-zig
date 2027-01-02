@@ -221,6 +221,9 @@ fn unsupportedMigration(diagnostics: []const diag.Diagnostic) ?[]const u8 {
 
 pub fn install(arena: std.mem.Allocator, io: std.Io, cwd: std.Io.Dir, err: *std.Io.Writer, path: []const u8, original: []const u8, rewritten: []const u8) !Result {
     if (std.mem.eql(u8, original, rewritten)) return .{ .status = .ok };
+    const cancellation = @import("edit_cancel.zig");
+    const edit = cancellation.beginReplace();
+    defer if (edit) cancellation.endReplace();
     replaceFile(arena, io, cwd, path, original, rewritten) catch |cause| {
         try err.print("xsht: failed to write '{s}': {s}\n", .{ path, @errorName(cause) });
         return .{ .status = .write_failed };

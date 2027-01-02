@@ -1,0 +1,774 @@
+{
+  "schema": "bpoz302-applet-extra/1",
+  "reference_b293": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+  "reference_6aa5": "6aa5a740ab1fb218bad6ec161c96edbfda9d99c8",
+  "candidate_source": "5ede56077bb4ad90232b7aa54f4775842647c6e4",
+  "note": "Actual Rust lint, native direct CLI runs only empty effect-free bodies, dynamic and malformed cases checked only. Root prefixes normalized.",
+  "rows": [
+    {
+      "id": "aliases",
+      "mode": "b293-lint",
+      "source": "proc main() {\n  run toyctl -o -n2 data\n}\n",
+      "applet": "##! Pure metadata contract fixture.\n## Empty body and no effect.\ncli main(input: Str, count: Int = 4, once = false) with {parameters: {count: {form: \"-n --count N\", min: 1}, once: {form: \"-o --once\"}}} {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "-o",
+        "-n2",
+        "data"
+      ],
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "6208c0f9e9ce08aecff361ccb84c0d31f5f3520334761812ca0e338d4a86acc6",
+      "unchanged": true
+    },
+    {
+      "id": "aliases",
+      "mode": "6aa5-lint",
+      "source": "proc main() {\n  run toyctl -o -n2 data\n}\n",
+      "applet": "##! Pure metadata contract fixture.\n## Empty body and no effect.\ncli main(input: Str, count: Int = 4, once = false) with {parameters: {count: {form: \"-n --count N\", min: 1}, once: {form: \"-o --once\"}}} {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "-o",
+        "-n2",
+        "data"
+      ],
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "1884ea791718bcbd46a1ed8e7719984128cc363178fe2b04eecf08a6284ab83b",
+      "unchanged": true
+    },
+    {
+      "id": "aliases",
+      "mode": "fresh-native-cli",
+      "source": "proc main() {\n  run toyctl -o -n2 data\n}\n",
+      "applet": "##! Pure metadata contract fixture.\n## Empty body and no effect.\ncli main(input: Str, count: Int = 4, once = false) with {parameters: {count: {form: \"-n --count N\", min: 1}, once: {form: \"-o --once\"}}} {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "-o",
+        "-n2",
+        "data"
+      ],
+      "status": 0,
+      "stdout": "",
+      "stderr": "",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "unchanged": true
+    },
+    {
+      "id": "minimum",
+      "mode": "b293-lint",
+      "source": "proc main() {\n  run toyctl --count 0 data\n}\n",
+      "applet": "##! Pure metadata contract fixture.\n## Empty body and no effect.\ncli main(input: Str, count: Int = 4, once = false) with {parameters: {count: {form: \"-n --count N\", min: 1}, once: {form: \"-o --once\"}}} {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--count",
+        "0",
+        "data"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `toyctl` rejects these arguments: option --count expects value >= 1\n  <case-root>/command.xsh:2:14\n    run toyctl --count 0 data\n               ^^^^^^^ the `cli main` contract of `toyctl` rejects them\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "4067b9e0ceda0e633bd62b454409d9d3beb55aaa9c21300082ffb82d2109b17a",
+      "unchanged": true
+    },
+    {
+      "id": "minimum",
+      "mode": "6aa5-lint",
+      "source": "proc main() {\n  run toyctl --count 0 data\n}\n",
+      "applet": "##! Pure metadata contract fixture.\n## Empty body and no effect.\ncli main(input: Str, count: Int = 4, once = false) with {parameters: {count: {form: \"-n --count N\", min: 1}, once: {form: \"-o --once\"}}} {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--count",
+        "0",
+        "data"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `toyctl` rejects these arguments: option --count expects value >= 1\n  <case-root>/command.xsh:2:14\n    run toyctl --count 0 data\n               ^^^^^^^ the `cli main` contract of `toyctl` rejects them\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "eb94b291a204b7d878231fc12156831feb9b3451073902dd79f076fad1d90198",
+      "unchanged": true
+    },
+    {
+      "id": "minimum",
+      "mode": "fresh-native-cli",
+      "source": "proc main() {\n  run toyctl --count 0 data\n}\n",
+      "applet": "##! Pure metadata contract fixture.\n## Empty body and no effect.\ncli main(input: Str, count: Int = 4, once = false) with {parameters: {count: {form: \"-n --count N\", min: 1}, once: {form: \"-o --once\"}}} {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--count",
+        "0",
+        "data"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "option --count expects value >= 1\n\nEmpty body and no effect.\n\nusage: applet INPUT [OPTIONS]\n\narguments:\n  INPUT  Str\n\noptions:\n  -n, --count N\n  -o, --once\n  -h, --help  show this help\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "47e2136e38e9fe1147a80eaa16ef739cb36de975c433fa57c65dd8e5523769c4",
+      "unchanged": true
+    },
+    {
+      "id": "missing-aliased-value",
+      "mode": "b293-lint",
+      "source": "proc main() {\n  run toyctl -n\n}\n",
+      "applet": "##! Pure metadata contract fixture.\n## Empty body and no effect.\ncli main(input: Str, count: Int = 4, once = false) with {parameters: {count: {form: \"-n --count N\", min: 1}, once: {form: \"-o --once\"}}} {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "-n"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `toyctl` rejects these arguments: missing value for -n at argv[0]\n  <case-root>/command.xsh:2:14\n    run toyctl -n\n               ^^ the `cli main` contract of `toyctl` rejects them\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "771a3853a68442a4bb17f5972d6d165f2fce0080e1ad9407a727b82f4b58ee45",
+      "unchanged": true
+    },
+    {
+      "id": "missing-aliased-value",
+      "mode": "6aa5-lint",
+      "source": "proc main() {\n  run toyctl -n\n}\n",
+      "applet": "##! Pure metadata contract fixture.\n## Empty body and no effect.\ncli main(input: Str, count: Int = 4, once = false) with {parameters: {count: {form: \"-n --count N\", min: 1}, once: {form: \"-o --once\"}}} {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "-n"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `toyctl` rejects these arguments: missing value for -n at argv[0]\n  <case-root>/command.xsh:2:14\n    run toyctl -n\n               ^^ the `cli main` contract of `toyctl` rejects them\nxsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "c1b5d6c70e560806aeaf555459e87edfda3aa4ceeffb19b220049e0251096fc0",
+      "unchanged": true
+    },
+    {
+      "id": "missing-aliased-value",
+      "mode": "fresh-native-cli",
+      "source": "proc main() {\n  run toyctl -n\n}\n",
+      "applet": "##! Pure metadata contract fixture.\n## Empty body and no effect.\ncli main(input: Str, count: Int = 4, once = false) with {parameters: {count: {form: \"-n --count N\", min: 1}, once: {form: \"-o --once\"}}} {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "-n"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "missing value for -n at argv[0]\n\nEmpty body and no effect.\n\nusage: applet INPUT [OPTIONS]\n\narguments:\n  INPUT  Str\n\noptions:\n  -n, --count N\n  -o, --once\n  -h, --help  show this help\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "6c57a0bf9148f90b3353a6c9f7642b01a5615092d32f0080aa28aa5ede8c3cb7",
+      "unchanged": true
+    },
+    {
+      "id": "negative-count",
+      "mode": "b293-lint",
+      "source": "proc main() {\n  run toyctl --count -2 data\n}\n",
+      "applet": "##! Pure metadata contract fixture.\n## Empty body and no effect.\ncli main(input: Str, count: Int = 4, once = false) with {parameters: {count: {form: \"-n --count N\", min: 1}, once: {form: \"-o --once\"}}} {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--count",
+        "-2",
+        "data"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `toyctl` rejects these arguments: option --count expects value >= 1\n  <case-root>/command.xsh:2:14\n    run toyctl --count -2 data\n               ^^^^^^^ the `cli main` contract of `toyctl` rejects them\nxsht lint: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "bdd525013944b9bae101d2475436cd4362e2b60d1b65e11398e9b94fab08a251",
+      "unchanged": true
+    },
+    {
+      "id": "negative-count",
+      "mode": "6aa5-lint",
+      "source": "proc main() {\n  run toyctl --count -2 data\n}\n",
+      "applet": "##! Pure metadata contract fixture.\n## Empty body and no effect.\ncli main(input: Str, count: Int = 4, once = false) with {parameters: {count: {form: \"-n --count N\", min: 1}, once: {form: \"-o --once\"}}} {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--count",
+        "-2",
+        "data"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `toyctl` rejects these arguments: option --count expects value >= 1\n  <case-root>/command.xsh:2:14\n    run toyctl --count -2 data\n               ^^^^^^^ the `cli main` contract of `toyctl` rejects them\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "65f861e37caa91e9c198eb05eee2c10134fd38502baab9104fcf975c18abb805",
+      "unchanged": true
+    },
+    {
+      "id": "negative-count",
+      "mode": "fresh-native-cli",
+      "source": "proc main() {\n  run toyctl --count -2 data\n}\n",
+      "applet": "##! Pure metadata contract fixture.\n## Empty body and no effect.\ncli main(input: Str, count: Int = 4, once = false) with {parameters: {count: {form: \"-n --count N\", min: 1}, once: {form: \"-o --once\"}}} {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--count",
+        "-2",
+        "data"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "option --count expects value >= 1\n\nEmpty body and no effect.\n\nusage: applet INPUT [OPTIONS]\n\narguments:\n  INPUT  Str\n\noptions:\n  -n, --count N\n  -o, --once\n  -h, --help  show this help\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "47e2136e38e9fe1147a80eaa16ef739cb36de975c433fa57c65dd8e5523769c4",
+      "unchanged": true
+    },
+    {
+      "id": "uint-max",
+      "mode": "b293-lint",
+      "source": "proc main() {\n  run toyctl --seconds 9223372036854775807 eth0\n}\n",
+      "applet": "##! Pure scalar contract fixture.\n## Empty body.\ncli main(interface: Str, seconds: UInt = 10) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--seconds",
+        "9223372036854775807",
+        "eth0"
+      ],
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "1884ea791718bcbd46a1ed8e7719984128cc363178fe2b04eecf08a6284ab83b",
+      "unchanged": true
+    },
+    {
+      "id": "uint-max",
+      "mode": "6aa5-lint",
+      "source": "proc main() {\n  run toyctl --seconds 9223372036854775807 eth0\n}\n",
+      "applet": "##! Pure scalar contract fixture.\n## Empty body.\ncli main(interface: Str, seconds: UInt = 10) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--seconds",
+        "9223372036854775807",
+        "eth0"
+      ],
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "716d1402c6e4003dbb6c4ed99ccf046aee8a0c4d2e0267685c9a682c73121420",
+      "unchanged": true
+    },
+    {
+      "id": "uint-max",
+      "mode": "fresh-native-cli",
+      "source": "proc main() {\n  run toyctl --seconds 9223372036854775807 eth0\n}\n",
+      "applet": "##! Pure scalar contract fixture.\n## Empty body.\ncli main(interface: Str, seconds: UInt = 10) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--seconds",
+        "9223372036854775807",
+        "eth0"
+      ],
+      "status": 0,
+      "stdout": "",
+      "stderr": "",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "unchanged": true
+    },
+    {
+      "id": "uint-overflow",
+      "mode": "b293-lint",
+      "source": "proc main() {\n  run toyctl --seconds 9223372036854775808 eth0\n}\n",
+      "applet": "##! Pure scalar contract fixture.\n## Empty body.\ncli main(interface: Str, seconds: UInt = 10) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--seconds",
+        "9223372036854775808",
+        "eth0"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `toyctl` rejects these arguments: option --seconds expects UInt at argv[1], got `9223372036854775808`\n  <case-root>/command.xsh:2:14\n    run toyctl --seconds 9223372036854775808 eth0\n               ^^^^^^^^^ the `cli main` contract of `toyctl` rejects them\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "9d1d084ad559fdee1ea77e2b226f1f8ddc5898f2e019bcf53f35695937ea29d1",
+      "unchanged": true
+    },
+    {
+      "id": "uint-overflow",
+      "mode": "6aa5-lint",
+      "source": "proc main() {\n  run toyctl --seconds 9223372036854775808 eth0\n}\n",
+      "applet": "##! Pure scalar contract fixture.\n## Empty body.\ncli main(interface: Str, seconds: UInt = 10) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--seconds",
+        "9223372036854775808",
+        "eth0"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `toyctl` rejects these arguments: option --seconds expects UInt at argv[1], got `9223372036854775808`\n  <case-root>/command.xsh:2:14\n    run toyctl --seconds 9223372036854775808 eth0\n               ^^^^^^^^^ the `cli main` contract of `toyctl` rejects them\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "a370ec59b85691fc3b1ae929abcc4390088396c5994e81a45a4684376678c531",
+      "unchanged": true
+    },
+    {
+      "id": "uint-overflow",
+      "mode": "fresh-native-cli",
+      "source": "proc main() {\n  run toyctl --seconds 9223372036854775808 eth0\n}\n",
+      "applet": "##! Pure scalar contract fixture.\n## Empty body.\ncli main(interface: Str, seconds: UInt = 10) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--seconds",
+        "9223372036854775808",
+        "eth0"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "option --seconds expects UInt at argv[1], got `9223372036854775808`\n\nEmpty body.\n\nusage: applet INTERFACE [OPTIONS]\n\narguments:\n  INTERFACE  Str\n\noptions:\n  --seconds SECONDS  UInt, default: 10\n  -h, --help  show this help\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "936fcf2e5dee95db8bf4cca4206ab24be536355ad3b4d30977ef3a905b9d078f",
+      "unchanged": true
+    },
+    {
+      "id": "duration-valid",
+      "mode": "b293-lint",
+      "source": "proc main() {\n  run toyctl --delay 2h --path folder\n}\n",
+      "applet": "##! Pure duration contract fixture.\n## Empty body.\ncli main(delay: Duration = 1s, path: Path = p\".\" ) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--delay",
+        "2h",
+        "--path",
+        "folder"
+      ],
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "1884ea791718bcbd46a1ed8e7719984128cc363178fe2b04eecf08a6284ab83b",
+      "unchanged": true
+    },
+    {
+      "id": "duration-valid",
+      "mode": "6aa5-lint",
+      "source": "proc main() {\n  run toyctl --delay 2h --path folder\n}\n",
+      "applet": "##! Pure duration contract fixture.\n## Empty body.\ncli main(delay: Duration = 1s, path: Path = p\".\" ) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--delay",
+        "2h",
+        "--path",
+        "folder"
+      ],
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "1884ea791718bcbd46a1ed8e7719984128cc363178fe2b04eecf08a6284ab83b",
+      "unchanged": true
+    },
+    {
+      "id": "duration-valid",
+      "mode": "fresh-native-cli",
+      "source": "proc main() {\n  run toyctl --delay 2h --path folder\n}\n",
+      "applet": "##! Pure duration contract fixture.\n## Empty body.\ncli main(delay: Duration = 1s, path: Path = p\".\" ) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--delay",
+        "2h",
+        "--path",
+        "folder"
+      ],
+      "status": 0,
+      "stdout": "",
+      "stderr": "",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "unchanged": true
+    },
+    {
+      "id": "duration-invalid",
+      "mode": "b293-lint",
+      "source": "proc main() {\n  run toyctl --delay soon\n}\n",
+      "applet": "##! Pure duration contract fixture.\n## Empty body.\ncli main(delay: Duration = 1s, path: Path = p\".\" ) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--delay",
+        "soon"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `toyctl` rejects these arguments: option --delay expects Duration at argv[1], got `soon`\n  <case-root>/command.xsh:2:14\n    run toyctl --delay soon\n               ^^^^^^^ the `cli main` contract of `toyctl` rejects them\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "e970bf6d8cc5ab5822cce4aeeea443d20f194e7c929c733055386b131936b332",
+      "unchanged": true
+    },
+    {
+      "id": "duration-invalid",
+      "mode": "6aa5-lint",
+      "source": "proc main() {\n  run toyctl --delay soon\n}\n",
+      "applet": "##! Pure duration contract fixture.\n## Empty body.\ncli main(delay: Duration = 1s, path: Path = p\".\" ) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--delay",
+        "soon"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `toyctl` rejects these arguments: option --delay expects Duration at argv[1], got `soon`\n  <case-root>/command.xsh:2:14\n    run toyctl --delay soon\n               ^^^^^^^ the `cli main` contract of `toyctl` rejects them\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "e970bf6d8cc5ab5822cce4aeeea443d20f194e7c929c733055386b131936b332",
+      "unchanged": true
+    },
+    {
+      "id": "duration-invalid",
+      "mode": "fresh-native-cli",
+      "source": "proc main() {\n  run toyctl --delay soon\n}\n",
+      "applet": "##! Pure duration contract fixture.\n## Empty body.\ncli main(delay: Duration = 1s, path: Path = p\".\" ) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--delay",
+        "soon"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "option --delay expects Duration at argv[1], got `soon`\n\nEmpty body.\n\nusage: applet [OPTIONS]\n\noptions:\n  --delay DELAY  Duration, default: 1000ms\n  --path PATH  Path, default: .\n  -h, --help  show this help\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "83624c819e0ce5424cb2cda17ffe1320b53162dd94f2ed9a408b67fd258dcdf3",
+      "unchanged": true
+    },
+    {
+      "id": "duration-fraction",
+      "mode": "b293-lint",
+      "source": "proc main() {\n  run toyctl --delay 1.5s\n}\n",
+      "applet": "##! Pure duration contract fixture.\n## Empty body.\ncli main(delay: Duration = 1s, path: Path = p\".\" ) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--delay",
+        "1.5s"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `toyctl` rejects these arguments: option --delay expects Duration at argv[1], got `1.5s`\n  <case-root>/command.xsh:2:14\n    run toyctl --delay 1.5s\n               ^^^^^^^ the `cli main` contract of `toyctl` rejects them\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "0d5b887132552a69747e9c179cadb354680dcd643848982682fffce0967dc9e2",
+      "unchanged": true
+    },
+    {
+      "id": "duration-fraction",
+      "mode": "6aa5-lint",
+      "source": "proc main() {\n  run toyctl --delay 1.5s\n}\n",
+      "applet": "##! Pure duration contract fixture.\n## Empty body.\ncli main(delay: Duration = 1s, path: Path = p\".\" ) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--delay",
+        "1.5s"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "err[lint.command-signature]: `toyctl` rejects these arguments: option --delay expects Duration at argv[1], got `1.5s`\n  <case-root>/command.xsh:2:14\n    run toyctl --delay 1.5s\n               ^^^^^^^ the `cli main` contract of `toyctl` rejects them\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "0d5b887132552a69747e9c179cadb354680dcd643848982682fffce0967dc9e2",
+      "unchanged": true
+    },
+    {
+      "id": "duration-fraction",
+      "mode": "fresh-native-cli",
+      "source": "proc main() {\n  run toyctl --delay 1.5s\n}\n",
+      "applet": "##! Pure duration contract fixture.\n## Empty body.\ncli main(delay: Duration = 1s, path: Path = p\".\" ) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--delay",
+        "1.5s"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "option --delay expects Duration at argv[1], got `1.5s`\n\nEmpty body.\n\nusage: applet [OPTIONS]\n\noptions:\n  --delay DELAY  Duration, default: 1000ms\n  --path PATH  Path, default: .\n  -h, --help  show this help\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "74a26587e823a2ebba93d138ba19df39ab51fb710ba5b718325d07a5fc428527",
+      "unchanged": true
+    },
+    {
+      "id": "partial",
+      "mode": "b293-lint",
+      "source": "proc main() {\n  run toyctl --onse eth0\n}\n",
+      "applet": "##! Pure scalar contract fixture.\n## Empty body.\ncli main(interface: Str, seconds: UInt = 10) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = false\napplet = applet.xsh\n",
+      "argv": [
+        "--onse",
+        "eth0"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "warn[lint.command-signature-advisory]: `toyctl` rejects these arguments: unknown argument at argv[0]: --onse\n  <case-root>/command.xsh:2:14\n    run toyctl --onse eth0\n               ^^^^^^ the signature is partial\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "1b7c6df2eea61704c0b377a9d621d8eaa66f6fbca4640c9cc19f6051edfc949c",
+      "unchanged": true
+    },
+    {
+      "id": "partial",
+      "mode": "6aa5-lint",
+      "source": "proc main() {\n  run toyctl --onse eth0\n}\n",
+      "applet": "##! Pure scalar contract fixture.\n## Empty body.\ncli main(interface: Str, seconds: UInt = 10) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = false\napplet = applet.xsh\n",
+      "argv": [
+        "--onse",
+        "eth0"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "warn[lint.command-signature-advisory]: `toyctl` rejects these arguments: unknown argument at argv[0]: --onse\n  <case-root>/command.xsh:2:14\n    run toyctl --onse eth0\n               ^^^^^^ the signature is partial\nxsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "841903a1b4a7697aff3f36bfd6a1b2636e0f6551477270a7da65db8d5c58f6b1",
+      "unchanged": true
+    },
+    {
+      "id": "partial",
+      "mode": "fresh-native-cli",
+      "source": "proc main() {\n  run toyctl --onse eth0\n}\n",
+      "applet": "##! Pure scalar contract fixture.\n## Empty body.\ncli main(interface: Str, seconds: UInt = 10) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = false\napplet = applet.xsh\n",
+      "argv": [
+        "--onse",
+        "eth0"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "unknown argument at argv[0]: --onse\n\nEmpty body.\n\nusage: applet INTERFACE [OPTIONS]\n\narguments:\n  INTERFACE  Str\n\noptions:\n  --seconds SECONDS  UInt, default: 10\n  -h, --help  show this help\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "97e83580efecde1d20e4c6bedd0a747bd41cc6f5dcda0fa04a1d1d6003c0e713",
+      "unchanged": true
+    },
+    {
+      "id": "stale",
+      "mode": "b293-lint",
+      "source": "proc main() {\n  run toyctl --onse eth0\n}\n",
+      "applet": "##! Pure scalar contract fixture.\n## Empty body.\ncli main(interface: Str, seconds: UInt = 10) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 2\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--onse",
+        "eth0"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "warn[lint.command-signature-advisory]: `toyctl` rejects these arguments: unknown argument at argv[0]: --onse\n  <case-root>/command.xsh:2:14\n    run toyctl --onse eth0\n               ^^^^^^ the signature was reviewed for version 1 but version 2 is pinned\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "917305b39d5f7220fa00da2ffeb9216fd3dcc429b32795e7a1c871a7e065e134",
+      "unchanged": true
+    },
+    {
+      "id": "stale",
+      "mode": "6aa5-lint",
+      "source": "proc main() {\n  run toyctl --onse eth0\n}\n",
+      "applet": "##! Pure scalar contract fixture.\n## Empty body.\ncli main(interface: Str, seconds: UInt = 10) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 2\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--onse",
+        "eth0"
+      ],
+      "status": 1,
+      "stdout": "",
+      "stderr": "warn[lint.command-signature-advisory]: `toyctl` rejects these arguments: unknown argument at argv[0]: --onse\n  <case-root>/command.xsh:2:14\n    run toyctl --onse eth0\n               ^^^^^^ the signature was reviewed for version 1 but version 2 is pinned\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "5f2828e09a2bb6d2a9c579f6bdcfb88a7254b40f384fd1a51a4d941e5ac1b423",
+      "unchanged": true
+    },
+    {
+      "id": "stale",
+      "mode": "fresh-native-cli",
+      "source": "proc main() {\n  run toyctl --onse eth0\n}\n",
+      "applet": "##! Pure scalar contract fixture.\n## Empty body.\ncli main(interface: Str, seconds: UInt = 10) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 2\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--onse",
+        "eth0"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "unknown argument at argv[0]: --onse\n\nEmpty body.\n\nusage: applet INTERFACE [OPTIONS]\n\narguments:\n  INTERFACE  Str\n\noptions:\n  --seconds SECONDS  UInt, default: 10\n  -h, --help  show this help\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "97e83580efecde1d20e4c6bedd0a747bd41cc6f5dcda0fa04a1d1d6003c0e713",
+      "unchanged": true
+    },
+    {
+      "id": "dynamic",
+      "mode": "b293-lint",
+      "source": "proc probe(interface: Str, extra: List[Str], tool: Str) {\n  run toyctl --onse (interface)\n  run toyctl eth0 eth1 @extra\n  run (tool) --onse\n}\nproc main() {}\n",
+      "applet": "##! Pure scalar contract fixture.\n## Empty body.\ncli main(interface: Str, seconds: UInt = 10) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [],
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "1884ea791718bcbd46a1ed8e7719984128cc363178fe2b04eecf08a6284ab83b",
+      "unchanged": true
+    },
+    {
+      "id": "dynamic",
+      "mode": "6aa5-lint",
+      "source": "proc probe(interface: Str, extra: List[Str], tool: Str) {\n  run toyctl --onse (interface)\n  run toyctl eth0 eth1 @extra\n  run (tool) --onse\n}\nproc main() {}\n",
+      "applet": "##! Pure scalar contract fixture.\n## Empty body.\ncli main(interface: Str, seconds: UInt = 10) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [],
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lint 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "1884ea791718bcbd46a1ed8e7719984128cc363178fe2b04eecf08a6284ab83b",
+      "unchanged": true
+    },
+    {
+      "id": "dynamic",
+      "mode": "fresh-native-check-only",
+      "source": "proc probe(interface: Str, extra: List[Str], tool: Str) {\n  run toyctl --onse (interface)\n  run toyctl eth0 eth1 @extra\n  run (tool) --onse\n}\nproc main() {}\n",
+      "applet": "##! Pure scalar contract fixture.\n## Empty body.\ncli main(interface: Str, seconds: UInt = 10) [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [],
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "unchanged": true
+    },
+    {
+      "id": "non-cli-applet",
+      "mode": "b293-lint",
+      "source": "proc main() {\n  run toyctl --bad\n}\n",
+      "applet": "proc main() {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--bad"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: [command-signature.toyctl] applet: <case-root>/applet.xsh: expected exactly one `cli main` entry without a subcommand path\nxsht lint: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "20a9b87d86dfa03af6fc8c3d2f89fdd3433a9bd58cd07d10ce378d0abfbb50ca",
+      "unchanged": true
+    },
+    {
+      "id": "non-cli-applet",
+      "mode": "6aa5-lint",
+      "source": "proc main() {\n  run toyctl --bad\n}\n",
+      "applet": "proc main() {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--bad"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: [command-signature.toyctl] applet: <case-root>/applet.xsh: expected exactly one `cli main` entry without a subcommand path\nxsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "c6b8483a3a2ed08e52361d07e6c3787c12b09f7d4add04448751ab92a2392f15",
+      "unchanged": true
+    },
+    {
+      "id": "non-cli-applet",
+      "mode": "fresh-native-check-only",
+      "source": "proc main() {\n  run toyctl --bad\n}\n",
+      "applet": "proc main() {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--bad"
+      ],
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "unchanged": true
+    },
+    {
+      "id": "missing-root",
+      "mode": "b293-lint",
+      "source": "proc main() {\n  run toyctl --bad\n}\n",
+      "applet": "cli main sub() [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--bad"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: [command-signature.toyctl] applet: <case-root>/applet.xsh: expected exactly one `cli main` entry without a subcommand path\nxsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "4c1be5b728b302b005f142c9af6b2546108ffe3454cec15624ded1e1b7e7ed55",
+      "unchanged": true
+    },
+    {
+      "id": "missing-root",
+      "mode": "6aa5-lint",
+      "source": "proc main() {\n  run toyctl --bad\n}\n",
+      "applet": "cli main sub() [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--bad"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: [command-signature.toyctl] applet: <case-root>/applet.xsh: expected exactly one `cli main` entry without a subcommand path\nxsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "4c1be5b728b302b005f142c9af6b2546108ffe3454cec15624ded1e1b7e7ed55",
+      "unchanged": true
+    },
+    {
+      "id": "missing-root",
+      "mode": "fresh-native-check-only",
+      "source": "proc main() {\n  run toyctl --bad\n}\n",
+      "applet": "cli main sub() [] {}\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "--bad"
+      ],
+      "status": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "unchanged": true
+    },
+    {
+      "id": "invalid-body",
+      "mode": "b293-lint",
+      "source": "proc main() {\n  run toyctl 1\n}\n",
+      "applet": "cli main(count: Int) -> Int { \"wrong\" }\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "1"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: [command-signature.toyctl] applet: <case-root>/applet.xsh: the applet does not check cleanly\nxsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "a388a3e993a218387238fd114081c2fd227013cfb6fea0f252bc102d9bd65dfa",
+      "unchanged": true
+    },
+    {
+      "id": "invalid-body",
+      "mode": "6aa5-lint",
+      "source": "proc main() {\n  run toyctl 1\n}\n",
+      "applet": "cli main(count: Int) -> Int { \"wrong\" }\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "1"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "xsht: [command-signature.toyctl] applet: <case-root>/applet.xsh: the applet does not check cleanly\nxsht lint: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "a388a3e993a218387238fd114081c2fd227013cfb6fea0f252bc102d9bd65dfa",
+      "unchanged": true
+    },
+    {
+      "id": "invalid-body",
+      "mode": "fresh-native-check-only",
+      "source": "proc main() {\n  run toyctl 1\n}\n",
+      "applet": "cli main(count: Int) -> Int { \"wrong\" }\n",
+      "config": "[command-signature.toyctl]\nreviewed-version = 1\npinned-version = 1\ncomplete = true\napplet = applet.xsh\n",
+      "argv": [
+        "1"
+      ],
+      "status": 2,
+      "stdout": "",
+      "stderr": "err[check.type-mismatch]: type mismatch\n  <case-root>/applet.xsh:1:31\n  cli main(count: Int) -> Int { \"wrong\" }\n                                ^^^^^^^ expected Int, found Str\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+      "stdout_raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_raw_sha256": "d072e53ba0b2f57c7f5b79a8225ced7558894bd3d4bbc7ba5d1d2efae21102fa",
+      "unchanged": true
+    }
+  ]
+}

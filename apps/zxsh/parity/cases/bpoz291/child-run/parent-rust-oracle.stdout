@@ -1,0 +1,23 @@
+running 1 tests
+tests/child-coverage.xsh::test_persistent_child ... ok 24ms
+
+coverage report
+coverage traces complete: 1
+coverage traces incomplete: 0
+coverage traces missing: 0
+Source coverage
+scope: 2 source files (2 observed)
+source lines (ast): 4/4 (100.0%)
+proc entries (ast): 2/2 (100.0%)
+source lines (lines): 0/0 (n/a)
+proc entries (lines): 0/0 (n/a)
+source lines: 4/4 (100.0%)
+proc entries: 2/2 (100.0%)
+
+least covered source files
+  child.xsh                        lines 100.0% procs 100.0%
+  tests/child-coverage.xsh         lines 100.0% procs 100.0%
+
+unavailable source files
+  none
+test result: ok. 1 passed; 0 failed; 0 skipped

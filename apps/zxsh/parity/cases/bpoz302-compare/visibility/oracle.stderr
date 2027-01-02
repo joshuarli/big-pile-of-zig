@@ -1,0 +1,2 @@
+xsht: interface qualification failed: entry main.xsh: <cwd>/original/main.xsh::keep: export visibility mismatch [interface-drift]
+entry <cwd>/original/main.xsh: <cwd>/original/main.xsh::<entry>: checked body contract mismatch [checked-body-drift]

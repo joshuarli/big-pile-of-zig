@@ -1,0 +1,2729 @@
+{
+  "cases": [
+    [
+      "record-field-comments",
+      "export type Host = {\n  # as the resolver sees it\n  name: Str,\n  port: Int, # café\n  # last\n}\ntype Pair = {a: Int, b: Int} # both\n"
+    ],
+    [
+      "record-trailing",
+      "type Host = {\n  # inside\n  name: Str,\n} # after\n"
+    ],
+    [
+      "enum-trailing",
+      "enum Choice {\n  # inside\n  Empty,\n} # after\n"
+    ],
+    [
+      "error-trailing",
+      "error Lookup =\n  # inside\n  Missing(name: Str) # after\n"
+    ],
+    [
+      "export-params",
+      "##! Parameter comment test.\n\n## Add operands.\nexport pure add(\n  # left operand\n  a: Int,\n  b: Int, # café\n  # last\n) -> Int { a+b }  # after\nprint (add(1,2))\n"
+    ],
+    [
+      "proc-before-comma",
+      "proc add(a: Int # before comma\n, b: Int) -> Int { a+b } # after\n"
+    ],
+    [
+      "pure-after-comma",
+      "pure first(a, # after comma\n b) { a } # after\n"
+    ],
+    [
+      "pure-empty",
+      "pure empty( # empty\n) -> Int { 0 } # after\n"
+    ],
+    [
+      "pure-default",
+      "pure defaulted(a = 1 # last\n) { a } # after\n"
+    ],
+    [
+      "stream-comment",
+      "stream items(\n  # count\n  value: Int,\n) -> Stream[Int] { yield value } # after\n"
+    ],
+    [
+      "cli-comment",
+      "cli main(\n  # label\n  value: Str,\n) { print $value } # after\n"
+    ],
+    [
+      "callable-alias",
+      "type Render = pure(\n  # label\n  value: Str,\n) -> Str # after\n"
+    ],
+    [
+      "module-callable",
+      "type Plugin = module {\n  export pure render(\n    # label\n    value: Str,\n  ) -> Str\n} # after\n"
+    ],
+    [
+      "nested-callable",
+      "pure invoke(f: pure(\n  # label\n  value: Int,\n) -> Int) -> Int { f(1) } # after\n"
+    ],
+    [
+      "record-trailing-space",
+      "type Host = {\n  # inside\n  name: Str,\n}    # after\n"
+    ],
+    [
+      "module-contract",
+      "type Plugin = module {\n  export let name: Str\n  export optional let description: Str\n  export proc execute(root: Path) [fs, error] -> Result[Unit, Error]\n  export pure label(name: Str) -> Str\n}\n\nlet plugin: Module[Plugin] = module.load(p\"plugin.xsh\")?.require(Plugin)?\n"
+    ],
+    [
+      "wire-enum",
+      "const prefix = \"rea\"\nenum State: Str {\n  # External spelling stays stable.\n  Ready = prefix + \"dy\",\n  Empty = \"\",\n}\n"
+    ],
+    [
+      "body-comments",
+      "pure add(a: Int,b: Int) -> Int {\n  # keep body comment\n  a+b\n}\n"
+    ]
+  ],
+  "products": {
+    "b293": "8083ce60ddf32bf51e7036a4b2a30a996f99e1eebede9d4e1d82bdfced582fa7",
+    "6aa5": "0ff6b21691ebf308fc036db54ca31915f60fc1f3eb64af1935e09b4791c7d5ab",
+    "candidate": "63c8ea5fc53674f03b084cc3e8ab0ee9d92f9331aef6f235e72187049688077e"
+  },
+  "results": [
+    {
+      "case": "record-field-comments",
+      "product": "b293",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[check.missing-module-doc]: exported modules require a preceding ##! module doc comment\n  fixture.xsh:1:1\n  export type Host = {\n  ^^^^^^^^^^^^^^^^^^^^ exported modules require a preceding ##! module doc comment\n\nerr[check.missing-public-doc]: exported declarations require preceding ## doc comments\n  fixture.xsh:1:1\n  export type Host = {\n  ^^^^^^^^^^^^^^^^^^^^ exported declarations require preceding ## doc comments\nxsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.00s, check 0.02s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "ce773ed0abbc20e7d1329493d071acecf10fd368a9ec16327ca8a45e2671d15b",
+      "after": "export type Host = {\n  # as the resolver sees it\n  name: Str,\n  port: Int, # café\n  # last\n}\ntype Pair = {a: Int, b: Int} # both\n",
+      "after_sha": "16a43d99c0bd54aa5d6da4fd6e743f7715a60f216170cd59f4d0bacbf985e6c3"
+    },
+    {
+      "case": "record-field-comments",
+      "product": "b293",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "export type Host = {\n  # as the resolver sees it\n  name: Str,\n  port: Int, # café\n  # last\n}\n\ntype Pair = {a: Int, b: Int} # both\n",
+      "after_sha": "dceeb9ef7d1fc5aa3a1f07c9903171b69dd0835ced490366118feecb05d6a257"
+    },
+    {
+      "case": "record-field-comments",
+      "product": "b293",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "export type Host = {\n  # as the resolver sees it\n  name: Str,\n  port: Int, # café\n  # last\n}\n\ntype Pair = {a: Int, b: Int} # both\n",
+      "after_sha": "dceeb9ef7d1fc5aa3a1f07c9903171b69dd0835ced490366118feecb05d6a257"
+    },
+    {
+      "case": "record-field-comments",
+      "product": "6aa5",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-label]: expected schema field label\n  fixture.xsh:2:3\n    # as the resolver sees it\n    ^^^^^^^^^^^^^^^^^^^^^^^^^ expected schema field label\n\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:6:1\n  }\n  ^ expected expression\nxsht check: 1 file in 0.05s (thread time by stage: discover 0.00s, load 0.04s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "ead1891294d2ef32310e410d203baae28a0b3ca9663842107b2ea6da9932294c",
+      "after": "export type Host = {\n  # as the resolver sees it\n  name: Str,\n  port: Int, # café\n  # last\n}\ntype Pair = {a: Int, b: Int} # both\n",
+      "after_sha": "16a43d99c0bd54aa5d6da4fd6e743f7715a60f216170cd59f4d0bacbf985e6c3"
+    },
+    {
+      "case": "record-field-comments",
+      "product": "6aa5",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-label]: expected schema field label\n  fixture.xsh:2:3\n    # as the resolver sees it\n    ^^^^^^^^^^^^^^^^^^^^^^^^^ expected schema field label\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:6:1\n  }\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "9bf30435afcb08c3ed898cc5399b125018e6f111740060e9f007d6163f2c9a2a",
+      "after": "export type Host = {\n  # as the resolver sees it\n  name: Str,\n  port: Int, # café\n  # last\n}\ntype Pair = {a: Int, b: Int} # both\n",
+      "after_sha": "16a43d99c0bd54aa5d6da4fd6e743f7715a60f216170cd59f4d0bacbf985e6c3"
+    },
+    {
+      "case": "record-field-comments",
+      "product": "6aa5",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-label]: expected schema field label\n  fixture.xsh:2:3\n    # as the resolver sees it\n    ^^^^^^^^^^^^^^^^^^^^^^^^^ expected schema field label\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:6:1\n  }\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "9bf30435afcb08c3ed898cc5399b125018e6f111740060e9f007d6163f2c9a2a",
+      "after": "export type Host = {\n  # as the resolver sees it\n  name: Str,\n  port: Int, # café\n  # last\n}\ntype Pair = {a: Int, b: Int} # both\n",
+      "after_sha": "16a43d99c0bd54aa5d6da4fd6e743f7715a60f216170cd59f4d0bacbf985e6c3"
+    },
+    {
+      "case": "record-field-comments",
+      "product": "candidate",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[check.missing-module-doc]: exported modules require a preceding ##! module doc comment\n  fixture.xsh:1:1\n  export type Host = {\n  ^^^^^^^^^^^^^^^^^^^^ exported modules require a preceding ##! module doc comment\n\nerr[check.missing-public-doc]: exported declarations require preceding ## doc comments\n  fixture.xsh:1:1\n  export type Host = {\n  ^^^^^^^^^^^^^^^^^^^^ exported declarations require preceding ## doc comments\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "726d7f6ea67b2290424c0ba1cdf97d11c27d097d846f5433b520f00a493262c5",
+      "after": "export type Host = {\n  # as the resolver sees it\n  name: Str,\n  port: Int, # café\n  # last\n}\ntype Pair = {a: Int, b: Int} # both\n",
+      "after_sha": "16a43d99c0bd54aa5d6da4fd6e743f7715a60f216170cd59f4d0bacbf985e6c3"
+    },
+    {
+      "case": "record-field-comments",
+      "product": "candidate",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "export type Host = {\n  # as the resolver sees it\n  name: Str,\n  port: Int, # café\n  # last\n}\ntype Pair = {a: Int, b: Int} # both\n",
+      "after_sha": "16a43d99c0bd54aa5d6da4fd6e743f7715a60f216170cd59f4d0bacbf985e6c3"
+    },
+    {
+      "case": "record-field-comments",
+      "product": "candidate",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "export type Host = {\n  # as the resolver sees it\n  name: Str,\n  port: Int, # café\n  # last\n}\ntype Pair = {a: Int, b: Int} # both\n",
+      "after_sha": "16a43d99c0bd54aa5d6da4fd6e743f7715a60f216170cd59f4d0bacbf985e6c3"
+    },
+    {
+      "case": "record-trailing",
+      "product": "b293",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.00s, check 0.02s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "42daeb1026e6d9862c0f3879c392dd68852cde25fbbd2475f57c9a5ea4e05761",
+      "after": "type Host = {\n  # inside\n  name: Str,\n} # after\n",
+      "after_sha": "a3904000474e604afab953cd8a19f78e13b87753cb63c98f4768b282700382fd"
+    },
+    {
+      "case": "record-trailing",
+      "product": "b293",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "type Host = {\n  # inside\n  name: Str,\n} # after\n",
+      "after_sha": "a3904000474e604afab953cd8a19f78e13b87753cb63c98f4768b282700382fd"
+    },
+    {
+      "case": "record-trailing",
+      "product": "b293",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "type Host = {\n  # inside\n  name: Str,\n} # after\n",
+      "after_sha": "a3904000474e604afab953cd8a19f78e13b87753cb63c98f4768b282700382fd"
+    },
+    {
+      "case": "record-trailing",
+      "product": "6aa5",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-label]: expected schema field label\n  fixture.xsh:2:3\n    # inside\n    ^^^^^^^^ expected schema field label\n\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:4:1\n  } # after\n  ^ expected expression\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "ec2f2d8954b0328894cc1ddcc28f6d8a8d4b07f5cd4da867a3ba7036b786f6e6",
+      "after": "type Host = {\n  # inside\n  name: Str,\n} # after\n",
+      "after_sha": "a3904000474e604afab953cd8a19f78e13b87753cb63c98f4768b282700382fd"
+    },
+    {
+      "case": "record-trailing",
+      "product": "6aa5",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-label]: expected schema field label\n  fixture.xsh:2:3\n    # inside\n    ^^^^^^^^ expected schema field label\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:4:1\n  } # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "a52029395663b3933da56c55b34fb0ee5bce95d268fd8989df2cf6e56051edb9",
+      "after": "type Host = {\n  # inside\n  name: Str,\n} # after\n",
+      "after_sha": "a3904000474e604afab953cd8a19f78e13b87753cb63c98f4768b282700382fd"
+    },
+    {
+      "case": "record-trailing",
+      "product": "6aa5",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-label]: expected schema field label\n  fixture.xsh:2:3\n    # inside\n    ^^^^^^^^ expected schema field label\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:4:1\n  } # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "a52029395663b3933da56c55b34fb0ee5bce95d268fd8989df2cf6e56051edb9",
+      "after": "type Host = {\n  # inside\n  name: Str,\n} # after\n",
+      "after_sha": "a3904000474e604afab953cd8a19f78e13b87753cb63c98f4768b282700382fd"
+    },
+    {
+      "case": "record-trailing",
+      "product": "candidate",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": "type Host = {\n  # inside\n  name: Str,\n} # after\n",
+      "after_sha": "a3904000474e604afab953cd8a19f78e13b87753cb63c98f4768b282700382fd"
+    },
+    {
+      "case": "record-trailing",
+      "product": "candidate",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "type Host = {\n  # inside\n  name: Str,\n} # after\n",
+      "after_sha": "a3904000474e604afab953cd8a19f78e13b87753cb63c98f4768b282700382fd"
+    },
+    {
+      "case": "record-trailing",
+      "product": "candidate",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "type Host = {\n  # inside\n  name: Str,\n} # after\n",
+      "after_sha": "a3904000474e604afab953cd8a19f78e13b87753cb63c98f4768b282700382fd"
+    },
+    {
+      "case": "enum-trailing",
+      "product": "b293",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e931e98fb7643f11c149cf3a650bf502a900b5b312eb25f6a7333245972f17aa",
+      "after": "enum Choice {\n  # inside\n  Empty,\n} # after\n",
+      "after_sha": "88366e9d7f8877acc3225bc10b11d298cd6b193102d2984fff1c7a96826d252e"
+    },
+    {
+      "case": "enum-trailing",
+      "product": "b293",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "enum Choice {\n  # inside\n  Empty,\n} # after\n",
+      "after_sha": "88366e9d7f8877acc3225bc10b11d298cd6b193102d2984fff1c7a96826d252e"
+    },
+    {
+      "case": "enum-trailing",
+      "product": "b293",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "enum Choice {\n  # inside\n  Empty,\n} # after\n",
+      "after_sha": "88366e9d7f8877acc3225bc10b11d298cd6b193102d2984fff1c7a96826d252e"
+    },
+    {
+      "case": "enum-trailing",
+      "product": "6aa5",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": "enum Choice {\n  # inside\n  Empty,\n} # after\n",
+      "after_sha": "88366e9d7f8877acc3225bc10b11d298cd6b193102d2984fff1c7a96826d252e"
+    },
+    {
+      "case": "enum-trailing",
+      "product": "6aa5",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "enum Choice {\n  # inside\n  Empty,\n}  # after\n",
+      "after_sha": "01654f719d307b0149456c15bf8f63879e9448f5ef49426bb2a078641d13a573"
+    },
+    {
+      "case": "enum-trailing",
+      "product": "6aa5",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 1,
+      "stdout": "fixture.xsh: needs formatting\n",
+      "stderr": "",
+      "out_sha": "7eda8fc4ee18e7f852ccb4e2e504aeb96f5d9b469ded64054d44599a2ae51b21",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "enum Choice {\n  # inside\n  Empty,\n}  # after\n",
+      "after_sha": "01654f719d307b0149456c15bf8f63879e9448f5ef49426bb2a078641d13a573"
+    },
+    {
+      "case": "enum-trailing",
+      "product": "candidate",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": "enum Choice {\n  # inside\n  Empty,\n} # after\n",
+      "after_sha": "88366e9d7f8877acc3225bc10b11d298cd6b193102d2984fff1c7a96826d252e"
+    },
+    {
+      "case": "enum-trailing",
+      "product": "candidate",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "enum Choice {\n  # inside\n  Empty,\n} # after\n",
+      "after_sha": "88366e9d7f8877acc3225bc10b11d298cd6b193102d2984fff1c7a96826d252e"
+    },
+    {
+      "case": "enum-trailing",
+      "product": "candidate",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "enum Choice {\n  # inside\n  Empty,\n} # after\n",
+      "after_sha": "88366e9d7f8877acc3225bc10b11d298cd6b193102d2984fff1c7a96826d252e"
+    },
+    {
+      "case": "error-trailing",
+      "product": "b293",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e931e98fb7643f11c149cf3a650bf502a900b5b312eb25f6a7333245972f17aa",
+      "after": "error Lookup =\n  # inside\n  Missing(name: Str) # after\n",
+      "after_sha": "fb4f3425f51dc85c140dba23735dabd1367fa6b2b577e0e2107ff6fe738fc2aa"
+    },
+    {
+      "case": "error-trailing",
+      "product": "b293",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "error Lookup =\n  # inside\n  Missing(name: Str) # after\n",
+      "after_sha": "fb4f3425f51dc85c140dba23735dabd1367fa6b2b577e0e2107ff6fe738fc2aa"
+    },
+    {
+      "case": "error-trailing",
+      "product": "b293",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "error Lookup =\n  # inside\n  Missing(name: Str) # after\n",
+      "after_sha": "fb4f3425f51dc85c140dba23735dabd1367fa6b2b577e0e2107ff6fe738fc2aa"
+    },
+    {
+      "case": "error-trailing",
+      "product": "6aa5",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26",
+      "after": "error Lookup =\n  # inside\n  Missing(name: Str) # after\n",
+      "after_sha": "fb4f3425f51dc85c140dba23735dabd1367fa6b2b577e0e2107ff6fe738fc2aa"
+    },
+    {
+      "case": "error-trailing",
+      "product": "6aa5",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "error Lookup =\n  # inside\n  Missing(name: Str)  # after\n",
+      "after_sha": "8f4ba034f5dc3ddc352f9066bcb856a6f65f8c3a232c1a71132fe541d0f0e3d4"
+    },
+    {
+      "case": "error-trailing",
+      "product": "6aa5",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 1,
+      "stdout": "fixture.xsh: needs formatting\n",
+      "stderr": "",
+      "out_sha": "7eda8fc4ee18e7f852ccb4e2e504aeb96f5d9b469ded64054d44599a2ae51b21",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "error Lookup =\n  # inside\n  Missing(name: Str)  # after\n",
+      "after_sha": "8f4ba034f5dc3ddc352f9066bcb856a6f65f8c3a232c1a71132fe541d0f0e3d4"
+    },
+    {
+      "case": "error-trailing",
+      "product": "candidate",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": "error Lookup =\n  # inside\n  Missing(name: Str) # after\n",
+      "after_sha": "fb4f3425f51dc85c140dba23735dabd1367fa6b2b577e0e2107ff6fe738fc2aa"
+    },
+    {
+      "case": "error-trailing",
+      "product": "candidate",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "error Lookup =\n  # inside\n  Missing(name: Str) # after\n",
+      "after_sha": "fb4f3425f51dc85c140dba23735dabd1367fa6b2b577e0e2107ff6fe738fc2aa"
+    },
+    {
+      "case": "error-trailing",
+      "product": "candidate",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "error Lookup =\n  # inside\n  Missing(name: Str) # after\n",
+      "after_sha": "fb4f3425f51dc85c140dba23735dabd1367fa6b2b577e0e2107ff6fe738fc2aa"
+    },
+    {
+      "case": "export-params",
+      "product": "b293",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26",
+      "after": "##! Parameter comment test.\n\n## Add operands.\nexport pure add(\n  # left operand\n  a: Int,\n  b: Int, # café\n  # last\n) -> Int { a+b }  # after\nprint (add(1,2))\n",
+      "after_sha": "94bd072d0669060dd7d7628c6b2bf1c5043b571c808192aa33bf9658f89551ea"
+    },
+    {
+      "case": "export-params",
+      "product": "b293",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "##! Parameter comment test.\n\n## Add operands.\nexport pure add(\n  # left operand\n  a: Int,\n  b: Int, # café\n  # last\n) -> Int { a + b } # after\n\nprint add(1, 2)\n",
+      "after_sha": "fea29e05b4a68bbcf819074b4de8e92d65f034f82b52434346fa9d13a868b548"
+    },
+    {
+      "case": "export-params",
+      "product": "b293",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "##! Parameter comment test.\n\n## Add operands.\nexport pure add(\n  # left operand\n  a: Int,\n  b: Int, # café\n  # last\n) -> Int { a + b } # after\n\nprint add(1, 2)\n",
+      "after_sha": "fea29e05b4a68bbcf819074b4de8e92d65f034f82b52434346fa9d13a868b548"
+    },
+    {
+      "case": "export-params",
+      "product": "6aa5",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:5:3\n    # left operand\n    ^^^^^^^^^^^^^^ expected parameter name\n\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:5:3\n    # left operand\n    ^^^^^^^^^^^^^^ expected `)` after parameters\n\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:5:3\n    # left operand\n    ^^^^^^^^^^^^^^ expected `{` to start block\n\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:9:1\n  ) -> Int { a+b }  # after\n  ^ expected expression\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "cdefc74869ef0f41c18af73ebec3bd103e1b101817bbdd1a8c71eb539f8fa35b",
+      "after": "##! Parameter comment test.\n\n## Add operands.\nexport pure add(\n  # left operand\n  a: Int,\n  b: Int, # café\n  # last\n) -> Int { a+b }  # after\nprint (add(1,2))\n",
+      "after_sha": "94bd072d0669060dd7d7628c6b2bf1c5043b571c808192aa33bf9658f89551ea"
+    },
+    {
+      "case": "export-params",
+      "product": "6aa5",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:5:3\n    # left operand\n    ^^^^^^^^^^^^^^ expected parameter name\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:5:3\n    # left operand\n    ^^^^^^^^^^^^^^ expected `)` after parameters\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:5:3\n    # left operand\n    ^^^^^^^^^^^^^^ expected `{` to start block\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:9:1\n  ) -> Int { a+b }  # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "91f73faee36705809ed5dce8b158753ad43477bc99e4bbaffc84363570bda7bf",
+      "after": "##! Parameter comment test.\n\n## Add operands.\nexport pure add(\n  # left operand\n  a: Int,\n  b: Int, # café\n  # last\n) -> Int { a+b }  # after\nprint (add(1,2))\n",
+      "after_sha": "94bd072d0669060dd7d7628c6b2bf1c5043b571c808192aa33bf9658f89551ea"
+    },
+    {
+      "case": "export-params",
+      "product": "6aa5",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:5:3\n    # left operand\n    ^^^^^^^^^^^^^^ expected parameter name\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:5:3\n    # left operand\n    ^^^^^^^^^^^^^^ expected `)` after parameters\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:5:3\n    # left operand\n    ^^^^^^^^^^^^^^ expected `{` to start block\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:9:1\n  ) -> Int { a+b }  # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "91f73faee36705809ed5dce8b158753ad43477bc99e4bbaffc84363570bda7bf",
+      "after": "##! Parameter comment test.\n\n## Add operands.\nexport pure add(\n  # left operand\n  a: Int,\n  b: Int, # café\n  # last\n) -> Int { a+b }  # after\nprint (add(1,2))\n",
+      "after_sha": "94bd072d0669060dd7d7628c6b2bf1c5043b571c808192aa33bf9658f89551ea"
+    },
+    {
+      "case": "export-params",
+      "product": "candidate",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": "##! Parameter comment test.\n\n## Add operands.\nexport pure add(\n  # left operand\n  a: Int,\n  b: Int, # café\n  # last\n) -> Int { a+b }  # after\nprint (add(1,2))\n",
+      "after_sha": "94bd072d0669060dd7d7628c6b2bf1c5043b571c808192aa33bf9658f89551ea"
+    },
+    {
+      "case": "export-params",
+      "product": "candidate",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "##! Parameter comment test.\n\n## Add operands.\nexport pure add(\n  # left operand\n  a: Int,\n  b: Int, # café\n  # last\n) -> Int { a+b }  # after\nprint (add(1,2))\n",
+      "after_sha": "94bd072d0669060dd7d7628c6b2bf1c5043b571c808192aa33bf9658f89551ea"
+    },
+    {
+      "case": "export-params",
+      "product": "candidate",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "##! Parameter comment test.\n\n## Add operands.\nexport pure add(\n  # left operand\n  a: Int,\n  b: Int, # café\n  # last\n) -> Int { a+b }  # after\nprint (add(1,2))\n",
+      "after_sha": "94bd072d0669060dd7d7628c6b2bf1c5043b571c808192aa33bf9658f89551ea"
+    },
+    {
+      "case": "proc-before-comma",
+      "product": "b293",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3dadf6fa0c01ee13b091c797027dda56ff5e687937e91c1ef6a0c442ac123605",
+      "after": "proc add(a: Int # before comma\n, b: Int) -> Int { a+b } # after\n",
+      "after_sha": "a30c59899620a02bffa600d9a82e7765185bcbf8043535e77cb00ac1a0c98663"
+    },
+    {
+      "case": "proc-before-comma",
+      "product": "b293",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "proc add(a: Int # before comma\n, b: Int) -> Int { a + b } # after\n",
+      "after_sha": "54a859d7010d722b3be52d1176c410a532cf3820d041893c2c46dcdb3e482bf3"
+    },
+    {
+      "case": "proc-before-comma",
+      "product": "b293",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "proc add(a: Int # before comma\n, b: Int) -> Int { a + b } # after\n",
+      "after_sha": "54a859d7010d722b3be52d1176c410a532cf3820d041893c2c46dcdb3e482bf3"
+    },
+    {
+      "case": "proc-before-comma",
+      "product": "6aa5",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:1:17\n  proc add(a: Int # before comma\n                  ^^^^^^^^^^^^^^ expected `)` after parameters\n\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:1:17\n  proc add(a: Int # before comma\n                  ^^^^^^^^^^^^^^ expected `{` to start block\n\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:2:1\n  , b: Int) -> Int { a+b } # after\n  ^ expected expression\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "8f83b89628feb8279f7f1a415d2143611dca06408c4cfb999ce847826a1ef21d",
+      "after": "proc add(a: Int # before comma\n, b: Int) -> Int { a+b } # after\n",
+      "after_sha": "a30c59899620a02bffa600d9a82e7765185bcbf8043535e77cb00ac1a0c98663"
+    },
+    {
+      "case": "proc-before-comma",
+      "product": "6aa5",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:1:17\n  proc add(a: Int # before comma\n                  ^^^^^^^^^^^^^^ expected `)` after parameters\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:1:17\n  proc add(a: Int # before comma\n                  ^^^^^^^^^^^^^^ expected `{` to start block\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:2:1\n  , b: Int) -> Int { a+b } # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "7956b2275d2252d36d7c6ccefcc36eeac86ab5bbc2d61b4684b27d1a4d1a6378",
+      "after": "proc add(a: Int # before comma\n, b: Int) -> Int { a+b } # after\n",
+      "after_sha": "a30c59899620a02bffa600d9a82e7765185bcbf8043535e77cb00ac1a0c98663"
+    },
+    {
+      "case": "proc-before-comma",
+      "product": "6aa5",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:1:17\n  proc add(a: Int # before comma\n                  ^^^^^^^^^^^^^^ expected `)` after parameters\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:1:17\n  proc add(a: Int # before comma\n                  ^^^^^^^^^^^^^^ expected `{` to start block\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:2:1\n  , b: Int) -> Int { a+b } # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "7956b2275d2252d36d7c6ccefcc36eeac86ab5bbc2d61b4684b27d1a4d1a6378",
+      "after": "proc add(a: Int # before comma\n, b: Int) -> Int { a+b } # after\n",
+      "after_sha": "a30c59899620a02bffa600d9a82e7765185bcbf8043535e77cb00ac1a0c98663"
+    },
+    {
+      "case": "proc-before-comma",
+      "product": "candidate",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": "proc add(a: Int # before comma\n, b: Int) -> Int { a+b } # after\n",
+      "after_sha": "a30c59899620a02bffa600d9a82e7765185bcbf8043535e77cb00ac1a0c98663"
+    },
+    {
+      "case": "proc-before-comma",
+      "product": "candidate",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "proc add(a: Int # before comma\n, b: Int) -> Int { a+b } # after\n",
+      "after_sha": "a30c59899620a02bffa600d9a82e7765185bcbf8043535e77cb00ac1a0c98663"
+    },
+    {
+      "case": "proc-before-comma",
+      "product": "candidate",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "proc add(a: Int # before comma\n, b: Int) -> Int { a+b } # after\n",
+      "after_sha": "a30c59899620a02bffa600d9a82e7765185bcbf8043535e77cb00ac1a0c98663"
+    },
+    {
+      "case": "pure-after-comma",
+      "product": "b293",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e931e98fb7643f11c149cf3a650bf502a900b5b312eb25f6a7333245972f17aa",
+      "after": "pure first(a, # after comma\n b) { a } # after\n",
+      "after_sha": "1f3f2cf6f9429cd9eee91a198627aa4875b2d43e760e70c63cd5acbf46fbdab8"
+    },
+    {
+      "case": "pure-after-comma",
+      "product": "b293",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure first(a, # after comma\n b) { a } # after\n",
+      "after_sha": "1f3f2cf6f9429cd9eee91a198627aa4875b2d43e760e70c63cd5acbf46fbdab8"
+    },
+    {
+      "case": "pure-after-comma",
+      "product": "b293",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure first(a, # after comma\n b) { a } # after\n",
+      "after_sha": "1f3f2cf6f9429cd9eee91a198627aa4875b2d43e760e70c63cd5acbf46fbdab8"
+    },
+    {
+      "case": "pure-after-comma",
+      "product": "6aa5",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:1:15\n  pure first(a, # after comma\n                ^^^^^^^^^^^^^ expected parameter name\n\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:1:15\n  pure first(a, # after comma\n                ^^^^^^^^^^^^^ expected `)` after parameters\n\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:1:15\n  pure first(a, # after comma\n                ^^^^^^^^^^^^^ expected `{` to start block\n\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:2:9\n   b) { a } # after\n          ^ expected expression\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "6c909c5e7867ac227d7de6d71c3a1f3a656532c8fd401a82122b47c96fd76924",
+      "after": "pure first(a, # after comma\n b) { a } # after\n",
+      "after_sha": "1f3f2cf6f9429cd9eee91a198627aa4875b2d43e760e70c63cd5acbf46fbdab8"
+    },
+    {
+      "case": "pure-after-comma",
+      "product": "6aa5",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:1:15\n  pure first(a, # after comma\n                ^^^^^^^^^^^^^ expected parameter name\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:1:15\n  pure first(a, # after comma\n                ^^^^^^^^^^^^^ expected `)` after parameters\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:1:15\n  pure first(a, # after comma\n                ^^^^^^^^^^^^^ expected `{` to start block\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:2:9\n   b) { a } # after\n          ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "cb5672f3bbfde84a4256e65d2df40e68dc24688a20b8d55f2ac8598ede0feaae",
+      "after": "pure first(a, # after comma\n b) { a } # after\n",
+      "after_sha": "1f3f2cf6f9429cd9eee91a198627aa4875b2d43e760e70c63cd5acbf46fbdab8"
+    },
+    {
+      "case": "pure-after-comma",
+      "product": "6aa5",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:1:15\n  pure first(a, # after comma\n                ^^^^^^^^^^^^^ expected parameter name\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:1:15\n  pure first(a, # after comma\n                ^^^^^^^^^^^^^ expected `)` after parameters\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:1:15\n  pure first(a, # after comma\n                ^^^^^^^^^^^^^ expected `{` to start block\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:2:9\n   b) { a } # after\n          ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "cb5672f3bbfde84a4256e65d2df40e68dc24688a20b8d55f2ac8598ede0feaae",
+      "after": "pure first(a, # after comma\n b) { a } # after\n",
+      "after_sha": "1f3f2cf6f9429cd9eee91a198627aa4875b2d43e760e70c63cd5acbf46fbdab8"
+    },
+    {
+      "case": "pure-after-comma",
+      "product": "candidate",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": "pure first(a, # after comma\n b) { a } # after\n",
+      "after_sha": "1f3f2cf6f9429cd9eee91a198627aa4875b2d43e760e70c63cd5acbf46fbdab8"
+    },
+    {
+      "case": "pure-after-comma",
+      "product": "candidate",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "pure first(a, # after comma\n b) { a } # after\n",
+      "after_sha": "1f3f2cf6f9429cd9eee91a198627aa4875b2d43e760e70c63cd5acbf46fbdab8"
+    },
+    {
+      "case": "pure-after-comma",
+      "product": "candidate",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "pure first(a, # after comma\n b) { a } # after\n",
+      "after_sha": "1f3f2cf6f9429cd9eee91a198627aa4875b2d43e760e70c63cd5acbf46fbdab8"
+    },
+    {
+      "case": "pure-empty",
+      "product": "b293",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26",
+      "after": "pure empty( # empty\n) -> Int { 0 } # after\n",
+      "after_sha": "a2db87a7b2fa45c73ac8c73530e8f5195f85142c07169ff43ef24d14a690785d"
+    },
+    {
+      "case": "pure-empty",
+      "product": "b293",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure empty( # empty\n) -> Int { 0 } # after\n",
+      "after_sha": "a2db87a7b2fa45c73ac8c73530e8f5195f85142c07169ff43ef24d14a690785d"
+    },
+    {
+      "case": "pure-empty",
+      "product": "b293",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure empty( # empty\n) -> Int { 0 } # after\n",
+      "after_sha": "a2db87a7b2fa45c73ac8c73530e8f5195f85142c07169ff43ef24d14a690785d"
+    },
+    {
+      "case": "pure-empty",
+      "product": "6aa5",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:1:13\n  pure empty( # empty\n              ^^^^^^^ expected parameter name\n\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:1:13\n  pure empty( # empty\n              ^^^^^^^ expected `)` after parameters\n\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:1:13\n  pure empty( # empty\n              ^^^^^^^ expected `{` to start block\n\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:2:1\n  ) -> Int { 0 } # after\n  ^ expected expression\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "9cc8a8d62e2883b940f3c8bdfba7598f0cb0a5e589eb1818b5cfecd0e3950047",
+      "after": "pure empty( # empty\n) -> Int { 0 } # after\n",
+      "after_sha": "a2db87a7b2fa45c73ac8c73530e8f5195f85142c07169ff43ef24d14a690785d"
+    },
+    {
+      "case": "pure-empty",
+      "product": "6aa5",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:1:13\n  pure empty( # empty\n              ^^^^^^^ expected parameter name\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:1:13\n  pure empty( # empty\n              ^^^^^^^ expected `)` after parameters\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:1:13\n  pure empty( # empty\n              ^^^^^^^ expected `{` to start block\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:2:1\n  ) -> Int { 0 } # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "396f0de573152b227f5588a1204ede52fa700a7af745cfd39a87587f0a4da7b9",
+      "after": "pure empty( # empty\n) -> Int { 0 } # after\n",
+      "after_sha": "a2db87a7b2fa45c73ac8c73530e8f5195f85142c07169ff43ef24d14a690785d"
+    },
+    {
+      "case": "pure-empty",
+      "product": "6aa5",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:1:13\n  pure empty( # empty\n              ^^^^^^^ expected parameter name\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:1:13\n  pure empty( # empty\n              ^^^^^^^ expected `)` after parameters\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:1:13\n  pure empty( # empty\n              ^^^^^^^ expected `{` to start block\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:2:1\n  ) -> Int { 0 } # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "396f0de573152b227f5588a1204ede52fa700a7af745cfd39a87587f0a4da7b9",
+      "after": "pure empty( # empty\n) -> Int { 0 } # after\n",
+      "after_sha": "a2db87a7b2fa45c73ac8c73530e8f5195f85142c07169ff43ef24d14a690785d"
+    },
+    {
+      "case": "pure-empty",
+      "product": "candidate",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": "pure empty( # empty\n) -> Int { 0 } # after\n",
+      "after_sha": "a2db87a7b2fa45c73ac8c73530e8f5195f85142c07169ff43ef24d14a690785d"
+    },
+    {
+      "case": "pure-empty",
+      "product": "candidate",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "pure empty( # empty\n) -> Int { 0 } # after\n",
+      "after_sha": "a2db87a7b2fa45c73ac8c73530e8f5195f85142c07169ff43ef24d14a690785d"
+    },
+    {
+      "case": "pure-empty",
+      "product": "candidate",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "pure empty( # empty\n) -> Int { 0 } # after\n",
+      "after_sha": "a2db87a7b2fa45c73ac8c73530e8f5195f85142c07169ff43ef24d14a690785d"
+    },
+    {
+      "case": "pure-default",
+      "product": "b293",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": "pure defaulted(a = 1 # last\n) { a } # after\n",
+      "after_sha": "fb319f6ae397a33982cb2cf12600bb3669d9a6a292a09cf8f7684196121553a5"
+    },
+    {
+      "case": "pure-default",
+      "product": "b293",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure defaulted(a = 1 # last\n) { a } # after\n",
+      "after_sha": "fb319f6ae397a33982cb2cf12600bb3669d9a6a292a09cf8f7684196121553a5"
+    },
+    {
+      "case": "pure-default",
+      "product": "b293",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure defaulted(a = 1 # last\n) { a } # after\n",
+      "after_sha": "fb319f6ae397a33982cb2cf12600bb3669d9a6a292a09cf8f7684196121553a5"
+    },
+    {
+      "case": "pure-default",
+      "product": "6aa5",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:1:22\n  pure defaulted(a = 1 # last\n                       ^^^^^^ expected `)` after parameters\n\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:1:22\n  pure defaulted(a = 1 # last\n                       ^^^^^^ expected `{` to start block\n\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:2:1\n  ) { a } # after\n  ^ expected expression\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "403072bd595a24ed234b37289ab5369c596cae027a25fdc9dc2d707e4dd6f342",
+      "after": "pure defaulted(a = 1 # last\n) { a } # after\n",
+      "after_sha": "fb319f6ae397a33982cb2cf12600bb3669d9a6a292a09cf8f7684196121553a5"
+    },
+    {
+      "case": "pure-default",
+      "product": "6aa5",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:1:22\n  pure defaulted(a = 1 # last\n                       ^^^^^^ expected `)` after parameters\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:1:22\n  pure defaulted(a = 1 # last\n                       ^^^^^^ expected `{` to start block\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:2:1\n  ) { a } # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "62971488a02dbc7f5a60ff19f02ad55ae687e5bba9cacde2f4f90973ead7abed",
+      "after": "pure defaulted(a = 1 # last\n) { a } # after\n",
+      "after_sha": "fb319f6ae397a33982cb2cf12600bb3669d9a6a292a09cf8f7684196121553a5"
+    },
+    {
+      "case": "pure-default",
+      "product": "6aa5",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:1:22\n  pure defaulted(a = 1 # last\n                       ^^^^^^ expected `)` after parameters\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:1:22\n  pure defaulted(a = 1 # last\n                       ^^^^^^ expected `{` to start block\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:2:1\n  ) { a } # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "62971488a02dbc7f5a60ff19f02ad55ae687e5bba9cacde2f4f90973ead7abed",
+      "after": "pure defaulted(a = 1 # last\n) { a } # after\n",
+      "after_sha": "fb319f6ae397a33982cb2cf12600bb3669d9a6a292a09cf8f7684196121553a5"
+    },
+    {
+      "case": "pure-default",
+      "product": "candidate",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": "pure defaulted(a = 1 # last\n) { a } # after\n",
+      "after_sha": "fb319f6ae397a33982cb2cf12600bb3669d9a6a292a09cf8f7684196121553a5"
+    },
+    {
+      "case": "pure-default",
+      "product": "candidate",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "pure defaulted(a = 1 # last\n) { a } # after\n",
+      "after_sha": "fb319f6ae397a33982cb2cf12600bb3669d9a6a292a09cf8f7684196121553a5"
+    },
+    {
+      "case": "pure-default",
+      "product": "candidate",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "pure defaulted(a = 1 # last\n) { a } # after\n",
+      "after_sha": "fb319f6ae397a33982cb2cf12600bb3669d9a6a292a09cf8f7684196121553a5"
+    },
+    {
+      "case": "stream-comment",
+      "product": "b293",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26",
+      "after": "stream items(\n  # count\n  value: Int,\n) -> Stream[Int] { yield value } # after\n",
+      "after_sha": "703ccd07b9ed138526057748ef84a61146038bb05f671931ce87668a1f68dab0"
+    },
+    {
+      "case": "stream-comment",
+      "product": "b293",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "stream items(\n  # count\n  value: Int,\n) -> Stream[Int] { yield value } # after\n",
+      "after_sha": "703ccd07b9ed138526057748ef84a61146038bb05f671931ce87668a1f68dab0"
+    },
+    {
+      "case": "stream-comment",
+      "product": "b293",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "stream items(\n  # count\n  value: Int,\n) -> Stream[Int] { yield value } # after\n",
+      "after_sha": "703ccd07b9ed138526057748ef84a61146038bb05f671931ce87668a1f68dab0"
+    },
+    {
+      "case": "stream-comment",
+      "product": "6aa5",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:2:3\n    # count\n    ^^^^^^^ expected parameter name\n\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:2:3\n    # count\n    ^^^^^^^ expected `)` after parameters\n\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:2:3\n    # count\n    ^^^^^^^ expected `{` to start block\n\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:4:1\n  ) -> Stream[Int] { yield value } # after\n  ^ expected expression\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "93f89959d3f39c241e60178998c946a198b1e2951b57fd3618d5205aff879e51",
+      "after": "stream items(\n  # count\n  value: Int,\n) -> Stream[Int] { yield value } # after\n",
+      "after_sha": "703ccd07b9ed138526057748ef84a61146038bb05f671931ce87668a1f68dab0"
+    },
+    {
+      "case": "stream-comment",
+      "product": "6aa5",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:2:3\n    # count\n    ^^^^^^^ expected parameter name\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:2:3\n    # count\n    ^^^^^^^ expected `)` after parameters\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:2:3\n    # count\n    ^^^^^^^ expected `{` to start block\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:4:1\n  ) -> Stream[Int] { yield value } # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "50eb0c071089682183a765bba25330c19f1e397174a7f59b50539f3465a75be7",
+      "after": "stream items(\n  # count\n  value: Int,\n) -> Stream[Int] { yield value } # after\n",
+      "after_sha": "703ccd07b9ed138526057748ef84a61146038bb05f671931ce87668a1f68dab0"
+    },
+    {
+      "case": "stream-comment",
+      "product": "6aa5",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:2:3\n    # count\n    ^^^^^^^ expected parameter name\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:2:3\n    # count\n    ^^^^^^^ expected `)` after parameters\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:2:3\n    # count\n    ^^^^^^^ expected `{` to start block\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:4:1\n  ) -> Stream[Int] { yield value } # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "50eb0c071089682183a765bba25330c19f1e397174a7f59b50539f3465a75be7",
+      "after": "stream items(\n  # count\n  value: Int,\n) -> Stream[Int] { yield value } # after\n",
+      "after_sha": "703ccd07b9ed138526057748ef84a61146038bb05f671931ce87668a1f68dab0"
+    },
+    {
+      "case": "stream-comment",
+      "product": "candidate",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": "stream items(\n  # count\n  value: Int,\n) -> Stream[Int] { yield value } # after\n",
+      "after_sha": "703ccd07b9ed138526057748ef84a61146038bb05f671931ce87668a1f68dab0"
+    },
+    {
+      "case": "stream-comment",
+      "product": "candidate",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "stream items(\n  # count\n  value: Int,\n) -> Stream[Int] { yield value } # after\n",
+      "after_sha": "703ccd07b9ed138526057748ef84a61146038bb05f671931ce87668a1f68dab0"
+    },
+    {
+      "case": "stream-comment",
+      "product": "candidate",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "stream items(\n  # count\n  value: Int,\n) -> Stream[Int] { yield value } # after\n",
+      "after_sha": "703ccd07b9ed138526057748ef84a61146038bb05f671931ce87668a1f68dab0"
+    },
+    {
+      "case": "cli-comment",
+      "product": "b293",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26",
+      "after": "cli main(\n  # label\n  value: Str,\n) { print $value } # after\n",
+      "after_sha": "3d9c2c001dac85c398f8fce8ca56a8416281e6e5cf7aa0ef746d813f29646552"
+    },
+    {
+      "case": "cli-comment",
+      "product": "b293",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "cli main(\n  # label\n  value: Str,\n) { print $value } # after\n",
+      "after_sha": "3d9c2c001dac85c398f8fce8ca56a8416281e6e5cf7aa0ef746d813f29646552"
+    },
+    {
+      "case": "cli-comment",
+      "product": "b293",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "cli main(\n  # label\n  value: Str,\n) { print $value } # after\n",
+      "after_sha": "3d9c2c001dac85c398f8fce8ca56a8416281e6e5cf7aa0ef746d813f29646552"
+    },
+    {
+      "case": "cli-comment",
+      "product": "6aa5",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected parameter name\n\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `)` after parameters\n\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `{` to start block\n\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:4:1\n  ) { print $value } # after\n  ^ expected expression\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "ba988559c92f297d91c16dfcdcab3d33e907047072b353d14b41cf468a81c722",
+      "after": "cli main(\n  # label\n  value: Str,\n) { print $value } # after\n",
+      "after_sha": "3d9c2c001dac85c398f8fce8ca56a8416281e6e5cf7aa0ef746d813f29646552"
+    },
+    {
+      "case": "cli-comment",
+      "product": "6aa5",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected parameter name\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `)` after parameters\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `{` to start block\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:4:1\n  ) { print $value } # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b9cc3f0f66ebccace4a60ce37c73a8577ef1de857740161fd20de92d3756fce9",
+      "after": "cli main(\n  # label\n  value: Str,\n) { print $value } # after\n",
+      "after_sha": "3d9c2c001dac85c398f8fce8ca56a8416281e6e5cf7aa0ef746d813f29646552"
+    },
+    {
+      "case": "cli-comment",
+      "product": "6aa5",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected parameter name\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `)` after parameters\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `{` to start block\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:4:1\n  ) { print $value } # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b9cc3f0f66ebccace4a60ce37c73a8577ef1de857740161fd20de92d3756fce9",
+      "after": "cli main(\n  # label\n  value: Str,\n) { print $value } # after\n",
+      "after_sha": "3d9c2c001dac85c398f8fce8ca56a8416281e6e5cf7aa0ef746d813f29646552"
+    },
+    {
+      "case": "cli-comment",
+      "product": "candidate",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": "cli main(\n  # label\n  value: Str,\n) { print $value } # after\n",
+      "after_sha": "3d9c2c001dac85c398f8fce8ca56a8416281e6e5cf7aa0ef746d813f29646552"
+    },
+    {
+      "case": "cli-comment",
+      "product": "candidate",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "cli main(\n  # label\n  value: Str,\n) { print $value } # after\n",
+      "after_sha": "3d9c2c001dac85c398f8fce8ca56a8416281e6e5cf7aa0ef746d813f29646552"
+    },
+    {
+      "case": "cli-comment",
+      "product": "candidate",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "cli main(\n  # label\n  value: Str,\n) { print $value } # after\n",
+      "after_sha": "3d9c2c001dac85c398f8fce8ca56a8416281e6e5cf7aa0ef746d813f29646552"
+    },
+    {
+      "case": "callable-alias",
+      "product": "b293",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "810b2f5b44b8dc962558c3494ba494402f429e02a49c140cdec094aea15af8b1",
+      "after": "type Render = pure(\n  # label\n  value: Str,\n) -> Str # after\n",
+      "after_sha": "5a4104c7f9b48bc3013fc6b1f3bf01ced9f1092d55bc0386d31137ae969b6764"
+    },
+    {
+      "case": "callable-alias",
+      "product": "b293",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "type Render = pure(\n  # label\n  value: Str,\n) -> Str # after\n",
+      "after_sha": "5a4104c7f9b48bc3013fc6b1f3bf01ced9f1092d55bc0386d31137ae969b6764"
+    },
+    {
+      "case": "callable-alias",
+      "product": "b293",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "type Render = pure(\n  # label\n  value: Str,\n) -> Str # after\n",
+      "after_sha": "5a4104c7f9b48bc3013fc6b1f3bf01ced9f1092d55bc0386d31137ae969b6764"
+    },
+    {
+      "case": "callable-alias",
+      "product": "6aa5",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected parameter name\n\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `)` after parameters\n\nerr[parse.expected-token]: expected `->` and a return type in a callable type\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `->` and a return type in a callable type\n\nerr[parse.expected-ident]: expected type name\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected type name\n\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:4:1\n  ) -> Str # after\n  ^ expected expression\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "ac545e75c150a7633470a75c472a87da37bc234799f9570b509f521bbbbee21e",
+      "after": "type Render = pure(\n  # label\n  value: Str,\n) -> Str # after\n",
+      "after_sha": "5a4104c7f9b48bc3013fc6b1f3bf01ced9f1092d55bc0386d31137ae969b6764"
+    },
+    {
+      "case": "callable-alias",
+      "product": "6aa5",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected parameter name\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `)` after parameters\nerr[parse.expected-token]: expected `->` and a return type in a callable type\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `->` and a return type in a callable type\nerr[parse.expected-ident]: expected type name\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected type name\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:4:1\n  ) -> Str # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "4cb9a7e29d7c13ef7237ba0172abc732dc988e686046b63117a094aa6196a404",
+      "after": "type Render = pure(\n  # label\n  value: Str,\n) -> Str # after\n",
+      "after_sha": "5a4104c7f9b48bc3013fc6b1f3bf01ced9f1092d55bc0386d31137ae969b6764"
+    },
+    {
+      "case": "callable-alias",
+      "product": "6aa5",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected parameter name\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `)` after parameters\nerr[parse.expected-token]: expected `->` and a return type in a callable type\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `->` and a return type in a callable type\nerr[parse.expected-ident]: expected type name\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected type name\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:4:1\n  ) -> Str # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "4cb9a7e29d7c13ef7237ba0172abc732dc988e686046b63117a094aa6196a404",
+      "after": "type Render = pure(\n  # label\n  value: Str,\n) -> Str # after\n",
+      "after_sha": "5a4104c7f9b48bc3013fc6b1f3bf01ced9f1092d55bc0386d31137ae969b6764"
+    },
+    {
+      "case": "callable-alias",
+      "product": "candidate",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": "type Render = pure(\n  # label\n  value: Str,\n) -> Str # after\n",
+      "after_sha": "5a4104c7f9b48bc3013fc6b1f3bf01ced9f1092d55bc0386d31137ae969b6764"
+    },
+    {
+      "case": "callable-alias",
+      "product": "candidate",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "type Render = pure(\n  # label\n  value: Str,\n) -> Str # after\n",
+      "after_sha": "5a4104c7f9b48bc3013fc6b1f3bf01ced9f1092d55bc0386d31137ae969b6764"
+    },
+    {
+      "case": "callable-alias",
+      "product": "candidate",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "type Render = pure(\n  # label\n  value: Str,\n) -> Str # after\n",
+      "after_sha": "5a4104c7f9b48bc3013fc6b1f3bf01ced9f1092d55bc0386d31137ae969b6764"
+    },
+    {
+      "case": "module-callable",
+      "product": "b293",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": "type Plugin = module {\n  export pure render(\n    # label\n    value: Str,\n  ) -> Str\n} # after\n",
+      "after_sha": "df079c1144b69de2b7a1994a82705bc8a2fb9af3c275d76c85e0dc53ba3f84f2"
+    },
+    {
+      "case": "module-callable",
+      "product": "b293",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "type Plugin = module {\n  export pure render(\n    # label\n    value: Str,\n  ) -> Str\n} # after\n",
+      "after_sha": "df079c1144b69de2b7a1994a82705bc8a2fb9af3c275d76c85e0dc53ba3f84f2"
+    },
+    {
+      "case": "module-callable",
+      "product": "b293",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "type Plugin = module {\n  export pure render(\n    # label\n    value: Str,\n  ) -> Str\n} # after\n",
+      "after_sha": "df079c1144b69de2b7a1994a82705bc8a2fb9af3c275d76c85e0dc53ba3f84f2"
+    },
+    {
+      "case": "module-callable",
+      "product": "6aa5",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:3:5\n      # label\n      ^^^^^^^ expected parameter name\n\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:3:5\n      # label\n      ^^^^^^^ expected `)` after parameters\n\nerr[parse.expected-token]: expected `->` after pure function parameters\n  fixture.xsh:3:5\n      # label\n      ^^^^^^^ expected `->` after pure function parameters\n\nerr[parse.expected-ident]: expected type name\n  fixture.xsh:3:5\n      # label\n      ^^^^^^^ expected type name\n\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:5:3\n    ) -> Str\n    ^ expected expression\n\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:6:1\n  } # after\n  ^ expected expression\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "437819ceb797df681a76185bc2669ea4900246e60f9141375518142217ee1b03",
+      "after": "type Plugin = module {\n  export pure render(\n    # label\n    value: Str,\n  ) -> Str\n} # after\n",
+      "after_sha": "df079c1144b69de2b7a1994a82705bc8a2fb9af3c275d76c85e0dc53ba3f84f2"
+    },
+    {
+      "case": "module-callable",
+      "product": "6aa5",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:3:5\n      # label\n      ^^^^^^^ expected parameter name\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:3:5\n      # label\n      ^^^^^^^ expected `)` after parameters\nerr[parse.expected-token]: expected `->` after pure function parameters\n  fixture.xsh:3:5\n      # label\n      ^^^^^^^ expected `->` after pure function parameters\nerr[parse.expected-ident]: expected type name\n  fixture.xsh:3:5\n      # label\n      ^^^^^^^ expected type name\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:5:3\n    ) -> Str\n    ^ expected expression\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:6:1\n  } # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1caf1d5c6143a2d8e47049227bee3d7c2a85b0c0028be19e93815b8334b6ad4f",
+      "after": "type Plugin = module {\n  export pure render(\n    # label\n    value: Str,\n  ) -> Str\n} # after\n",
+      "after_sha": "df079c1144b69de2b7a1994a82705bc8a2fb9af3c275d76c85e0dc53ba3f84f2"
+    },
+    {
+      "case": "module-callable",
+      "product": "6aa5",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:3:5\n      # label\n      ^^^^^^^ expected parameter name\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:3:5\n      # label\n      ^^^^^^^ expected `)` after parameters\nerr[parse.expected-token]: expected `->` after pure function parameters\n  fixture.xsh:3:5\n      # label\n      ^^^^^^^ expected `->` after pure function parameters\nerr[parse.expected-ident]: expected type name\n  fixture.xsh:3:5\n      # label\n      ^^^^^^^ expected type name\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:5:3\n    ) -> Str\n    ^ expected expression\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:6:1\n  } # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1caf1d5c6143a2d8e47049227bee3d7c2a85b0c0028be19e93815b8334b6ad4f",
+      "after": "type Plugin = module {\n  export pure render(\n    # label\n    value: Str,\n  ) -> Str\n} # after\n",
+      "after_sha": "df079c1144b69de2b7a1994a82705bc8a2fb9af3c275d76c85e0dc53ba3f84f2"
+    },
+    {
+      "case": "module-callable",
+      "product": "candidate",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": "type Plugin = module {\n  export pure render(\n    # label\n    value: Str,\n  ) -> Str\n} # after\n",
+      "after_sha": "df079c1144b69de2b7a1994a82705bc8a2fb9af3c275d76c85e0dc53ba3f84f2"
+    },
+    {
+      "case": "module-callable",
+      "product": "candidate",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "type Plugin = module {\n  export pure render(\n    # label\n    value: Str,\n  ) -> Str\n} # after\n",
+      "after_sha": "df079c1144b69de2b7a1994a82705bc8a2fb9af3c275d76c85e0dc53ba3f84f2"
+    },
+    {
+      "case": "module-callable",
+      "product": "candidate",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "type Plugin = module {\n  export pure render(\n    # label\n    value: Str,\n  ) -> Str\n} # after\n",
+      "after_sha": "df079c1144b69de2b7a1994a82705bc8a2fb9af3c275d76c85e0dc53ba3f84f2"
+    },
+    {
+      "case": "nested-callable",
+      "product": "b293",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26",
+      "after": "pure invoke(f: pure(\n  # label\n  value: Int,\n) -> Int) -> Int { f(1) } # after\n",
+      "after_sha": "f170f3da50106f3cac4c68c82ca22c03f926d2f2043172579b4e16f7d7a452b1"
+    },
+    {
+      "case": "nested-callable",
+      "product": "b293",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure invoke(f: pure(\n  # label\n  value: Int,\n) -> Int) -> Int { f(1) } # after\n",
+      "after_sha": "f170f3da50106f3cac4c68c82ca22c03f926d2f2043172579b4e16f7d7a452b1"
+    },
+    {
+      "case": "nested-callable",
+      "product": "b293",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure invoke(f: pure(\n  # label\n  value: Int,\n) -> Int) -> Int { f(1) } # after\n",
+      "after_sha": "f170f3da50106f3cac4c68c82ca22c03f926d2f2043172579b4e16f7d7a452b1"
+    },
+    {
+      "case": "nested-callable",
+      "product": "6aa5",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected parameter name\n\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `)` after parameters\n\nerr[parse.expected-token]: expected `->` and a return type in a callable type\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `->` and a return type in a callable type\n\nerr[parse.expected-ident]: expected type name\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected type name\n\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `{` to start block\n\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:4:1\n  ) -> Int) -> Int { f(1) } # after\n  ^ expected expression\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "50a74e1200982334030ef5c77fa1fec08a9a13cb1dcdceb8830b76a2378066f9",
+      "after": "pure invoke(f: pure(\n  # label\n  value: Int,\n) -> Int) -> Int { f(1) } # after\n",
+      "after_sha": "f170f3da50106f3cac4c68c82ca22c03f926d2f2043172579b4e16f7d7a452b1"
+    },
+    {
+      "case": "nested-callable",
+      "product": "6aa5",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected parameter name\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `)` after parameters\nerr[parse.expected-token]: expected `->` and a return type in a callable type\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `->` and a return type in a callable type\nerr[parse.expected-ident]: expected type name\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected type name\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `{` to start block\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:4:1\n  ) -> Int) -> Int { f(1) } # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "5d2766c2892a3955365945034d8ad659b0511480ea2e204206458cdd6ecea5d4",
+      "after": "pure invoke(f: pure(\n  # label\n  value: Int,\n) -> Int) -> Int { f(1) } # after\n",
+      "after_sha": "f170f3da50106f3cac4c68c82ca22c03f926d2f2043172579b4e16f7d7a452b1"
+    },
+    {
+      "case": "nested-callable",
+      "product": "6aa5",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-ident]: expected parameter name\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected parameter name\nerr[parse.expected-token]: expected `)` after parameters\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `)` after parameters\nerr[parse.expected-token]: expected `->` and a return type in a callable type\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `->` and a return type in a callable type\nerr[parse.expected-ident]: expected type name\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected type name\nerr[parse.expected-token]: expected `{` to start block\n  fixture.xsh:2:3\n    # label\n    ^^^^^^^ expected `{` to start block\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:4:1\n  ) -> Int) -> Int { f(1) } # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "5d2766c2892a3955365945034d8ad659b0511480ea2e204206458cdd6ecea5d4",
+      "after": "pure invoke(f: pure(\n  # label\n  value: Int,\n) -> Int) -> Int { f(1) } # after\n",
+      "after_sha": "f170f3da50106f3cac4c68c82ca22c03f926d2f2043172579b4e16f7d7a452b1"
+    },
+    {
+      "case": "nested-callable",
+      "product": "candidate",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": "pure invoke(f: pure(\n  # label\n  value: Int,\n) -> Int) -> Int { f(1) } # after\n",
+      "after_sha": "f170f3da50106f3cac4c68c82ca22c03f926d2f2043172579b4e16f7d7a452b1"
+    },
+    {
+      "case": "nested-callable",
+      "product": "candidate",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "pure invoke(f: pure(\n  # label\n  value: Int,\n) -> Int) -> Int { f(1) } # after\n",
+      "after_sha": "f170f3da50106f3cac4c68c82ca22c03f926d2f2043172579b4e16f7d7a452b1"
+    },
+    {
+      "case": "nested-callable",
+      "product": "candidate",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "pure invoke(f: pure(\n  # label\n  value: Int,\n) -> Int) -> Int { f(1) } # after\n",
+      "after_sha": "f170f3da50106f3cac4c68c82ca22c03f926d2f2043172579b4e16f7d7a452b1"
+    },
+    {
+      "case": "record-trailing-space",
+      "product": "b293",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26",
+      "after": "type Host = {\n  # inside\n  name: Str,\n}    # after\n",
+      "after_sha": "84ee9812375a227ec8b6f71c97f9e97e0bcfe13c0842a8fa5ac2c6c38ba217a2"
+    },
+    {
+      "case": "record-trailing-space",
+      "product": "b293",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "type Host = {\n  # inside\n  name: Str,\n} # after\n",
+      "after_sha": "a3904000474e604afab953cd8a19f78e13b87753cb63c98f4768b282700382fd"
+    },
+    {
+      "case": "record-trailing-space",
+      "product": "b293",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "type Host = {\n  # inside\n  name: Str,\n} # after\n",
+      "after_sha": "a3904000474e604afab953cd8a19f78e13b87753cb63c98f4768b282700382fd"
+    },
+    {
+      "case": "record-trailing-space",
+      "product": "6aa5",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-label]: expected schema field label\n  fixture.xsh:2:3\n    # inside\n    ^^^^^^^^ expected schema field label\n\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:4:1\n  }    # after\n  ^ expected expression\nxsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "db891886e119e4f96f49842dc2fb36c3eed66e2c9e4101c3f185dacad94bfb98",
+      "after": "type Host = {\n  # inside\n  name: Str,\n}    # after\n",
+      "after_sha": "84ee9812375a227ec8b6f71c97f9e97e0bcfe13c0842a8fa5ac2c6c38ba217a2"
+    },
+    {
+      "case": "record-trailing-space",
+      "product": "6aa5",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-label]: expected schema field label\n  fixture.xsh:2:3\n    # inside\n    ^^^^^^^^ expected schema field label\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:4:1\n  }    # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "8a264983a8d0f210b7610c692c3614d1c9189a5ccb1bc0cfb20cf023683fbe5f",
+      "after": "type Host = {\n  # inside\n  name: Str,\n}    # after\n",
+      "after_sha": "84ee9812375a227ec8b6f71c97f9e97e0bcfe13c0842a8fa5ac2c6c38ba217a2"
+    },
+    {
+      "case": "record-trailing-space",
+      "product": "6aa5",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[parse.expected-label]: expected schema field label\n  fixture.xsh:2:3\n    # inside\n    ^^^^^^^^ expected schema field label\nerr[parse.expected-expression]: expected expression\n  fixture.xsh:4:1\n  }    # after\n  ^ expected expression\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "8a264983a8d0f210b7610c692c3614d1c9189a5ccb1bc0cfb20cf023683fbe5f",
+      "after": "type Host = {\n  # inside\n  name: Str,\n}    # after\n",
+      "after_sha": "84ee9812375a227ec8b6f71c97f9e97e0bcfe13c0842a8fa5ac2c6c38ba217a2"
+    },
+    {
+      "case": "record-trailing-space",
+      "product": "candidate",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "97b597ff5682b616ba2350db8e11ad0eb29bef8de96a301bc4e5c9e15f2777b2",
+      "after": "type Host = {\n  # inside\n  name: Str,\n}    # after\n",
+      "after_sha": "84ee9812375a227ec8b6f71c97f9e97e0bcfe13c0842a8fa5ac2c6c38ba217a2"
+    },
+    {
+      "case": "record-trailing-space",
+      "product": "candidate",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "type Host = {\n  # inside\n  name: Str,\n}    # after\n",
+      "after_sha": "84ee9812375a227ec8b6f71c97f9e97e0bcfe13c0842a8fa5ac2c6c38ba217a2"
+    },
+    {
+      "case": "record-trailing-space",
+      "product": "candidate",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: formatting this syntax is not supported by zxsh yet\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "b547920db25c0643b3d1637e12a72f6d4e78246535c88ac85330ef9814ba32a5",
+      "after": "type Host = {\n  # inside\n  name: Str,\n}    # after\n",
+      "after_sha": "84ee9812375a227ec8b6f71c97f9e97e0bcfe13c0842a8fa5ac2c6c38ba217a2"
+    },
+    {
+      "case": "module-contract",
+      "product": "b293",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.08s (thread time by stage: discover 0.00s, load 0.01s, check 0.04s, lower 0.02s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "4b00b7eaa14b7e0f08f9d47423ddb996fc169181c5ab3a42e059e9ef074e214b",
+      "after": "type Plugin = module {\n  export let name: Str\n  export optional let description: Str\n  export proc execute(root: Path) [fs, error] -> Result[Unit, Error]\n  export pure label(name: Str) -> Str\n}\n\nlet plugin: Module[Plugin] = module.load(p\"plugin.xsh\")?.require(Plugin)?\n",
+      "after_sha": "9e132a65bb5510002de577a37147aab489d8dae99f587a605d274b0f0e9876cc"
+    },
+    {
+      "case": "module-contract",
+      "product": "b293",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "type Plugin = module {\n  export let name: Str\n  export optional let description: Str\n  export proc execute(root: Path) [fs, error] -> Result[Unit, Error]\n  export pure label(name: Str) -> Str\n}\n\nlet plugin: Module[Plugin] = module.load(p\"plugin.xsh\")?.require(Plugin)?\n",
+      "after_sha": "9e132a65bb5510002de577a37147aab489d8dae99f587a605d274b0f0e9876cc"
+    },
+    {
+      "case": "module-contract",
+      "product": "b293",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "type Plugin = module {\n  export let name: Str\n  export optional let description: Str\n  export proc execute(root: Path) [fs, error] -> Result[Unit, Error]\n  export pure label(name: Str) -> Str\n}\n\nlet plugin: Module[Plugin] = module.load(p\"plugin.xsh\")?.require(Plugin)?\n",
+      "after_sha": "9e132a65bb5510002de577a37147aab489d8dae99f587a605d274b0f0e9876cc"
+    },
+    {
+      "case": "module-contract",
+      "product": "6aa5",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.06s (thread time by stage: discover 0.00s, load 0.01s, check 0.03s, lower 0.02s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "093fc7d1466116edd41c3bb97cf51b7ec67f8e05e066a247a29490c4d983b952",
+      "after": "type Plugin = module {\n  export let name: Str\n  export optional let description: Str\n  export proc execute(root: Path) [fs, error] -> Result[Unit, Error]\n  export pure label(name: Str) -> Str\n}\n\nlet plugin: Module[Plugin] = module.load(p\"plugin.xsh\")?.require(Plugin)?\n",
+      "after_sha": "9e132a65bb5510002de577a37147aab489d8dae99f587a605d274b0f0e9876cc"
+    },
+    {
+      "case": "module-contract",
+      "product": "6aa5",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "type Plugin = module {\n  export let name: Str\n  export optional let description: Str\n  export proc execute(root: Path) [fs, error] -> Result[Unit, Error]\n  export pure label(name: Str) -> Str\n}\n\nlet plugin: Module[Plugin] = module.load(p\"plugin.xsh\")?.require(Plugin)?\n",
+      "after_sha": "9e132a65bb5510002de577a37147aab489d8dae99f587a605d274b0f0e9876cc"
+    },
+    {
+      "case": "module-contract",
+      "product": "6aa5",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "type Plugin = module {\n  export let name: Str\n  export optional let description: Str\n  export proc execute(root: Path) [fs, error] -> Result[Unit, Error]\n  export pure label(name: Str) -> Str\n}\n\nlet plugin: Module[Plugin] = module.load(p\"plugin.xsh\")?.require(Plugin)?\n",
+      "after_sha": "9e132a65bb5510002de577a37147aab489d8dae99f587a605d274b0f0e9876cc"
+    },
+    {
+      "case": "module-contract",
+      "product": "candidate",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this type is not supported by zxsh yet\n  fixture.xsh:8:13\n  let plugin: Module[Plugin] = module.load(p\"plugin.xsh\")?.require(Plugin)?\n              ^^^^^^^^^^^^^^ unsupported\nxsht check: 1 file in 0.04s (thread time by stage: discover 0.00s, load 0.00s, check 0.03s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "234bfc604e98e9151484786aefcac42e48bc1bc31d4e8357a0a9c693a4ee65ef",
+      "after": "type Plugin = module {\n  export let name: Str\n  export optional let description: Str\n  export proc execute(root: Path) [fs, error] -> Result[Unit, Error]\n  export pure label(name: Str) -> Str\n}\n\nlet plugin: Module[Plugin] = module.load(p\"plugin.xsh\")?.require(Plugin)?\n",
+      "after_sha": "9e132a65bb5510002de577a37147aab489d8dae99f587a605d274b0f0e9876cc"
+    },
+    {
+      "case": "module-contract",
+      "product": "candidate",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this type is not supported by zxsh yet\n  fixture.xsh:8:13\n  let plugin: Module[Plugin] = module.load(p\"plugin.xsh\")?.require(Plugin)?\n              ^^^^^^^^^^^^^^ unsupported\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "a231a3b2cf9df08dee69e37b21fd28af10f3c71c6da77ad36581afa82526f430",
+      "after": "type Plugin = module {\n  export let name: Str\n  export optional let description: Str\n  export proc execute(root: Path) [fs, error] -> Result[Unit, Error]\n  export pure label(name: Str) -> Str\n}\n\nlet plugin: Module[Plugin] = module.load(p\"plugin.xsh\")?.require(Plugin)?\n",
+      "after_sha": "9e132a65bb5510002de577a37147aab489d8dae99f587a605d274b0f0e9876cc"
+    },
+    {
+      "case": "module-contract",
+      "product": "candidate",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: this type is not supported by zxsh yet\n  fixture.xsh:8:13\n  let plugin: Module[Plugin] = module.load(p\"plugin.xsh\")?.require(Plugin)?\n              ^^^^^^^^^^^^^^ unsupported\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "a231a3b2cf9df08dee69e37b21fd28af10f3c71c6da77ad36581afa82526f430",
+      "after": "type Plugin = module {\n  export let name: Str\n  export optional let description: Str\n  export proc execute(root: Path) [fs, error] -> Result[Unit, Error]\n  export pure label(name: Str) -> Str\n}\n\nlet plugin: Module[Plugin] = module.load(p\"plugin.xsh\")?.require(Plugin)?\n",
+      "after_sha": "9e132a65bb5510002de577a37147aab489d8dae99f587a605d274b0f0e9876cc"
+    },
+    {
+      "case": "wire-enum",
+      "product": "b293",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.02s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "29747fa6385af26a85fef38e0da24392b4dc931eba0e902a71824f7ccb41705e",
+      "after": "const prefix = \"rea\"\nenum State: Str {\n  # External spelling stays stable.\n  Ready = prefix + \"dy\",\n  Empty = \"\",\n}\n",
+      "after_sha": "8aaefbfd1c78fba8e571bcb1aa896f127df975aa2fdfba8cd073732548846e64"
+    },
+    {
+      "case": "wire-enum",
+      "product": "b293",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "const prefix = \"rea\"\n\nenum State: Str {\n  # External spelling stays stable.\n  Ready = prefix + \"dy\",\n  Empty = \"\",\n}\n",
+      "after_sha": "52650c47206a73f54fdf0352ca4c08c0b7b30fbb13a8b5d1c385857ad9cac959"
+    },
+    {
+      "case": "wire-enum",
+      "product": "b293",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "const prefix = \"rea\"\n\nenum State: Str {\n  # External spelling stays stable.\n  Ready = prefix + \"dy\",\n  Empty = \"\",\n}\n",
+      "after_sha": "52650c47206a73f54fdf0352ca4c08c0b7b30fbb13a8b5d1c385857ad9cac959"
+    },
+    {
+      "case": "wire-enum",
+      "product": "6aa5",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "864ef25a016654ddf7dc2351a0d361346a082c69f5b117489531bdba009986dc",
+      "after": "const prefix = \"rea\"\nenum State: Str {\n  # External spelling stays stable.\n  Ready = prefix + \"dy\",\n  Empty = \"\",\n}\n",
+      "after_sha": "8aaefbfd1c78fba8e571bcb1aa896f127df975aa2fdfba8cd073732548846e64"
+    },
+    {
+      "case": "wire-enum",
+      "product": "6aa5",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "const prefix = \"rea\"\n\nenum State: Str {\n  # External spelling stays stable.\n  Ready = prefix + \"dy\",\n  Empty = \"\",\n}\n",
+      "after_sha": "52650c47206a73f54fdf0352ca4c08c0b7b30fbb13a8b5d1c385857ad9cac959"
+    },
+    {
+      "case": "wire-enum",
+      "product": "6aa5",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "const prefix = \"rea\"\n\nenum State: Str {\n  # External spelling stays stable.\n  Ready = prefix + \"dy\",\n  Empty = \"\",\n}\n",
+      "after_sha": "52650c47206a73f54fdf0352ca4c08c0b7b30fbb13a8b5d1c385857ad9cac959"
+    },
+    {
+      "case": "wire-enum",
+      "product": "candidate",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: a non-literal enum wire string is not supported by zxsh yet\n  fixture.xsh:4:11\n    Ready = prefix + \"dy\",\n            ^^^^^^^^^^^^^ unsupported\nxsht check: 1 file in 0.00s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "1d0195b7d3906b02ccea22f4e5c2d4f5af790227e6f1716e8ea088d769c355eb",
+      "after": "const prefix = \"rea\"\nenum State: Str {\n  # External spelling stays stable.\n  Ready = prefix + \"dy\",\n  Empty = \"\",\n}\n",
+      "after_sha": "8aaefbfd1c78fba8e571bcb1aa896f127df975aa2fdfba8cd073732548846e64"
+    },
+    {
+      "case": "wire-enum",
+      "product": "candidate",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: a non-literal enum wire string is not supported by zxsh yet\n  fixture.xsh:4:11\n    Ready = prefix + \"dy\",\n            ^^^^^^^^^^^^^ unsupported\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "420728df601fd46d492bd4d2dc4ac2425e4b50dfe7daa7bb1762598f254fdc41",
+      "after": "const prefix = \"rea\"\nenum State: Str {\n  # External spelling stays stable.\n  Ready = prefix + \"dy\",\n  Empty = \"\",\n}\n",
+      "after_sha": "8aaefbfd1c78fba8e571bcb1aa896f127df975aa2fdfba8cd073732548846e64"
+    },
+    {
+      "case": "wire-enum",
+      "product": "candidate",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 2,
+      "stdout": "",
+      "stderr": "err[zxsh.unsupported]: a non-literal enum wire string is not supported by zxsh yet\n  fixture.xsh:4:11\n    Ready = prefix + \"dy\",\n            ^^^^^^^^^^^^^ unsupported\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "420728df601fd46d492bd4d2dc4ac2425e4b50dfe7daa7bb1762598f254fdc41",
+      "after": "const prefix = \"rea\"\nenum State: Str {\n  # External spelling stays stable.\n  Ready = prefix + \"dy\",\n  Empty = \"\",\n}\n",
+      "after_sha": "8aaefbfd1c78fba8e571bcb1aa896f127df975aa2fdfba8cd073732548846e64"
+    },
+    {
+      "case": "body-comments",
+      "product": "b293",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26",
+      "after": "pure add(a: Int,b: Int) -> Int {\n  # keep body comment\n  a+b\n}\n",
+      "after_sha": "bfa9a28653c41207926d5f2366439e2cd4377597afbf89c7dd40c834febde84c"
+    },
+    {
+      "case": "body-comments",
+      "product": "b293",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure add(a: Int, b: Int) -> Int {\n  # keep body comment\n  a + b\n}\n",
+      "after_sha": "67c410435a27a3db6421c19f6165cdcd22b0ec98243f383046e6e03df2a28886"
+    },
+    {
+      "case": "body-comments",
+      "product": "b293",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure add(a: Int, b: Int) -> Int {\n  # keep body comment\n  a + b\n}\n",
+      "after_sha": "67c410435a27a3db6421c19f6165cdcd22b0ec98243f383046e6e03df2a28886"
+    },
+    {
+      "case": "body-comments",
+      "product": "6aa5",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "6800f95d22e977f2cbc5bb07ca25fb42221740d1bf10ba8394e16307368a7d26",
+      "after": "pure add(a: Int,b: Int) -> Int {\n  # keep body comment\n  a+b\n}\n",
+      "after_sha": "bfa9a28653c41207926d5f2366439e2cd4377597afbf89c7dd40c834febde84c"
+    },
+    {
+      "case": "body-comments",
+      "product": "6aa5",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure add(a: Int, b: Int) -> Int {\n  # keep body comment\n  a + b\n}\n",
+      "after_sha": "67c410435a27a3db6421c19f6165cdcd22b0ec98243f383046e6e03df2a28886"
+    },
+    {
+      "case": "body-comments",
+      "product": "6aa5",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure add(a: Int, b: Int) -> Int {\n  # keep body comment\n  a + b\n}\n",
+      "after_sha": "67c410435a27a3db6421c19f6165cdcd22b0ec98243f383046e6e03df2a28886"
+    },
+    {
+      "case": "body-comments",
+      "product": "candidate",
+      "mode": "check-source",
+      "argv": [
+        "check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.01s, check 0.00s, lower 0.00s)\n",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "3dadf6fa0c01ee13b091c797027dda56ff5e687937e91c1ef6a0c442ac123605",
+      "after": "pure add(a: Int,b: Int) -> Int {\n  # keep body comment\n  a+b\n}\n",
+      "after_sha": "bfa9a28653c41207926d5f2366439e2cd4377597afbf89c7dd40c834febde84c"
+    },
+    {
+      "case": "body-comments",
+      "product": "candidate",
+      "mode": "format",
+      "argv": [
+        "fmt",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure add(a: Int, b: Int) -> Int {\n  # keep body comment\n  a + b\n}\n",
+      "after_sha": "67c410435a27a3db6421c19f6165cdcd22b0ec98243f383046e6e03df2a28886"
+    },
+    {
+      "case": "body-comments",
+      "product": "candidate",
+      "mode": "stable",
+      "argv": [
+        "fmt",
+        "--check",
+        "fixture.xsh"
+      ],
+      "rc": 0,
+      "stdout": "",
+      "stderr": "",
+      "out_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "err_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "pure add(a: Int, b: Int) -> Int {\n  # keep body comment\n  a + b\n}\n",
+      "after_sha": "67c410435a27a3db6421c19f6165cdcd22b0ec98243f383046e6e03df2a28886"
+    }
+  ]
+}

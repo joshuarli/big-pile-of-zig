@@ -1,0 +1,1026 @@
+{
+  "products": {
+    "b293": "8083ce60ddf32bf51e7036a4b2a30a996f99e1eebede9d4e1d82bdfced582fa7",
+    "73ef": "c7647942550d1c906cd9706cdee1c5292d6ddf795ba05aa4019920de4891d376"
+  },
+  "cases": [
+    {
+      "group": "coverage",
+      "ids": [
+        "empty"
+      ],
+      "source": "test test_empty {}\n",
+      "args": [
+        "test",
+        "--cov",
+        "--cov-json",
+        "report.json",
+        "--jobs",
+        "1"
+      ],
+      "products": {
+        "b293": {
+          "status": 0,
+          "stdout": "running 1 tests\ntests/coverage-edges.xsh::test_empty ... ok 1ms\n\ncoverage report\ncoverage traces complete: 1\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 1 source files (1 observed)\nsource lines (ast): 0/0 (n/a)\nproc entries (ast): 1/1 (100.0%)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 0/0 (n/a)\nproc entries: 1/1 (100.0%)\n\nleast covered source files\n  none\n\nunavailable source files\n  none\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+          "stderr": "",
+          "report": {
+            "source_coverage": [
+              {
+                "branches": [],
+                "category": "root",
+                "covered_branch_arms": 0,
+                "covered_lines": 0,
+                "covered_procs": 1,
+                "denominator_basis": "ast",
+                "executable_line_numbers": [],
+                "executable_lines": 0,
+                "file": "tests/coverage-edges.xsh",
+                "fused_branch_points": 0,
+                "line_tests": {
+                  "1": [
+                    "tests/coverage-edges.xsh::test_empty"
+                  ]
+                },
+                "total_branch_arms": 0,
+                "total_procs": 1
+              }
+            ],
+            "source_scope": {
+              "files": 1,
+              "observed_files": 1
+            },
+            "source_totals_by_basis": {
+              "ast": {
+                "covered_lines": 0,
+                "covered_procs": 1,
+                "executable_lines": 0,
+                "fused_branch_points": 0,
+                "total_procs": 1
+              },
+              "lines": {
+                "covered_lines": 0,
+                "covered_procs": 0,
+                "executable_lines": 0,
+                "fused_branch_points": 0,
+                "total_procs": 0
+              }
+            },
+            "test_collection": {
+              "tests/coverage-edges.xsh::test_empty": "complete"
+            },
+            "unavailable_sources": [],
+            "unobserved_children_possible": true
+          },
+          "report_sha": "5e82b5c1362979e447a3f9eb10fcae3bd4240a335250185f96004dbb29768f33"
+        },
+        "73ef": {
+          "status": 0,
+          "stdout": "running 1 tests\ntests/coverage-edges.xsh::test_empty ... ok\n\ncoverage report\ncoverage traces complete: 1\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 1 source files (1 observed)\nsource lines (ast): 0/0 (n/a)\nproc entries (ast): 1/1 (100.0%)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 0/0 (n/a)\nproc entries: 1/1 (100.0%)\n\nleast covered source files\n  none\n\nunavailable source files\n  none\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+          "stderr": "",
+          "report": {
+            "source_coverage": [
+              {
+                "branches": [],
+                "category": "root",
+                "covered_branch_arms": 0,
+                "covered_lines": 0,
+                "covered_procs": 1,
+                "denominator_basis": "ast",
+                "executable_line_numbers": [],
+                "executable_lines": 0,
+                "file": "tests/coverage-edges.xsh",
+                "fused_branch_points": 0,
+                "line_tests": {
+                  "1": [
+                    "tests/coverage-edges.xsh::test_empty"
+                  ]
+                },
+                "total_branch_arms": 0,
+                "total_procs": 1
+              }
+            ],
+            "source_scope": {
+              "files": 1,
+              "observed_files": 1
+            },
+            "source_totals_by_basis": {
+              "ast": {
+                "covered_lines": 0,
+                "covered_procs": 1,
+                "executable_lines": 0,
+                "fused_branch_points": 0,
+                "total_procs": 1
+              },
+              "lines": {
+                "covered_lines": 0,
+                "covered_procs": 0,
+                "executable_lines": 0,
+                "fused_branch_points": 0,
+                "total_procs": 0
+              }
+            },
+            "test_collection": {
+              "tests/coverage-edges.xsh::test_empty": "complete"
+            },
+            "unavailable_sources": [],
+            "unobserved_children_possible": true
+          },
+          "report_sha": "5e82b5c1362979e447a3f9eb10fcae3bd4240a335250185f96004dbb29768f33"
+        }
+      }
+    },
+    {
+      "group": "coverage",
+      "ids": [
+        "empty"
+      ],
+      "source": "test test_empty {}\n",
+      "args": [
+        "test",
+        "--cov",
+        "--jobs",
+        "1"
+      ],
+      "products": {
+        "b293": {
+          "status": 0,
+          "stdout": "running 1 tests\ntests/coverage-edges.xsh::test_empty ... ok 1ms\n\ncoverage report\ncoverage traces complete: 1\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 1 source files (1 observed)\nsource lines (ast): 0/0 (n/a)\nproc entries (ast): 1/1 (100.0%)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 0/0 (n/a)\nproc entries: 1/1 (100.0%)\n\nleast covered source files\n  none\n\nunavailable source files\n  none\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+          "stderr": ""
+        },
+        "73ef": {
+          "status": 0,
+          "stdout": "running 1 tests\ntests/coverage-edges.xsh::test_empty ... ok\n\ncoverage report\ncoverage traces complete: 1\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 1 source files (1 observed)\nsource lines (ast): 0/0 (n/a)\nproc entries (ast): 1/1 (100.0%)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 0/0 (n/a)\nproc entries: 1/1 (100.0%)\n\nleast covered source files\n  none\n\nunavailable source files\n  none\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "group": "coverage",
+      "ids": [
+        "message"
+      ],
+      "source": "test test_message {\n  assert true, \"not evaluated\"\n}\n",
+      "args": [
+        "test",
+        "--cov",
+        "--cov-json",
+        "report.json",
+        "--jobs",
+        "1"
+      ],
+      "products": {
+        "b293": {
+          "status": 0,
+          "stdout": "running 1 tests\ntests/coverage-edges.xsh::test_message ... ok 3ms\n\ncoverage report\ncoverage traces complete: 1\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 1 source files (1 observed)\nsource lines (ast): 1/1 (100.0%)\nproc entries (ast): 1/1 (100.0%)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 1/1 (100.0%)\nproc entries: 1/1 (100.0%)\n\nleast covered source files\n  tests/coverage-edges.xsh         lines 100.0% procs 100.0%\n\nunavailable source files\n  none\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+          "stderr": "",
+          "report": {
+            "source_coverage": [
+              {
+                "branches": [],
+                "category": "root",
+                "covered_branch_arms": 0,
+                "covered_lines": 1,
+                "covered_procs": 1,
+                "denominator_basis": "ast",
+                "executable_line_numbers": [
+                  2
+                ],
+                "executable_lines": 1,
+                "file": "tests/coverage-edges.xsh",
+                "fused_branch_points": 0,
+                "line_tests": {
+                  "2": [
+                    "tests/coverage-edges.xsh::test_message"
+                  ]
+                },
+                "total_branch_arms": 0,
+                "total_procs": 1
+              }
+            ],
+            "source_scope": {
+              "files": 1,
+              "observed_files": 1
+            },
+            "source_totals_by_basis": {
+              "ast": {
+                "covered_lines": 1,
+                "covered_procs": 1,
+                "executable_lines": 1,
+                "fused_branch_points": 0,
+                "total_procs": 1
+              },
+              "lines": {
+                "covered_lines": 0,
+                "covered_procs": 0,
+                "executable_lines": 0,
+                "fused_branch_points": 0,
+                "total_procs": 0
+              }
+            },
+            "test_collection": {
+              "tests/coverage-edges.xsh::test_message": "complete"
+            },
+            "unavailable_sources": [],
+            "unobserved_children_possible": true
+          },
+          "report_sha": "ee76493de677a48ee4622591cba3f0635be435058ad75099cc10cbdc07200db6"
+        },
+        "73ef": {
+          "status": 0,
+          "stdout": "running 1 tests\ntests/coverage-edges.xsh::test_message ... ok\n\ncoverage report\ncoverage traces complete: 1\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 1 source files (1 observed)\nsource lines (ast): 1/1 (100.0%)\nproc entries (ast): 1/1 (100.0%)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 1/1 (100.0%)\nproc entries: 1/1 (100.0%)\n\nleast covered source files\n  tests/coverage-edges.xsh         lines 100.0% procs 100.0%\n\nunavailable source files\n  none\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+          "stderr": "",
+          "report": {
+            "source_coverage": [
+              {
+                "branches": [],
+                "category": "root",
+                "covered_branch_arms": 0,
+                "covered_lines": 1,
+                "covered_procs": 1,
+                "denominator_basis": "ast",
+                "executable_line_numbers": [
+                  2
+                ],
+                "executable_lines": 1,
+                "file": "tests/coverage-edges.xsh",
+                "fused_branch_points": 0,
+                "line_tests": {
+                  "2": [
+                    "tests/coverage-edges.xsh::test_message"
+                  ]
+                },
+                "total_branch_arms": 0,
+                "total_procs": 1
+              }
+            ],
+            "source_scope": {
+              "files": 1,
+              "observed_files": 1
+            },
+            "source_totals_by_basis": {
+              "ast": {
+                "covered_lines": 1,
+                "covered_procs": 1,
+                "executable_lines": 1,
+                "fused_branch_points": 0,
+                "total_procs": 1
+              },
+              "lines": {
+                "covered_lines": 0,
+                "covered_procs": 0,
+                "executable_lines": 0,
+                "fused_branch_points": 0,
+                "total_procs": 0
+              }
+            },
+            "test_collection": {
+              "tests/coverage-edges.xsh::test_message": "complete"
+            },
+            "unavailable_sources": [],
+            "unobserved_children_possible": true
+          },
+          "report_sha": "ee76493de677a48ee4622591cba3f0635be435058ad75099cc10cbdc07200db6"
+        }
+      }
+    },
+    {
+      "group": "coverage",
+      "ids": [
+        "message"
+      ],
+      "source": "test test_message {\n  assert true, \"not evaluated\"\n}\n",
+      "args": [
+        "test",
+        "--cov",
+        "--jobs",
+        "1"
+      ],
+      "products": {
+        "b293": {
+          "status": 0,
+          "stdout": "running 1 tests\ntests/coverage-edges.xsh::test_message ... ok 2ms\n\ncoverage report\ncoverage traces complete: 1\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 1 source files (1 observed)\nsource lines (ast): 1/1 (100.0%)\nproc entries (ast): 1/1 (100.0%)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 1/1 (100.0%)\nproc entries: 1/1 (100.0%)\n\nleast covered source files\n  tests/coverage-edges.xsh         lines 100.0% procs 100.0%\n\nunavailable source files\n  none\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+          "stderr": ""
+        },
+        "73ef": {
+          "status": 0,
+          "stdout": "running 1 tests\ntests/coverage-edges.xsh::test_message ... ok\n\ncoverage report\ncoverage traces complete: 1\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 1 source files (1 observed)\nsource lines (ast): 1/1 (100.0%)\nproc entries (ast): 1/1 (100.0%)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 1/1 (100.0%)\nproc entries: 1/1 (100.0%)\n\nleast covered source files\n  tests/coverage-edges.xsh         lines 100.0% procs 100.0%\n\nunavailable source files\n  none\ntest result: ok. 1 passed; 0 failed; 0 skipped\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "group": "coverage",
+      "ids": [
+        "fail"
+      ],
+      "source": "test test_failure {\n  fail \"coverage boundary\"\n}\n",
+      "args": [
+        "test",
+        "--cov",
+        "--cov-json",
+        "report.json",
+        "--jobs",
+        "1"
+      ],
+      "products": {
+        "b293": {
+          "status": 1,
+          "stdout": "running 1 tests\ntests/coverage-edges.xsh::test_failure ... FAILED 1ms\n\ncoverage report\ncoverage traces complete: 1\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 1 source files (1 observed)\nsource lines (ast): 1/1 (100.0%)\nproc entries (ast): 1/1 (100.0%)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 1/1 (100.0%)\nproc entries: 1/1 (100.0%)\n\nleast covered source files\n  tests/coverage-edges.xsh         lines 100.0% procs 100.0%\n\nunavailable source files\n  none\n\nfailures:\n\n---- tests/coverage-edges.xsh::test_failure ----\nvalidation: coverage boundary\n\ntest result: FAILED. 0 passed; 1 failed; 0 skipped\n",
+          "stderr": "",
+          "report": {
+            "source_coverage": [
+              {
+                "branches": [],
+                "category": "root",
+                "covered_branch_arms": 0,
+                "covered_lines": 1,
+                "covered_procs": 1,
+                "denominator_basis": "ast",
+                "executable_line_numbers": [
+                  2
+                ],
+                "executable_lines": 1,
+                "file": "tests/coverage-edges.xsh",
+                "fused_branch_points": 0,
+                "line_tests": {
+                  "2": [
+                    "tests/coverage-edges.xsh::test_failure"
+                  ]
+                },
+                "total_branch_arms": 0,
+                "total_procs": 1
+              }
+            ],
+            "source_scope": {
+              "files": 1,
+              "observed_files": 1
+            },
+            "source_totals_by_basis": {
+              "ast": {
+                "covered_lines": 1,
+                "covered_procs": 1,
+                "executable_lines": 1,
+                "fused_branch_points": 0,
+                "total_procs": 1
+              },
+              "lines": {
+                "covered_lines": 0,
+                "covered_procs": 0,
+                "executable_lines": 0,
+                "fused_branch_points": 0,
+                "total_procs": 0
+              }
+            },
+            "test_collection": {
+              "tests/coverage-edges.xsh::test_failure": "complete"
+            },
+            "unavailable_sources": [],
+            "unobserved_children_possible": true
+          },
+          "report_sha": "cec82396f56f67f4efe5885d845429ef6b0635b0e024f119ec9b1d864805175e"
+        },
+        "73ef": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts\n"
+        }
+      }
+    },
+    {
+      "group": "coverage",
+      "ids": [
+        "fail"
+      ],
+      "source": "test test_failure {\n  fail \"coverage boundary\"\n}\n",
+      "args": [
+        "test",
+        "--cov",
+        "--jobs",
+        "1"
+      ],
+      "products": {
+        "b293": {
+          "status": 1,
+          "stdout": "running 1 tests\ntests/coverage-edges.xsh::test_failure ... FAILED 1ms\n\ncoverage report\ncoverage traces complete: 1\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 1 source files (1 observed)\nsource lines (ast): 1/1 (100.0%)\nproc entries (ast): 1/1 (100.0%)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 1/1 (100.0%)\nproc entries: 1/1 (100.0%)\n\nleast covered source files\n  tests/coverage-edges.xsh         lines 100.0% procs 100.0%\n\nunavailable source files\n  none\n\nfailures:\n\n---- tests/coverage-edges.xsh::test_failure ----\nvalidation: coverage boundary\n\ntest result: FAILED. 0 passed; 1 failed; 0 skipped\n",
+          "stderr": ""
+        },
+        "73ef": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts\n"
+        }
+      }
+    },
+    {
+      "group": "coverage",
+      "ids": [
+        "empty",
+        "message"
+      ],
+      "source": "test test_empty {}\n\ntest test_message {\n  assert true, \"not evaluated\"\n}\n",
+      "args": [
+        "test",
+        "--cov",
+        "--cov-json",
+        "report.json",
+        "--jobs",
+        "1"
+      ],
+      "products": {
+        "b293": {
+          "status": 0,
+          "stdout": "running 2 tests\ntests/coverage-edges.xsh::test_empty ... ok 1ms\ntests/coverage-edges.xsh::test_message ... ok 2ms\n\ncoverage report\ncoverage traces complete: 2\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 1 source files (1 observed)\nsource lines (ast): 1/1 (100.0%)\nproc entries (ast): 2/2 (100.0%)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 1/1 (100.0%)\nproc entries: 2/2 (100.0%)\n\nleast covered source files\n  tests/coverage-edges.xsh         lines 100.0% procs 100.0%\n\nunavailable source files\n  none\ntest result: ok. 2 passed; 0 failed; 0 skipped\n",
+          "stderr": "",
+          "report": {
+            "source_coverage": [
+              {
+                "branches": [],
+                "category": "root",
+                "covered_branch_arms": 0,
+                "covered_lines": 1,
+                "covered_procs": 2,
+                "denominator_basis": "ast",
+                "executable_line_numbers": [
+                  4
+                ],
+                "executable_lines": 1,
+                "file": "tests/coverage-edges.xsh",
+                "fused_branch_points": 0,
+                "line_tests": {
+                  "1": [
+                    "tests/coverage-edges.xsh::test_empty"
+                  ],
+                  "4": [
+                    "tests/coverage-edges.xsh::test_message"
+                  ]
+                },
+                "total_branch_arms": 0,
+                "total_procs": 2
+              }
+            ],
+            "source_scope": {
+              "files": 1,
+              "observed_files": 1
+            },
+            "source_totals_by_basis": {
+              "ast": {
+                "covered_lines": 1,
+                "covered_procs": 2,
+                "executable_lines": 1,
+                "fused_branch_points": 0,
+                "total_procs": 2
+              },
+              "lines": {
+                "covered_lines": 0,
+                "covered_procs": 0,
+                "executable_lines": 0,
+                "fused_branch_points": 0,
+                "total_procs": 0
+              }
+            },
+            "test_collection": {
+              "tests/coverage-edges.xsh::test_empty": "complete",
+              "tests/coverage-edges.xsh::test_message": "complete"
+            },
+            "unavailable_sources": [],
+            "unobserved_children_possible": true
+          },
+          "report_sha": "edc96ed199eeba5496bf00e6b4ae8ea347d0c6a973cc06029888f9a2d1087609"
+        },
+        "73ef": {
+          "status": 0,
+          "stdout": "running 2 tests\ntests/coverage-edges.xsh::test_empty ... ok\ntests/coverage-edges.xsh::test_message ... ok\n\ncoverage report\ncoverage traces complete: 2\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 1 source files (1 observed)\nsource lines (ast): 1/1 (100.0%)\nproc entries (ast): 2/2 (100.0%)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 1/1 (100.0%)\nproc entries: 2/2 (100.0%)\n\nleast covered source files\n  tests/coverage-edges.xsh         lines 100.0% procs 100.0%\n\nunavailable source files\n  none\ntest result: ok. 2 passed; 0 failed; 0 skipped\n",
+          "stderr": "",
+          "report": {
+            "source_coverage": [
+              {
+                "branches": [],
+                "category": "root",
+                "covered_branch_arms": 0,
+                "covered_lines": 1,
+                "covered_procs": 2,
+                "denominator_basis": "ast",
+                "executable_line_numbers": [
+                  4
+                ],
+                "executable_lines": 1,
+                "file": "tests/coverage-edges.xsh",
+                "fused_branch_points": 0,
+                "line_tests": {
+                  "1": [
+                    "tests/coverage-edges.xsh::test_empty"
+                  ],
+                  "4": [
+                    "tests/coverage-edges.xsh::test_message"
+                  ]
+                },
+                "total_branch_arms": 0,
+                "total_procs": 2
+              }
+            ],
+            "source_scope": {
+              "files": 1,
+              "observed_files": 1
+            },
+            "source_totals_by_basis": {
+              "ast": {
+                "covered_lines": 1,
+                "covered_procs": 2,
+                "executable_lines": 1,
+                "fused_branch_points": 0,
+                "total_procs": 2
+              },
+              "lines": {
+                "covered_lines": 0,
+                "covered_procs": 0,
+                "executable_lines": 0,
+                "fused_branch_points": 0,
+                "total_procs": 0
+              }
+            },
+            "test_collection": {
+              "tests/coverage-edges.xsh::test_empty": "complete",
+              "tests/coverage-edges.xsh::test_message": "complete"
+            },
+            "unavailable_sources": [],
+            "unobserved_children_possible": true
+          },
+          "report_sha": "edc96ed199eeba5496bf00e6b4ae8ea347d0c6a973cc06029888f9a2d1087609"
+        }
+      }
+    },
+    {
+      "group": "coverage",
+      "ids": [
+        "empty",
+        "message"
+      ],
+      "source": "test test_empty {}\n\ntest test_message {\n  assert true, \"not evaluated\"\n}\n",
+      "args": [
+        "test",
+        "--cov",
+        "--jobs",
+        "1"
+      ],
+      "products": {
+        "b293": {
+          "status": 0,
+          "stdout": "running 2 tests\ntests/coverage-edges.xsh::test_empty ... ok 2ms\ntests/coverage-edges.xsh::test_message ... ok 1ms\n\ncoverage report\ncoverage traces complete: 2\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 1 source files (1 observed)\nsource lines (ast): 1/1 (100.0%)\nproc entries (ast): 2/2 (100.0%)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 1/1 (100.0%)\nproc entries: 2/2 (100.0%)\n\nleast covered source files\n  tests/coverage-edges.xsh         lines 100.0% procs 100.0%\n\nunavailable source files\n  none\ntest result: ok. 2 passed; 0 failed; 0 skipped\n",
+          "stderr": ""
+        },
+        "73ef": {
+          "status": 0,
+          "stdout": "running 2 tests\ntests/coverage-edges.xsh::test_empty ... ok\ntests/coverage-edges.xsh::test_message ... ok\n\ncoverage report\ncoverage traces complete: 2\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 1 source files (1 observed)\nsource lines (ast): 1/1 (100.0%)\nproc entries (ast): 2/2 (100.0%)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 1/1 (100.0%)\nproc entries: 2/2 (100.0%)\n\nleast covered source files\n  tests/coverage-edges.xsh         lines 100.0% procs 100.0%\n\nunavailable source files\n  none\ntest result: ok. 2 passed; 0 failed; 0 skipped\n",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "group": "coverage",
+      "ids": [
+        "empty",
+        "fail"
+      ],
+      "source": "test test_empty {}\n\ntest test_failure {\n  fail \"coverage boundary\"\n}\n",
+      "args": [
+        "test",
+        "--cov",
+        "--cov-json",
+        "report.json",
+        "--jobs",
+        "1"
+      ],
+      "products": {
+        "b293": {
+          "status": 1,
+          "stdout": "running 2 tests\ntests/coverage-edges.xsh::test_empty ... ok 8ms\ntests/coverage-edges.xsh::test_failure ... FAILED 0ms\n\ncoverage report\ncoverage traces complete: 2\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 1 source files (1 observed)\nsource lines (ast): 1/1 (100.0%)\nproc entries (ast): 2/2 (100.0%)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 1/1 (100.0%)\nproc entries: 2/2 (100.0%)\n\nleast covered source files\n  tests/coverage-edges.xsh         lines 100.0% procs 100.0%\n\nunavailable source files\n  none\n\nfailures:\n\n---- tests/coverage-edges.xsh::test_failure ----\nvalidation: coverage boundary\n\ntest result: FAILED. 1 passed; 1 failed; 0 skipped\n",
+          "stderr": "",
+          "report": {
+            "source_coverage": [
+              {
+                "branches": [],
+                "category": "root",
+                "covered_branch_arms": 0,
+                "covered_lines": 1,
+                "covered_procs": 2,
+                "denominator_basis": "ast",
+                "executable_line_numbers": [
+                  4
+                ],
+                "executable_lines": 1,
+                "file": "tests/coverage-edges.xsh",
+                "fused_branch_points": 0,
+                "line_tests": {
+                  "1": [
+                    "tests/coverage-edges.xsh::test_empty"
+                  ],
+                  "4": [
+                    "tests/coverage-edges.xsh::test_failure"
+                  ]
+                },
+                "total_branch_arms": 0,
+                "total_procs": 2
+              }
+            ],
+            "source_scope": {
+              "files": 1,
+              "observed_files": 1
+            },
+            "source_totals_by_basis": {
+              "ast": {
+                "covered_lines": 1,
+                "covered_procs": 2,
+                "executable_lines": 1,
+                "fused_branch_points": 0,
+                "total_procs": 2
+              },
+              "lines": {
+                "covered_lines": 0,
+                "covered_procs": 0,
+                "executable_lines": 0,
+                "fused_branch_points": 0,
+                "total_procs": 0
+              }
+            },
+            "test_collection": {
+              "tests/coverage-edges.xsh::test_empty": "complete",
+              "tests/coverage-edges.xsh::test_failure": "complete"
+            },
+            "unavailable_sources": [],
+            "unobserved_children_possible": true
+          },
+          "report_sha": "1d8d3164f962d0c5d44a15d9720f06231e92dc37fe95dc8b89184a59ea2c5e47"
+        },
+        "73ef": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts\n"
+        }
+      }
+    },
+    {
+      "group": "coverage",
+      "ids": [
+        "empty",
+        "fail"
+      ],
+      "source": "test test_empty {}\n\ntest test_failure {\n  fail \"coverage boundary\"\n}\n",
+      "args": [
+        "test",
+        "--cov",
+        "--jobs",
+        "1"
+      ],
+      "products": {
+        "b293": {
+          "status": 1,
+          "stdout": "running 2 tests\ntests/coverage-edges.xsh::test_empty ... ok 3ms\ntests/coverage-edges.xsh::test_failure ... FAILED 0ms\n\ncoverage report\ncoverage traces complete: 2\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 1 source files (1 observed)\nsource lines (ast): 1/1 (100.0%)\nproc entries (ast): 2/2 (100.0%)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 1/1 (100.0%)\nproc entries: 2/2 (100.0%)\n\nleast covered source files\n  tests/coverage-edges.xsh         lines 100.0% procs 100.0%\n\nunavailable source files\n  none\n\nfailures:\n\n---- tests/coverage-edges.xsh::test_failure ----\nvalidation: coverage boundary\n\ntest result: FAILED. 1 passed; 1 failed; 0 skipped\n",
+          "stderr": ""
+        },
+        "73ef": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts\n"
+        }
+      }
+    },
+    {
+      "group": "coverage",
+      "ids": [
+        "message",
+        "fail"
+      ],
+      "source": "test test_message {\n  assert true, \"not evaluated\"\n}\n\ntest test_failure {\n  fail \"coverage boundary\"\n}\n",
+      "args": [
+        "test",
+        "--cov",
+        "--cov-json",
+        "report.json",
+        "--jobs",
+        "1"
+      ],
+      "products": {
+        "b293": {
+          "status": 1,
+          "stdout": "running 2 tests\ntests/coverage-edges.xsh::test_failure ... FAILED 1ms\ntests/coverage-edges.xsh::test_message ... ok 0ms\n\ncoverage report\ncoverage traces complete: 2\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 1 source files (1 observed)\nsource lines (ast): 2/2 (100.0%)\nproc entries (ast): 2/2 (100.0%)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 2/2 (100.0%)\nproc entries: 2/2 (100.0%)\n\nleast covered source files\n  tests/coverage-edges.xsh         lines 100.0% procs 100.0%\n\nunavailable source files\n  none\n\nfailures:\n\n---- tests/coverage-edges.xsh::test_failure ----\nvalidation: coverage boundary\n\ntest result: FAILED. 1 passed; 1 failed; 0 skipped\n",
+          "stderr": "",
+          "report": {
+            "source_coverage": [
+              {
+                "branches": [],
+                "category": "root",
+                "covered_branch_arms": 0,
+                "covered_lines": 2,
+                "covered_procs": 2,
+                "denominator_basis": "ast",
+                "executable_line_numbers": [
+                  2,
+                  6
+                ],
+                "executable_lines": 2,
+                "file": "tests/coverage-edges.xsh",
+                "fused_branch_points": 0,
+                "line_tests": {
+                  "2": [
+                    "tests/coverage-edges.xsh::test_message"
+                  ],
+                  "6": [
+                    "tests/coverage-edges.xsh::test_failure"
+                  ]
+                },
+                "total_branch_arms": 0,
+                "total_procs": 2
+              }
+            ],
+            "source_scope": {
+              "files": 1,
+              "observed_files": 1
+            },
+            "source_totals_by_basis": {
+              "ast": {
+                "covered_lines": 2,
+                "covered_procs": 2,
+                "executable_lines": 2,
+                "fused_branch_points": 0,
+                "total_procs": 2
+              },
+              "lines": {
+                "covered_lines": 0,
+                "covered_procs": 0,
+                "executable_lines": 0,
+                "fused_branch_points": 0,
+                "total_procs": 0
+              }
+            },
+            "test_collection": {
+              "tests/coverage-edges.xsh::test_failure": "complete",
+              "tests/coverage-edges.xsh::test_message": "complete"
+            },
+            "unavailable_sources": [],
+            "unobserved_children_possible": true
+          },
+          "report_sha": "05a4983d40922700f644368adc72653d6bb789c882cd863519470cf1a1f2cad7"
+        },
+        "73ef": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts\n"
+        }
+      }
+    },
+    {
+      "group": "coverage",
+      "ids": [
+        "message",
+        "fail"
+      ],
+      "source": "test test_message {\n  assert true, \"not evaluated\"\n}\n\ntest test_failure {\n  fail \"coverage boundary\"\n}\n",
+      "args": [
+        "test",
+        "--cov",
+        "--jobs",
+        "1"
+      ],
+      "products": {
+        "b293": {
+          "status": 1,
+          "stdout": "running 2 tests\ntests/coverage-edges.xsh::test_failure ... FAILED 2ms\ntests/coverage-edges.xsh::test_message ... ok 1ms\n\ncoverage report\ncoverage traces complete: 2\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 1 source files (1 observed)\nsource lines (ast): 2/2 (100.0%)\nproc entries (ast): 2/2 (100.0%)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 2/2 (100.0%)\nproc entries: 2/2 (100.0%)\n\nleast covered source files\n  tests/coverage-edges.xsh         lines 100.0% procs 100.0%\n\nunavailable source files\n  none\n\nfailures:\n\n---- tests/coverage-edges.xsh::test_failure ----\nvalidation: coverage boundary\n\ntest result: FAILED. 1 passed; 1 failed; 0 skipped\n",
+          "stderr": ""
+        },
+        "73ef": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts\n"
+        }
+      }
+    },
+    {
+      "group": "coverage",
+      "ids": [
+        "empty",
+        "message",
+        "fail"
+      ],
+      "source": "test test_empty {}\n\ntest test_message {\n  assert true, \"not evaluated\"\n}\n\ntest test_failure {\n  fail \"coverage boundary\"\n}\n",
+      "args": [
+        "test",
+        "--cov",
+        "--cov-json",
+        "report.json",
+        "--jobs",
+        "1"
+      ],
+      "products": {
+        "b293": {
+          "status": 1,
+          "stdout": "running 3 tests\ntests/coverage-edges.xsh::test_empty ... ok 0ms\ntests/coverage-edges.xsh::test_failure ... FAILED 2ms\ntests/coverage-edges.xsh::test_message ... ok 2ms\n\ncoverage report\ncoverage traces complete: 3\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 1 source files (1 observed)\nsource lines (ast): 2/2 (100.0%)\nproc entries (ast): 3/3 (100.0%)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 2/2 (100.0%)\nproc entries: 3/3 (100.0%)\n\nleast covered source files\n  tests/coverage-edges.xsh         lines 100.0% procs 100.0%\n\nunavailable source files\n  none\n\nfailures:\n\n---- tests/coverage-edges.xsh::test_failure ----\nvalidation: coverage boundary\n\ntest result: FAILED. 2 passed; 1 failed; 0 skipped\n",
+          "stderr": "",
+          "report": {
+            "source_coverage": [
+              {
+                "branches": [],
+                "category": "root",
+                "covered_branch_arms": 0,
+                "covered_lines": 2,
+                "covered_procs": 3,
+                "denominator_basis": "ast",
+                "executable_line_numbers": [
+                  4,
+                  8
+                ],
+                "executable_lines": 2,
+                "file": "tests/coverage-edges.xsh",
+                "fused_branch_points": 0,
+                "line_tests": {
+                  "1": [
+                    "tests/coverage-edges.xsh::test_empty"
+                  ],
+                  "4": [
+                    "tests/coverage-edges.xsh::test_message"
+                  ],
+                  "8": [
+                    "tests/coverage-edges.xsh::test_failure"
+                  ]
+                },
+                "total_branch_arms": 0,
+                "total_procs": 3
+              }
+            ],
+            "source_scope": {
+              "files": 1,
+              "observed_files": 1
+            },
+            "source_totals_by_basis": {
+              "ast": {
+                "covered_lines": 2,
+                "covered_procs": 3,
+                "executable_lines": 2,
+                "fused_branch_points": 0,
+                "total_procs": 3
+              },
+              "lines": {
+                "covered_lines": 0,
+                "covered_procs": 0,
+                "executable_lines": 0,
+                "fused_branch_points": 0,
+                "total_procs": 0
+              }
+            },
+            "test_collection": {
+              "tests/coverage-edges.xsh::test_empty": "complete",
+              "tests/coverage-edges.xsh::test_failure": "complete",
+              "tests/coverage-edges.xsh::test_message": "complete"
+            },
+            "unavailable_sources": [],
+            "unobserved_children_possible": true
+          },
+          "report_sha": "18bde2b3c7328583318c7ffd68008847279f3b8f0e2066ab18e22f541de83d9d"
+        },
+        "73ef": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts\n"
+        }
+      }
+    },
+    {
+      "group": "coverage",
+      "ids": [
+        "empty",
+        "message",
+        "fail"
+      ],
+      "source": "test test_empty {}\n\ntest test_message {\n  assert true, \"not evaluated\"\n}\n\ntest test_failure {\n  fail \"coverage boundary\"\n}\n",
+      "args": [
+        "test",
+        "--cov",
+        "--jobs",
+        "1"
+      ],
+      "products": {
+        "b293": {
+          "status": 1,
+          "stdout": "running 3 tests\ntests/coverage-edges.xsh::test_empty ... ok 1ms\ntests/coverage-edges.xsh::test_failure ... FAILED 2ms\ntests/coverage-edges.xsh::test_message ... ok 0ms\n\ncoverage report\ncoverage traces complete: 3\ncoverage traces incomplete: 0\ncoverage traces missing: 0\nSource coverage\nscope: 1 source files (1 observed)\nsource lines (ast): 2/2 (100.0%)\nproc entries (ast): 3/3 (100.0%)\nsource lines (lines): 0/0 (n/a)\nproc entries (lines): 0/0 (n/a)\nsource lines: 2/2 (100.0%)\nproc entries: 3/3 (100.0%)\n\nleast covered source files\n  tests/coverage-edges.xsh         lines 100.0% procs 100.0%\n\nunavailable source files\n  none\n\nfailures:\n\n---- tests/coverage-edges.xsh::test_failure ----\nvalidation: coverage boundary\n\ntest result: FAILED. 2 passed; 1 failed; 0 skipped\n",
+          "stderr": ""
+        },
+        "73ef": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: coverage requires a verified static source-site plan without unmeasured branches, dynamic modules, or child scripts\n"
+        }
+      }
+    },
+    {
+      "group": "compare",
+      "id": "bare-vis",
+      "files": {
+        "original/main.xsh": "export pure keep() -> Int { 1 }\n",
+        "candidate/main.xsh": "pure keep() -> Int { 1 }\n"
+      },
+      "args": [
+        "check",
+        "--compare-with",
+        "original",
+        "--candidate-root",
+        "candidate",
+        "candidate/main.xsh"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: interface qualification failed: entry main.xsh: <root>/original/main.xsh::keep: export visibility mismatch [interface-drift]\nentry <root>/original/main.xsh: <root>/original/main.xsh::<entry>: checked body contract mismatch [checked-body-drift]\n"
+        },
+        "73ef": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: qualification requires checked declarations supported by zxsh\n"
+        }
+      }
+    },
+    {
+      "group": "compare",
+      "id": "doc-vis",
+      "files": {
+        "original/main.xsh": "##! Module.\n## Keep.\nexport pure keep() -> Int { 1 }\n",
+        "candidate/main.xsh": "pure keep() -> Int { 1 }\n"
+      },
+      "args": [
+        "check",
+        "--compare-with",
+        "original",
+        "--candidate-root",
+        "candidate",
+        "candidate/main.xsh"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: interface qualification failed: entry main.xsh: <root>/original/main.xsh::keep: export visibility mismatch [interface-drift]\nentry <root>/original/main.xsh: <root>/original/main.xsh::<entry>: checked body contract mismatch [checked-body-drift]\n"
+        },
+        "73ef": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: interface qualification failed: entry main.xsh: <root>/original/main.xsh::keep: export visibility mismatch [interface-drift]\nentry <root>/original/main.xsh: <root>/original/main.xsh::<entry>: checked body contract mismatch [checked-body-drift]\n"
+        }
+      }
+    },
+    {
+      "group": "compare",
+      "id": "mixed-invalid",
+      "files": {
+        "original/main.xsh": "export pure keep() -> Int { \"wrong\" }\n",
+        "candidate/main.xsh": "pure keep() -> Int { 1 }\n"
+      },
+      "args": [
+        "check",
+        "--compare-with",
+        "original",
+        "--candidate-root",
+        "candidate",
+        "candidate/main.xsh"
+      ],
+      "products": {
+        "b293": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "xsht: interface qualification failed: err[check.type-mismatch]: type mismatch\n  <root>/original/main.xsh:1:29\n  export pure keep() -> Int { \"wrong\" }\n                              ^^^^^^^ expected Int, found Str\n\n"
+        },
+        "73ef": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: qualification requires checked declarations supported by zxsh\n"
+        }
+      }
+    },
+    {
+      "group": "compare",
+      "id": "bare-same",
+      "files": {
+        "original/main.xsh": "export pure keep() -> Int { 1 }\n",
+        "candidate/main.xsh": "export pure keep() -> Int { 1 }\n"
+      },
+      "args": [
+        "check",
+        "--compare-with",
+        "original",
+        "--candidate-root",
+        "candidate",
+        "candidate/main.xsh"
+      ],
+      "products": {
+        "b293": {
+          "status": 0,
+          "stdout": "xsht check interface qualification: 1 callable, 0 CLI\n",
+          "stderr": ""
+        },
+        "73ef": {
+          "status": 2,
+          "stdout": "",
+          "stderr": "err[zxsh.unsupported]: qualification requires checked declarations supported by zxsh\n"
+        }
+      }
+    }
+  ]
+}

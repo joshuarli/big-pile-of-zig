@@ -1,0 +1,429 @@
+{
+  "schema": "zxsh.next-tranche-focused.v1",
+  "run": {
+    "workflow": "https://github.com/joshuarli/big-pile-of-zig/actions/runs/52443833024",
+    "job": 162233194565,
+    "driver": "f813b0220e236a2471a128f64a7d68ab5f4caeb6",
+    "source_product_artifact": 18114990105,
+    "raw_focused_artifact": 18113412778
+  },
+  "focused": {
+    "added_new_after_prior": 49,
+    "archived_native": {
+      "differ": 0,
+      "extra": 0,
+      "files": 4,
+      "missing": 0,
+      "needs_environment": 0,
+      "not_ratcheted": 0,
+      "passed": 76,
+      "ratchet": "new",
+      "rejected": 0,
+      "skipped": 0,
+      "slow_in_reference": 0,
+      "spurious": 0,
+      "tests": 84,
+      "unsupported": 8,
+      "upstream_race": 0
+    },
+    "candidate_products": {
+      "xsh-test-helper": "9260da7ad67f37372f353c6f6bd862ea98639eed0d60a60097d3cba3137a4e27",
+      "zxsh": "57b621323e5d5e7b90bcf36a4e2f641f686534399de19bec3a8c2992bf36ea8a",
+      "zxsht": "8c3aec61eca8718843f429bb9ae34e048e40481a2bbc10ec667d55bcde14d7e6"
+    },
+    "cleared_native": [
+      "tests/xsh/ground-producer-contracts.xsh::test_map_comprehension_takes_the_wider_value_type_of_its_function"
+    ],
+    "exact_original_wrappers": [
+      "tests/xsh/full-inference-bodies.xsh::test_named_generic_list_arguments_use_the_contextual_type",
+      "tests/xsh/ground-producer-contracts.xsh::test_map_comprehension_takes_the_wider_value_type_of_its_function",
+      "tests/xsh/tooling-edit-cancellation.xsh::test_fmt_cancellation_during_one_large_file_is_prompt_and_writes_no_file",
+      "tests/xsh/tooling-edit-cancellation.xsh::test_lint_fix_cancellation_writes_no_file"
+    ],
+    "focused_tar_sha256": "5a81ec0f8d07f76b4f18cd2f560a476cbc1d43ce97f93d451082adfa525003ef",
+    "gate_statuses": {
+      "cancellation-leaf": "0",
+      "new-selection": "0",
+      "rust-check-corpus": "0",
+      "rust-corpus-events": "0",
+      "rust-original-events": "0",
+      "rust-original-targets": "0",
+      "rust-test-corpus": "0",
+      "targeted-native": "1",
+      "zig-check-corpus": "0",
+      "zig-corpus-events": "0",
+      "zig-original-events": "0",
+      "zig-original-targets": "0",
+      "zig-test-corpus": "0"
+    },
+    "native_by_verdict": {
+      "passed": 76,
+      "unsupported": 8
+    },
+    "old_pair_ids_unchanged": 6042,
+    "paired": {
+      "differ": 0,
+      "invalid": 0,
+      "match": 416,
+      "needs_environment": 0
+    },
+    "prior_additions_retained": 367,
+    "prior_native_by_verdict": {
+      "differ": 1,
+      "passed": 75,
+      "unsupported": 8
+    },
+    "product_zip_sha256": "0cc66be995cd14cf1458850c1563f65a2359b514351170820c0959190173c9ed",
+    "reference": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "result_zip_sha256": "b8584bda9afd90a7f893119158d2b1fa1d79c3704a74ce390b59485f261aeec3",
+    "scope": "isolated b293 focused next tranche; not canonical, consumer, full native or promotion",
+    "source": "c92bbc8834306fc29f84206ec98ddf6f81f612fa",
+    "tree": "9ad385e7a73f939adcb098411cfdb8b71ba23822",
+    "unsupported": [
+      "tests/xsh/ground-producer-contracts.xsh::test_guarded_proc_field_calls_load_when_every_producer_is_null",
+      "tests/xsh/ground-producer-contracts.xsh::test_optional_record_parameter_keeps_its_signature_under_proc_field_narrowing",
+      "tests/xsh/ground-producer-contracts.xsh::test_proc_field_loses_its_narrowing_when_the_record_may_have_changed",
+      "tests/xsh/ground-producer-contracts.xsh::test_proc_field_narrowed_by_an_earlier_exit",
+      "tests/xsh/ground-producer-contracts.xsh::test_proc_field_read_in_a_pipeline_stage_under_its_null_test",
+      "tests/xsh/ground-producer-contracts.xsh::test_scheme_record_field_still_requires_its_own_guard",
+      "tests/xsh/ground-producer-contracts.xsh::test_top_level_optional_proc_field_uses_its_proved_read_view",
+      "tests/xsh/test-selection-cli.xsh::test_event_summary_does_not_pass_when_native_directory_cleanup_fails"
+    ],
+    "verifier_corpus_cases": 28
+  },
+  "scope_hashes": {
+    "selection.before": "c9e548cf27fbb114f80e10de610517d8d45e72db2856aa9b31e9c8e287a81a24",
+    "selection.after": "09a9ef3d6bc68c0c0da029caeb8a08012932defabe58cd8be6a4006c497a0f5d",
+    "new.ids": "86760bc1606a93914fd1dabe864fc2ad4a0c9b1ec2c59097989fa55a2be86769",
+    "previous-new.ids": "1525d7595d00f268f81facef1e13e5a24eb64123f6df745166324ddebb7cc141"
+  },
+  "cancellation_leaf_actual_output": "1/3 edit_cancel.test.an edit interruption before replacement cannot admit a file...OK\n2/3 edit_cancel.test.an admitted atomic replacement retires before observing first signal...OK\n3/3 edit_cancel.test.ordinary edits can replace multiple files and inactive users remain unchanged...OK\nAll 3 tests passed.\n",
+  "previous_red_run": "https://github.com/joshuarli/big-pile-of-zig/actions/runs/52441225368",
+  "omitted_unrelated_relpath": {
+    "evidence_commit": "96395831792fcf7690379f5e2ce08197fe5b3edc",
+    "evidence_path": "docs/evidence/bpoz287-bpoz289-relpath-followup.json",
+    "disposition": "Unintended selection context: 67 IDs absent from both previously intended selections. All 67 recovered from 53 exact original blobs on prior verified product; 27 match, 40 differences remain open under BPOZ-287/289. Not part of the qualified 416."
+  },
+  "app_storage_gate": {
+    "execution": "Native Linux x86_64, UID1000 and CapEff=0, static c92 product already admitted above, no rebuild; the hashed fixtures execute only private ordinary files and fake PID1 operations. No ptrace available or claimed.",
+    "reproduction": "Use matching XSH runners from the checked products, XSH_PREPARED_CACHE=off, private HOME/TMPDIR, from disposable source root. Materialize the two exact upstream files under tests/xsh/stdlib, plus the attached original fixture there. Invoke xsht/zxsht test --jobs 1 --events-jsonl OBJ and one --exact-id argument per listed test, with no positional FILTER.",
+    "fixtures": {
+      "tests/xsh/stdlib/linux_partitions.xsh": "ca71865488f89a9c7b4919f0c93428af18d15775",
+      "tests/xsh/stdlib/unix.xsh": "e9f3460540f79c18ba50a5a54bfbfa033faaa9d8",
+      "tests/xsh/stdlib/combined-storage-fixture.xsh": "# Private regular-file and fake-only app dispatch controls. No live PID1 setup, process group, device or privilege operations.\ntest test_owned_regular_file_block_observation { |ctx|\n  let root = test.temp_dir(ctx, name: \"owned-block-observation\")?\n  let image = fp\"{root}/image\"\n  let contents = bytes.concat([b\"XFSB\", bytes.zero(4092)?])\n  image.write(contents)?\n  let signatures = linux.block_signatures(image)?\n  assert signatures.len() == 1\n  assert signatures[0].offset == 0\n  assert signatures[0].type == \"xfs\"\n  assert signatures[0].magic == b\"XFSB\"\n  match linux.blockdev_info(image) {\n    Ok(_) => assert false, \"ordinary file unexpectedly admitted as a block device\"\n    Err(failure) => assert failure.errno == 25\n  }\n  let missing = fp\"{root}/missing\"\n  match linux.block_signatures(missing) {\n    Ok(_) => assert false, \"missing ordinary file unexpectedly succeeded\"\n    Err(failure) => assert failure.errno == 2\n  }\n  assert image.read_bytes()? == contents\n}\n\ntest test_fake_block_discovery_stays_fake { |ctx|\n  test.linux_fake(ctx, {})?\n  let rows = linux.block_devices()?.collect()\n  assert rows[1].partitions == [p\"/dev/vdb1\"]\n}\n\ntest test_fake_pid1_signal_and_child_wait { |ctx|\n  test.unix_fake(ctx, {event_kind: \"signal\", signal: \"USR1\"})\n  let signal = unix.wait_pid1_event(timeout: 5ms)?\n  assert signal.kind == \"signal\" and signal.signal == \"USR1\"\n  test.unix_fake(ctx, {event_kind: \"child\", pid: 42, child_pid: 43, status_kind: \"signal\", status_code: 15})\n  let child = unix.wait_pid1_event(timeout: 5ms)?\n  assert child.kind == \"children\"\n  assert child.children[0].pid == 43\n  assert child.children[0].status.signaled()\n  assert child.children[0].status.signal_number()? == 15\n}\n"
+    },
+    "rust_reference_verification_artifact": 17962940897,
+    "actual": {
+      "arms": {
+        "rust": {
+          "counts": {
+            "passed": 8
+          },
+          "exit": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "11f94727a5de9b02e485881bac6746feb85c9ee580b2abca8fd44110ca9f511d",
+          "tests": {
+            "tests/xsh/stdlib/combined-storage-fixture.xsh::test_fake_block_discovery_stays_fake": {
+              "outcome": "passed",
+              "reason": null
+            },
+            "tests/xsh/stdlib/combined-storage-fixture.xsh::test_fake_pid1_signal_and_child_wait": {
+              "outcome": "passed",
+              "reason": null
+            },
+            "tests/xsh/stdlib/combined-storage-fixture.xsh::test_owned_regular_file_block_observation": {
+              "outcome": "passed",
+              "reason": null
+            },
+            "tests/xsh/stdlib/linux_partitions.xsh::test_linux_gpt_writer_rejects_bad_guids_extents_and_names": {
+              "outcome": "passed",
+              "reason": null
+            },
+            "tests/xsh/stdlib/linux_partitions.xsh::test_linux_partition_tables_roundtrip_owned_images": {
+              "outcome": "passed",
+              "reason": null
+            },
+            "tests/xsh/stdlib/linux_partitions.xsh::test_linux_partition_writer_rejects_invalid_records_without_mutation": {
+              "outcome": "passed",
+              "reason": null
+            },
+            "tests/xsh/stdlib/unix.xsh::test_unix_fake_child_events_are_typed": {
+              "outcome": "passed",
+              "reason": null
+            },
+            "tests/xsh/stdlib/unix.xsh::test_wait_pid1_event_timeout_kind": {
+              "outcome": "passed",
+              "reason": null
+            }
+          }
+        },
+        "zig": {
+          "counts": {
+            "passed": 8
+          },
+          "exit": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "712f4d8e56579d5e3a083991c240ce10d3175e97b249bd940b447340720f7d71",
+          "tests": {
+            "tests/xsh/stdlib/combined-storage-fixture.xsh::test_fake_block_discovery_stays_fake": {
+              "outcome": "passed",
+              "reason": null
+            },
+            "tests/xsh/stdlib/combined-storage-fixture.xsh::test_fake_pid1_signal_and_child_wait": {
+              "outcome": "passed",
+              "reason": null
+            },
+            "tests/xsh/stdlib/combined-storage-fixture.xsh::test_owned_regular_file_block_observation": {
+              "outcome": "passed",
+              "reason": null
+            },
+            "tests/xsh/stdlib/linux_partitions.xsh::test_linux_gpt_writer_rejects_bad_guids_extents_and_names": {
+              "outcome": "passed",
+              "reason": null
+            },
+            "tests/xsh/stdlib/linux_partitions.xsh::test_linux_partition_tables_roundtrip_owned_images": {
+              "outcome": "passed",
+              "reason": null
+            },
+            "tests/xsh/stdlib/linux_partitions.xsh::test_linux_partition_writer_rejects_invalid_records_without_mutation": {
+              "outcome": "passed",
+              "reason": null
+            },
+            "tests/xsh/stdlib/unix.xsh::test_unix_fake_child_events_are_typed": {
+              "outcome": "passed",
+              "reason": null
+            },
+            "tests/xsh/stdlib/unix.xsh::test_wait_pid1_event_timeout_kind": {
+              "outcome": "passed",
+              "reason": null
+            }
+          }
+        }
+      },
+      "fixtures_sha256": {
+        "tests/xsh/stdlib/combined-storage-fixture.xsh": "666f4b1c519f44fb05ad28d07980f6c809259c3d1526495281af5d50ac1aa4f8",
+        "tests/xsh/stdlib/linux_partitions.xsh": "f71be1c3b242bc76e09211c5c8ae8698ee8f7cef10222d8657a7e1dd115f3cd5",
+        "tests/xsh/stdlib/unix.xsh": "4467d876eb8a6181f59031dcff40ed0d3687759985d75d3c01ecfde94f02c52c"
+      },
+      "oracle_products_sha256": {
+        "xsh": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc",
+        "xsh-test-helper": "dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1",
+        "xsht": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c"
+      },
+      "ptrace": "unavailable; verified harmless source and unprivileged execution, not syscall-trace evidence"
+    },
+    "actual_summary_sha256": "52b1a8ce217334d89f13c49faa49aedceae94b103e3045f62911f9791f427c11",
+    "case_finished_events": {
+      "rust": [
+        {
+          "case_id": "tests/xsh/stdlib/combined-storage-fixture.xsh::test_fake_block_discovery_stays_fake",
+          "duration_ns": 1224363,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "9-1798518011795466550",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/xsh/stdlib/combined-storage-fixture.xsh::test_fake_pid1_signal_and_child_wait",
+          "duration_ns": 937718,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "9-1798518011795466550",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/xsh/stdlib/combined-storage-fixture.xsh::test_owned_regular_file_block_observation",
+          "duration_ns": 1675409,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "9-1798518011795466550",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/xsh/stdlib/linux_partitions.xsh::test_linux_gpt_writer_rejects_bad_guids_extents_and_names",
+          "duration_ns": 15773993,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "9-1798518011795466550",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/xsh/stdlib/linux_partitions.xsh::test_linux_partition_tables_roundtrip_owned_images",
+          "duration_ns": 13347490,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "9-1798518011795466550",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/xsh/stdlib/linux_partitions.xsh::test_linux_partition_writer_rejects_invalid_records_without_mutation",
+          "duration_ns": 5726556,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "9-1798518011795466550",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/xsh/stdlib/unix.xsh::test_unix_fake_child_events_are_typed",
+          "duration_ns": 984053,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "9-1798518011795466550",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/xsh/stdlib/unix.xsh::test_wait_pid1_event_timeout_kind",
+          "duration_ns": 882994,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "9-1798518011795466550",
+          "schema": 1
+        }
+      ],
+      "zxsh": [
+        {
+          "schema": 1,
+          "run_id": "39-1798518011854878966",
+          "event": "case_finished",
+          "case_id": "tests/xsh/stdlib/combined-storage-fixture.xsh::test_fake_block_discovery_stays_fake",
+          "outcome": "passed",
+          "duration_ns": 20297456,
+          "reason": null
+        },
+        {
+          "schema": 1,
+          "run_id": "39-1798518011854878966",
+          "event": "case_finished",
+          "case_id": "tests/xsh/stdlib/combined-storage-fixture.xsh::test_fake_pid1_signal_and_child_wait",
+          "outcome": "passed",
+          "duration_ns": 20176561,
+          "reason": null
+        },
+        {
+          "schema": 1,
+          "run_id": "39-1798518011854878966",
+          "event": "case_finished",
+          "case_id": "tests/xsh/stdlib/combined-storage-fixture.xsh::test_owned_regular_file_block_observation",
+          "outcome": "passed",
+          "duration_ns": 20178271,
+          "reason": null
+        },
+        {
+          "schema": 1,
+          "run_id": "39-1798518011854878966",
+          "event": "case_finished",
+          "case_id": "tests/xsh/stdlib/linux_partitions.xsh::test_linux_gpt_writer_rejects_bad_guids_extents_and_names",
+          "outcome": "passed",
+          "duration_ns": 20210277,
+          "reason": null
+        },
+        {
+          "schema": 1,
+          "run_id": "39-1798518011854878966",
+          "event": "case_finished",
+          "case_id": "tests/xsh/stdlib/linux_partitions.xsh::test_linux_partition_tables_roundtrip_owned_images",
+          "outcome": "passed",
+          "duration_ns": 20167575,
+          "reason": null
+        },
+        {
+          "schema": 1,
+          "run_id": "39-1798518011854878966",
+          "event": "case_finished",
+          "case_id": "tests/xsh/stdlib/linux_partitions.xsh::test_linux_partition_writer_rejects_invalid_records_without_mutation",
+          "outcome": "passed",
+          "duration_ns": 20176166,
+          "reason": null
+        },
+        {
+          "schema": 1,
+          "run_id": "39-1798518011854878966",
+          "event": "case_finished",
+          "case_id": "tests/xsh/stdlib/unix.xsh::test_unix_fake_child_events_are_typed",
+          "outcome": "passed",
+          "duration_ns": 20244577,
+          "reason": null
+        },
+        {
+          "schema": 1,
+          "run_id": "39-1798518011854878966",
+          "event": "case_finished",
+          "case_id": "tests/xsh/stdlib/unix.xsh::test_wait_pid1_event_timeout_kind",
+          "outcome": "passed",
+          "duration_ns": 20291332,
+          "reason": null
+        }
+      ]
+    },
+    "admission_observations": {
+      "redundant_filter": "Both CLI exit2 before case execution; corrected arguments only.",
+      "root_fixture_location": "Pinned Rust exit2 before case execution because its default discovery omits the root-level fixture, while c92 passed 8/8. Identical fixture moved under tests/xsh/stdlib before accepted paired run."
+    }
+  },
+  "exact_storage_boundaries": [
+    {
+      "file": "libs/sys/src/linux/partition.zig",
+      "blob": "13c713854c96b4b52074a777d5d16aeb3f931e9a",
+      "evidence": "7fd459dff55add5ce5c0a1ab19c54681a2fbe8f4",
+      "scope": "22/22 earlier aggregate, 8/8 native host and 23 actual published Rust ordinary-file oracles, not a device qualification."
+    },
+    {
+      "file": "apps/zxsh/src/host_partitions.zig",
+      "blob": "13fbb182d8e5ed135409e5c0f172eab9befe5ed3",
+      "evidence": "7fd459dff55add5ce5c0a1ab19c54681a2fbe8f4"
+    },
+    {
+      "file": "apps/zxsh/src/host_partitions_oracle.zig",
+      "blob": "429d15d4533d5d8d932e3b55514df793c157e1f0",
+      "evidence": "7fd459dff55add5ce5c0a1ab19c54681a2fbe8f4"
+    },
+    {
+      "file": "libs/sys/src/linux/block_discovery.zig",
+      "blob": "de496781f0b59542170e42aa464d317c17828ac9",
+      "evidence": "f7e77871cc6e975deebb0b548b711fc31244cc0e",
+      "scope": "11 pure controls, 5 native host tests, 70 private source-model rows; no live device enumeration."
+    },
+    {
+      "file": "apps/zxsh/src/host_block_devices.zig",
+      "blob": "efa51f15b97daeb1c0fc59d569f1ad88a17d00f3",
+      "evidence": "f7e77871cc6e975deebb0b548b711fc31244cc0e"
+    },
+    {
+      "file": "apps/zxsh/src/host_block_observe.zig",
+      "blob": "7e03e8e341428fc1cad0627f5cd26dd40213db4e",
+      "evidence": "4c96f46cbdbd35f4524831f4a3e77342784da318",
+      "scope": "3 native, 92 original Rust ordinary-file rows, 12 reference diagnostics; no real device ioctl."
+    },
+    {
+      "file": "libs/sys/src/linux/pid1.zig",
+      "blob": "9cf4d976c52f20f2977f88fec1346b0b186b8124",
+      "evidence": "e2cf3c43d6c3b89a643422103182707ea302a323",
+      "scope": "3 scheduler and 2 owned-child tests, 17 mock traces, no live PID1."
+    },
+    {
+      "file": "libs/sys/src/linux/storage_tests.zig",
+      "blob": "56103cea08248d371a09d0e12c3942b394b24ddd",
+      "evidence": "bfa02b2fc13f26bc9082b97c6e1a3733f0644ce1",
+      "scope": "Exact registry intake and AST, not a published whole-root native result."
+    }
+  ],
+  "app_intake": {
+    "manifest": "168ac5b4d9b8f0b3a794d26792a4493d1f2929e0",
+    "eval_blob": "daf6e69d75c4c4690d8ce0b11e2f9e0343914ba8",
+    "test_registry_blob": "42ac818174999d1a85a30d084c6877e3512b4532",
+    "note": "Exact intake storage dispatch hunks preserved through worker/status changes. This proves ordinary-file and fake boundary behavior only; no real PID1, device, privileged, general ARM64/macOS, full matrix, canonical reference promotion, or consumer adoption claim."
+  },
+  "integration": {
+    "review_base": "4b885ddbf7ac9f9318550e5273f146de05db0b1e",
+    "source_delta": "4b885ddbf7ac9f9318550e5273f146de05db0b1e..c92bbc8834306fc29f84206ec98ddf6f81f612fa",
+    "condition": "Only apply the validated tree delta on a post-#198 canonical successor; do not merge its isolated b293 pin ancestry. Review each inherited owner boundary. Production qualification and BPOZ-338 owner pin decision remain separate."
+  }
+}

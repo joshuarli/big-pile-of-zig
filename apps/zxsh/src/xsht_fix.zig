@@ -99,7 +99,7 @@ const Fixer = struct {
         const only = self.options.only;
         const infer_returns = try self.discovery.inferPureReturns(self.path) or
             (named(only, "lint.prefer-inferred-pure-return") and !try self.discovery.annotateIncludesReturns(self.path));
-        var keyed = try self.discovery.keyedRules(self.path, only);
+        var keyed = try self.discovery.checkedKeyedRules(self.env, self.path, only);
         // Rust judges a module within the script that imports it, and what it
         // has changed of the module as a script of its own.
         keyed.imported = self.options.imported and round == 0;

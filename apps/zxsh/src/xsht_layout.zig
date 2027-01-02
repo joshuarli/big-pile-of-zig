@@ -361,7 +361,10 @@ const Writer = struct {
     /// `keptForComment` for a definition, whose span has its `export`.
     fn definitionKeptForComment(self: *Writer, span: Span, body_end: usize, out: *Text) Error!bool {
         if (!self.hasCommentIn(span.start, body_end)) return false;
-        const text = std.mem.trimEnd(u8, span.slice(self.source), "\r\n");
+        // A statement ending at an inline comment includes the authored
+        // horizontal margin before it. trailingComment owns that margin and
+        // writes exactly one space, including after a kept declaration.
+        const text = std.mem.trimEnd(u8, span.slice(self.source), " \t\r\n");
         try self.put(out, if (std.mem.startsWith(u8, text, "export")) std.mem.trimStart(u8, text["export".len..], " \t\r\n") else text);
         self.skipCommentsBefore(span.end);
         return true;
@@ -448,7 +451,7 @@ const Writer = struct {
                 try self.print(out, " {s} ", .{assign.op});
                 try self.writeValue(assign.value, true, out);
             },
-            .function => |function| try self.writeFunction(function, indent, out),
+            .function => |function| try self.writeFunction(function, stmt.span, indent, out),
             .signal_hook => |hook| {
                 try self.print(out, "on {s}", .{hook.signal});
                 if (hook.pre_cancel) |duration| try self.print(out, " --pre-cancel={s}", .{duration});
@@ -637,7 +640,12 @@ const Writer = struct {
     // Definitions
 
     fn writeTypeDef(self: *Writer, def: *const syntax.TypeDef, span: Span, indent: usize, out: *Text) Error!void {
-        if (def.body == .variants and try self.definitionKeptForComment(span, span.end, out)) return;
+        // A declaration whose written record fields, module entries or
+        // callable type contain comments keeps that whole authored header.
+        // Reformatting a field/parameter under renderInline would discard
+        // its exact attachment. Semantic validation and idempotence remain
+        // in xsht_format; never skip a desugared expansion.
+        if (!self.holdsSugar(span) and try self.definitionKeptForComment(span, span.end, out)) return;
         if (def.nominal) try self.put(out, "nominal ");
         try self.print(out, "{s} {s}", .{ if (def.body == .variants) "enum" else "type", def.name });
         if (def.params.len != 0) {
@@ -707,7 +715,7 @@ const Writer = struct {
     /// one variant on each line.
     fn writeErrorDef(self: *Writer, def: *const syntax.ErrorDef, span: Span, indent: usize, out: *Text) Error!void {
         const variants = def.variants;
-        if (try self.definitionKeptForComment(span, variants[variants.len - 1].span.end, out)) return;
+        if (!self.holdsSugar(span) and try self.definitionKeptForComment(span, variants[variants.len - 1].span.end, out)) return;
         const parts = try self.arena.alloc([]const u8, variants.len);
         for (variants, parts) |variant, *part| {
             var text: Text = .empty;
@@ -737,7 +745,16 @@ const Writer = struct {
         }
     }
 
-    fn writeFunction(self: *Writer, function: *const syntax.Function, indent: usize, out: *Text) Error!void {
+    fn writeFunction(self: *Writer, function: *const syntax.Function, span: Span, indent: usize, out: *Text) Error!void {
+        const header: Span = .{ .start = span.start, .end = function.body.span.start };
+        if (!self.holdsSugar(header) and try self.definitionKeptForComment(header, header.end, out)) {
+            // Keep the authored signature (including comments beside a
+            // parameter and nested callable types), but lay out the body
+            // normally. Its own comments stay with its statements.
+            try self.put(out, " ");
+            try self.writeBlock(function.body, indent, out);
+            return;
+        }
         if (function.word == .@"test") {
             try self.print(out, "test {s}", .{function.name});
             if (function.effects) |effects| {
@@ -2651,3 +2668,41 @@ const Expander = struct {
         return self.expr(span, .{ .binary = .{ .op = op, .left = left, .right = right } });
     }
 };
+
+test "authored declaration comments retain exact pinned layout and idempotence" {
+    // The checked reference outputs are archived in bpoz291-fmt-comments.
+    // This leaf exercises layout only: no permission to bypass the normal
+    // checker or sameProgram gate for a native fmt invocation.
+    const cases = [_]struct { name: []const u8, source: []const u8, expected: []const u8 }{
+        .{ .name = "record-field-comments", .source = "export type Host = {\n  # as the resolver sees it\n  name: Str,\n  port: Int, # café\n  # last\n}\ntype Pair = {a: Int, b: Int} # both\n", .expected = "export type Host = {\n  # as the resolver sees it\n  name: Str,\n  port: Int, # café\n  # last\n}\n\ntype Pair = {a: Int, b: Int} # both\n" },
+        .{ .name = "record-trailing", .source = "type Host = {\n  # inside\n  name: Str,\n} # after\n", .expected = "type Host = {\n  # inside\n  name: Str,\n} # after\n" },
+        .{ .name = "enum-trailing", .source = "enum Choice {\n  # inside\n  Empty,\n} # after\n", .expected = "enum Choice {\n  # inside\n  Empty,\n} # after\n" },
+        .{ .name = "error-trailing", .source = "error Lookup =\n  # inside\n  Missing(name: Str) # after\n", .expected = "error Lookup =\n  # inside\n  Missing(name: Str) # after\n" },
+        .{ .name = "export-params", .source = "##! Parameter comment test.\n\n## Add operands.\nexport pure add(\n  # left operand\n  a: Int,\n  b: Int, # café\n  # last\n) -> Int { a+b }  # after\nprint (add(1,2))\n", .expected = "##! Parameter comment test.\n\n## Add operands.\nexport pure add(\n  # left operand\n  a: Int,\n  b: Int, # café\n  # last\n) -> Int { a + b } # after\n\nprint add(1, 2)\n" },
+        .{ .name = "proc-before-comma", .source = "proc add(a: Int # before comma\n, b: Int) -> Int { a+b } # after\n", .expected = "proc add(a: Int # before comma\n, b: Int) -> Int { a + b } # after\n" },
+        .{ .name = "pure-after-comma", .source = "pure first(a, # after comma\n b) { a } # after\n", .expected = "pure first(a, # after comma\n b) { a } # after\n" },
+        .{ .name = "pure-empty", .source = "pure empty( # empty\n) -> Int { 0 } # after\n", .expected = "pure empty( # empty\n) -> Int { 0 } # after\n" },
+        .{ .name = "pure-default", .source = "pure defaulted(a = 1 # last\n) { a } # after\n", .expected = "pure defaulted(a = 1 # last\n) { a } # after\n" },
+        .{ .name = "stream-comment", .source = "stream items(\n  # count\n  value: Int,\n) -> Stream[Int] { yield value } # after\n", .expected = "stream items(\n  # count\n  value: Int,\n) -> Stream[Int] { yield value } # after\n" },
+        .{ .name = "cli-comment", .source = "cli main(\n  # label\n  value: Str,\n) { print $value } # after\n", .expected = "cli main(\n  # label\n  value: Str,\n) { print $value } # after\n" },
+        .{ .name = "callable-alias", .source = "type Render = pure(\n  # label\n  value: Str,\n) -> Str # after\n", .expected = "type Render = pure(\n  # label\n  value: Str,\n) -> Str # after\n" },
+        .{ .name = "module-callable", .source = "type Plugin = module {\n  export pure render(\n    # label\n    value: Str,\n  ) -> Str\n} # after\n", .expected = "type Plugin = module {\n  export pure render(\n    # label\n    value: Str,\n  ) -> Str\n} # after\n" },
+        .{ .name = "nested-callable", .source = "pure invoke(f: pure(\n  # label\n  value: Int,\n) -> Int) -> Int { f(1) } # after\n", .expected = "pure invoke(f: pure(\n  # label\n  value: Int,\n) -> Int) -> Int { f(1) } # after\n" },
+        .{ .name = "record-trailing-space", .source = "type Host = {\n  # inside\n  name: Str,\n}    # after\n", .expected = "type Host = {\n  # inside\n  name: Str,\n} # after\n" },
+        .{ .name = "module-contract", .source = "type Plugin = module {\n  export let name: Str\n  export optional let description: Str\n  export proc execute(root: Path) [fs, error] -> Result[Unit, Error]\n  export pure label(name: Str) -> Str\n}\n\nlet plugin: Module[Plugin] = module.load(p\"plugin.xsh\")?.require(Plugin)?\n", .expected = "type Plugin = module {\n  export let name: Str\n  export optional let description: Str\n  export proc execute(root: Path) [fs, error] -> Result[Unit, Error]\n  export pure label(name: Str) -> Str\n}\n\nlet plugin: Module[Plugin] = module.load(p\"plugin.xsh\")?.require(Plugin)?\n" },
+        .{ .name = "wire-enum", .source = "const prefix = \"rea\"\nenum State: Str {\n  # External spelling stays stable.\n  Ready = prefix + \"dy\",\n  Empty = \"\",\n}\n", .expected = "const prefix = \"rea\"\n\nenum State: Str {\n  # External spelling stays stable.\n  Ready = prefix + \"dy\",\n  Empty = \"\",\n}\n" },
+        .{ .name = "body-comments", .source = "pure add(a: Int,b: Int) -> Int {\n  # keep body comment\n  a+b\n}\n", .expected = "pure add(a: Int, b: Int) -> Int {\n  # keep body comment\n  a + b\n}\n" },
+    };
+    for (cases) |case| {
+        var memory: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer memory.deinit();
+        const arena = memory.allocator();
+        const actual = layOut(arena, case.source, .{ .width = 120 }) catch |err| {
+            std.debug.print("formatter fixture {s}: {s}\n", .{ case.name, @errorName(err) });
+            return err;
+        };
+        if (!std.mem.eql(u8, case.expected, actual)) std.debug.print("formatter fixture {s}: output drift\n", .{case.name});
+        try std.testing.expectEqualStrings(case.expected, actual);
+        try std.testing.expectEqualStrings(actual, try layOut(arena, actual, .{ .width = 120 }));
+    }
+}

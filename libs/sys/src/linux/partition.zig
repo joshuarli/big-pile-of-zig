@@ -45,11 +45,15 @@ pub const Error = error{
     OverlappingPartitions,
     InvalidDosId,
     InvalidDosType,
+    UnsupportedDosType,
     DosFieldOutOfRange,
     UnsupportedDosMetadata,
-    InvalidGuid,
+    InvalidDiskGuid,
+    InvalidTypeGuid,
+    InvalidPartitionGuid,
     DuplicateGuid,
     MissingGuidEntropy,
+    InvalidGptNameEncoding,
     InvalidGptName,
 };
 
@@ -69,6 +73,9 @@ pub const Existing = struct {
 
 pub const DosPlan = struct {
     sector0: [sector_prefix]u8,
+    /// The live adapter must probe old GPT headers in the existing
+    /// read/write order; an in-memory fixture can use captured magic below.
+    probe_old_gpt: bool,
     retire_primary: bool,
     retire_backup: bool,
 };
@@ -92,18 +99,55 @@ pub const Plan = union(enum) {
 
 fn validateExtents(partitions: []const Partition, max_index: i64, first: u64, last: u64) Error!void {
     if (partitions.len > @as(usize, @intCast(max_index))) return error.TooManyPartitions;
-    for (partitions, 0..) |part, n| {
+    var indices: std.bit_set.Static(gpt_entry_count) = .empty;
+    // Reference checks every slot and individual extent before checking
+    // pairwise overlap. Preserve the first diagnostic even on mixed faults.
+    for (partitions) |part| {
         if (part.index < 1 or part.index > max_index) return error.InvalidIndex;
+        const index: usize = @intCast(part.index - 1);
+        if (indices.isSet(index)) return error.InvalidIndex;
+        indices.set(index);
         if (part.start < 0 or part.end < part.start or part.size <= 0) return error.InvalidExtent;
         const start: u64 = @intCast(part.start);
         const end: u64 = @intCast(part.end);
         const size: u64 = @intCast(part.size);
         if (end - start + 1 != size or start < first or end > last) return error.InvalidExtent;
+    }
+    for (partitions, 0..) |part, n| {
         for (partitions[0..n]) |previous| {
-            if (previous.index == part.index) return error.InvalidIndex;
             if (part.start <= previous.end and previous.start <= part.end) return error.OverlappingPartitions;
         }
     }
+}
+
+const Bounds = struct {
+    count: u64,
+    entry_sectors: u64 = 0,
+    first: u64,
+    last: u64,
+};
+
+fn checkedBounds(geometry: Geometry, table: Table) Error!Bounds {
+    const count = try geometry.sectors(table.sector_size);
+    const bounds: Bounds = switch (table.label) {
+        .dos => .{ .count = count, .first = 1, .last = count - 1 },
+        .gpt => blk: {
+            if (count < 34) return error.DeviceTooSmall;
+            const entry_sectors = gpt_entries_size / geometry.sector_size + @intFromBool(gpt_entries_size % geometry.sector_size != 0);
+            const first = 2 + entry_sectors;
+            const last = count -| (entry_sectors + 2);
+            if (last <= first) return error.DeviceTooSmall;
+            break :blk .{ .count = count, .entry_sectors = entry_sectors, .first = first, .last = last };
+        },
+    };
+    try validateExtents(table.partitions, if (table.label == .gpt) gpt_entry_count else 4, bounds.first, bounds.last);
+    return bounds;
+}
+
+/// Validate geometry and all partition slots/extents before caller I/O.
+/// prepare and prepareWithEntropy use this same reference-ordered check.
+pub fn validate(geometry: Geometry, table: Table) Error!void {
+    _ = try checkedBounds(geometry, table);
 }
 
 fn parseHex(text: []const u8, comptime T: type) ?T {
@@ -113,7 +157,7 @@ fn parseHex(text: []const u8, comptime T: type) ?T {
     return std.fmt.parseInt(T, hex, 16) catch null;
 }
 
-fn parseGuid(text: []const u8) Error!Guid {
+fn parseGuid(text: []const u8) error{InvalidGuid}!Guid {
     if (text.len != 36) return error.InvalidGuid;
     var bytes: Guid = undefined;
     var n: usize = 0;
@@ -137,20 +181,25 @@ fn parseGuid(text: []const u8) Error!Guid {
     return bytes;
 }
 
-const Entropy = struct {
+const GuidInputs = struct {
     inputs: []const Guid,
     used: usize = 0,
 
-    fn resolve(self: *Entropy, text: []const u8, generate: bool) Error!Guid {
-        if (text.len != 0 or !generate) return parseGuid(text);
+    pub fn next(self: *GuidInputs) error{MissingGuidEntropy}!Guid {
         if (self.used == self.inputs.len) return error.MissingGuidEntropy;
-        var bytes = self.inputs[self.used];
+        const bytes = self.inputs[self.used];
         self.used += 1;
-        bytes[6] = (bytes[6] & 0x0f) | 0x40;
-        bytes[8] = (bytes[8] & 0x3f) | 0x80;
         return bytes;
     }
 };
+
+fn resolveGuid(entropy: anytype, text: []const u8, generate: bool, comptime invalid: Error) !Guid {
+    if (text.len != 0 or !generate) return parseGuid(text) catch return invalid;
+    var bytes = try entropy.next();
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    return bytes;
+}
 
 fn guidWire(guid: Guid) Guid {
     return .{
@@ -160,17 +209,16 @@ fn guidWire(guid: Guid) Guid {
 }
 
 fn gptName(name: []const u8) Error![72]u8 {
-    if (name.len > 36 * 4 or std.mem.findScalar(u8, name, 0) != null or
-        !std.unicode.utf8ValidateSlice(name)) return error.InvalidGptName;
-    const count = std.unicode.calcUtf16LeLen(name) catch return error.InvalidGptName;
+    if (!std.unicode.utf8ValidateSlice(name)) return error.InvalidGptNameEncoding;
+    if (name.len > 36 * 4 or std.mem.findScalar(u8, name, 0) != null) return error.InvalidGptName;
+    const count = std.unicode.calcUtf16LeLen(name) catch return error.InvalidGptNameEncoding;
     if (count > 36) return error.InvalidGptName;
     var units: [36]u16 = @splat(0);
-    _ = std.unicode.utf8ToUtf16Le(&units, name) catch return error.InvalidGptName;
+    _ = std.unicode.utf8ToUtf16Le(&units, name) catch return error.InvalidGptNameEncoding;
     return std.mem.asBytes(&units).*;
 }
 
 fn prepareDos(count: u64, existing: Existing, table: Table) Error!DosPlan {
-    try validateExtents(table.partitions, 4, 1, count - 1);
     var sector0 = existing.sector0;
     var had_protective = false;
     if (std.mem.eql(u8, sector0[signature_offset..][0..2], &.{ 0x55, 0xaa })) {
@@ -186,7 +234,7 @@ fn prepareDos(count: u64, existing: Existing, table: Table) Error!DosPlan {
     for (table.partitions) |part| {
         if (part.start > std.math.maxInt(u32) or part.size > std.math.maxInt(u32)) return error.DosFieldOutOfRange;
         const kind = parseHex(part.kind, u8) orelse return error.InvalidDosType;
-        if (kind == 0 or kind == 0x05 or kind == 0x0f or kind == 0x85) return error.InvalidDosType;
+        if (kind == 0 or kind == 0x05 or kind == 0x0f or kind == 0x85) return error.UnsupportedDosType;
         if (part.name.len != 0 or part.uuid.len != 0) return error.UnsupportedDosMetadata;
         const index: usize = @intCast(part.index - 1);
         const entry = sector0[partition_offset + index * 16 ..][0..16];
@@ -200,6 +248,7 @@ fn prepareDos(count: u64, existing: Existing, table: Table) Error!DosPlan {
     sector0[signature_offset..][0..2].* = .{ 0x55, 0xaa };
     return .{
         .sector0 = sector0,
+        .probe_old_gpt = had_protective and count > 2,
         .retire_primary = had_protective and count > 2 and std.mem.eql(u8, &existing.primary_magic, "EFI PART"),
         .retire_backup = had_protective and count > 2 and std.mem.eql(u8, &existing.backup_magic, "EFI PART"),
     };
@@ -246,21 +295,18 @@ fn makeHeader(spec: HeaderSpec) [gpt_header_size]u8 {
     return bytes;
 }
 
-fn prepareGpt(count: u64, sector_size: u64, table: Table, guid_inputs: []const Guid) Error!GptPlan {
-    if (count < 34) return error.DeviceTooSmall;
-    const entry_sectors = gpt_entries_size / sector_size + @intFromBool(gpt_entries_size % sector_size != 0);
-    const first = 2 + entry_sectors;
-    const last = count -| (entry_sectors + 2);
-    if (last <= first) return error.DeviceTooSmall;
-    try validateExtents(table.partitions, gpt_entry_count, first, last);
-    var entropy = Entropy{ .inputs = guid_inputs };
-    const disk_guid = try entropy.resolve(table.id, true);
+fn prepareGpt(bounds: Bounds, table: Table, entropy: anytype) !GptPlan {
+    const count = bounds.count;
+    const entry_sectors = bounds.entry_sectors;
+    const first = bounds.first;
+    const last = bounds.last;
+    const disk_guid = try resolveGuid(entropy, table.id, true, error.InvalidDiskGuid);
     var identifiers: [gpt_entry_count + 1]Guid = undefined;
     identifiers[0] = disk_guid;
     var entries: [gpt_entries_size]u8 = @splat(0);
     for (table.partitions, 0..) |part, n| {
-        const kind = try parseGuid(part.kind);
-        const uuid = try entropy.resolve(part.uuid, true);
+        const kind = try resolveGuid(entropy, part.kind, false, error.InvalidTypeGuid);
+        const uuid = try resolveGuid(entropy, part.uuid, true, error.InvalidPartitionGuid);
         for (identifiers[0 .. n + 1]) |previous| {
             if (std.mem.eql(u8, &uuid, &previous)) return error.DuplicateGuid;
         }
@@ -301,16 +347,23 @@ fn prepareGpt(count: u64, sector_size: u64, table: Table, guid_inputs: []const G
     };
 }
 
-/// Pure bounded encoder. Empty GPT identifiers consume the next supplied
-/// sixteen-byte entropy item (disk first, then partitions in input order);
-/// version/variant bits are set as in the reference. Explicit GUIDs consume
-/// none. The caller is responsible for supplying actual randomness if needed.
-pub fn prepare(geometry: Geometry, existing: Existing, table: Table, guid_inputs: []const Guid) Error!Plan {
-    const count = try geometry.sectors(table.sector_size);
+/// Pure bounded encoder with a demand-driven caller entropy provider.
+/// The provider's next() is called exactly when the reference would ask
+/// for an empty identifier, disk first, then partitions in input order;
+/// provider failures propagate before any later validation or writes.
+/// No host operation is implemented by this module.
+pub fn prepareWithEntropy(geometry: Geometry, existing: Existing, table: Table, entropy: anytype) !Plan {
+    const bounds = try checkedBounds(geometry, table);
     return switch (table.label) {
-        .dos => .{ .dos = try prepareDos(count, existing, table) },
-        .gpt => .{ .gpt = try prepareGpt(count, geometry.sector_size, table, guid_inputs) },
+        .dos => .{ .dos = try prepareDos(bounds.count, existing, table) },
+        .gpt => .{ .gpt = try prepareGpt(bounds, table, entropy) },
     };
+}
+
+/// Pure deterministic fixture convenience using caller-supplied entropy.
+pub fn prepare(geometry: Geometry, existing: Existing, table: Table, guid_inputs: []const Guid) Error!Plan {
+    var entropy = GuidInputs{ .inputs = guid_inputs };
+    return prepareWithEntropy(geometry, existing, table, &entropy);
 }
 
 fn writePadded(image: []u8, offset: usize, len: usize, data: []const u8) void {
@@ -480,10 +533,10 @@ test "partition validation is atomic on bad DOS geometry, indices, extents and m
         .{ .part = .{ .index = 2, .start = 64, .end = 127, .size = 65, .kind = "83" }, .err = error.InvalidExtent },
         .{ .part = .{ .index = 2, .start = 128, .end = 128, .size = 1, .kind = "83" }, .err = error.InvalidExtent },
         .{ .part = .{ .index = 2, .start = 1, .end = 2, .size = 2, .kind = "invalid" }, .err = error.InvalidDosType },
-        .{ .part = .{ .index = 2, .start = 1, .end = 2, .size = 2, .kind = "05" }, .err = error.InvalidDosType },
-        .{ .part = .{ .index = 2, .start = 1, .end = 2, .size = 2, .kind = "0f" }, .err = error.InvalidDosType },
-        .{ .part = .{ .index = 2, .start = 1, .end = 2, .size = 2, .kind = "85" }, .err = error.InvalidDosType },
-        .{ .part = .{ .index = 2, .start = 1, .end = 2, .size = 2, .kind = "00" }, .err = error.InvalidDosType },
+        .{ .part = .{ .index = 2, .start = 1, .end = 2, .size = 2, .kind = "05" }, .err = error.UnsupportedDosType },
+        .{ .part = .{ .index = 2, .start = 1, .end = 2, .size = 2, .kind = "0f" }, .err = error.UnsupportedDosType },
+        .{ .part = .{ .index = 2, .start = 1, .end = 2, .size = 2, .kind = "85" }, .err = error.UnsupportedDosType },
+        .{ .part = .{ .index = 2, .start = 1, .end = 2, .size = 2, .kind = "00" }, .err = error.UnsupportedDosType },
         .{ .part = .{ .index = 2, .start = 1, .end = 2, .size = 2, .kind = "83", .uuid = part_id }, .err = error.UnsupportedDosMetadata },
         .{ .part = .{ .index = 2, .start = 1, .end = 2, .size = 2, .kind = "83", .name = "root" }, .err = error.UnsupportedDosMetadata },
     };
@@ -520,15 +573,15 @@ test "GPT rejects malformed UUIDs, duplicate identifiers, invalid names and rang
         .{ .part = .{ .index = 2, .start = 223, .end = 223, .size = 1, .kind = linux_kind, .uuid = part_id }, .err = error.InvalidExtent },
         .{ .part = .{ .index = 2, .start = 128, .end = 129, .size = 3, .kind = linux_kind, .uuid = part_id }, .err = error.InvalidExtent },
         .{ .part = .{ .index = 2, .start = 127, .end = 128, .size = 2, .kind = linux_kind, .uuid = part_id }, .err = error.OverlappingPartitions },
-        .{ .part = .{ .index = 2, .start = 128, .end = 129, .size = 2, .kind = "invalid", .uuid = part_id }, .err = error.InvalidGuid },
-        .{ .part = .{ .index = 2, .start = 128, .end = 129, .size = 2, .kind = linux_kind, .uuid = "invalid" }, .err = error.InvalidGuid },
-        .{ .part = .{ .index = 2, .start = 128, .end = 129, .size = 2, .kind = linux_kind, .uuid = "00000000-0000-0000-0000-000000000000" }, .err = error.InvalidGuid },
+        .{ .part = .{ .index = 2, .start = 128, .end = 129, .size = 2, .kind = "invalid", .uuid = part_id }, .err = error.InvalidTypeGuid },
+        .{ .part = .{ .index = 2, .start = 128, .end = 129, .size = 2, .kind = linux_kind, .uuid = "invalid" }, .err = error.InvalidPartitionGuid },
+        .{ .part = .{ .index = 2, .start = 128, .end = 129, .size = 2, .kind = linux_kind, .uuid = "00000000-0000-0000-0000-000000000000" }, .err = error.InvalidPartitionGuid },
         .{ .part = .{ .index = 2, .start = 128, .end = 129, .size = 2, .kind = linux_kind, .uuid = disk_id }, .err = error.DuplicateGuid },
         .{ .part = .{ .index = 2, .start = 128, .end = 129, .size = 2, .kind = linux_kind, .uuid = part_id }, .err = error.DuplicateGuid },
         .{ .part = .{ .index = 2, .start = 128, .end = 129, .size = 2, .kind = linux_kind }, .err = error.MissingGuidEntropy },
         .{ .part = .{ .index = 2, .start = 128, .end = 129, .size = 2, .kind = linux_kind, .uuid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", .name = "abcdefghijklmnopqrstuvwxyzabcdefghijk" }, .err = error.InvalidGptName },
         .{ .part = .{ .index = 2, .start = 128, .end = 129, .size = 2, .kind = linux_kind, .uuid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", .name = "bad\x00name" }, .err = error.InvalidGptName },
-        .{ .part = .{ .index = 2, .start = 128, .end = 129, .size = 2, .kind = linux_kind, .uuid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", .name = "\xc2" }, .err = error.InvalidGptName },
+        .{ .part = .{ .index = 2, .start = 128, .end = 129, .size = 2, .kind = linux_kind, .uuid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", .name = "\xc2" }, .err = error.InvalidGptNameEncoding },
     };
     for (bad) |case| {
         const parts = [_]Partition{ good, case.part };
@@ -538,7 +591,7 @@ test "GPT rejects malformed UUIDs, duplicate identifiers, invalid names and rang
     }
     table.partitions = &.{good};
     table.id = "invalid";
-    try std.testing.expectError(error.InvalidGuid, writeFixture(&image, 512, table, &.{}));
+    try std.testing.expectError(error.InvalidDiskGuid, writeFixture(&image, 512, table, &.{}));
     table.id = "";
     try std.testing.expectError(error.MissingGuidEntropy, writeFixture(&image, 512, table, &.{}));
     table.partitions = &.{.{ .index = 1, .start = 64, .end = 127, .size = 64, .kind = linux_kind }};
@@ -569,4 +622,47 @@ test "large and minimal geometry plans stay bounded without allocating a disk im
     try std.testing.expectError(error.DosFieldOutOfRange, prepare(geometry, .{}, dos, &.{}));
     dos.partitions = &.{.{ .index = 1, .start = 1, .end = overflow, .size = overflow, .kind = "83" }};
     try std.testing.expectError(error.DosFieldOutOfRange, prepare(geometry, .{}, dos, &.{}));
+}
+
+test "reference-ordered validation and demand-driven entropy retain first faults" {
+    const Provider = struct {
+        calls: usize = 0,
+        fail_at: usize = std.math.maxInt(usize),
+
+        pub fn next(self: *@This()) error{EntropyUnavailable}!Guid {
+            const index = self.calls;
+            self.calls += 1;
+            if (index == self.fail_at) return error.EntropyUnavailable;
+            return @splat(@as(u8, @intCast(index + 1)));
+        }
+    };
+    const geometry = Geometry{ .total_bytes = 131072, .sector_size = 512 };
+    const good = Partition{ .index = 1, .start = 64, .end = 80, .size = 17, .kind = linux_kind };
+    const overlap = Partition{ .index = 2, .start = 70, .end = 90, .size = 21, .kind = linux_kind };
+    const bad_index = Partition{ .index = 129, .start = 90, .end = 100, .size = 11, .kind = linux_kind };
+    var table = Table{ .label = .gpt, .id = "", .sector_size = 512, .partitions = &.{ good, overlap, bad_index } };
+    var entropy = Provider{};
+    try std.testing.expectError(error.InvalidIndex, validate(geometry, table));
+    try std.testing.expectError(error.InvalidIndex, prepareWithEntropy(geometry, .{}, table, &entropy));
+    try std.testing.expectEqual(@as(usize, 0), entropy.calls);
+
+    var bad = good;
+    bad.kind = "malformed";
+    table.partitions = &.{bad};
+    try std.testing.expectError(error.InvalidTypeGuid, prepareWithEntropy(geometry, .{}, table, &entropy));
+    try std.testing.expectEqual(@as(usize, 1), entropy.calls); // disk only
+    entropy = .{ .fail_at = 0 };
+    try std.testing.expectError(error.EntropyUnavailable, prepareWithEntropy(geometry, .{}, table, &entropy));
+    try std.testing.expectEqual(@as(usize, 1), entropy.calls);
+
+    entropy = .{};
+    table.id = disk_id;
+    bad.kind = linux_kind;
+    bad.name = "bad\x00name";
+    table.partitions = &.{bad};
+    try std.testing.expectError(error.InvalidGptName, prepareWithEntropy(geometry, .{}, table, &entropy));
+    try std.testing.expectEqual(@as(usize, 1), entropy.calls); // UUID before name
+    entropy = .{ .fail_at = 0 };
+    try std.testing.expectError(error.EntropyUnavailable, prepareWithEntropy(geometry, .{}, table, &entropy));
+    try std.testing.expectEqual(@as(usize, 1), entropy.calls);
 }

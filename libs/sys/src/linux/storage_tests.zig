@@ -5,6 +5,7 @@
 
 test {
     _ = @import("pid1.zig");
+    _ = @import("block_discovery.zig");
     _ = @import("partition.zig");
     _ = @import("device.zig");
     _ = @import("device_signatures.zig");

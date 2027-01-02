@@ -59,7 +59,7 @@ pub const Type = enum(u32) {
     }
 
     pub fn isScalarSortKey(t: Type) bool {
-        return t == .int or t == .float or t == .str or t == .bool or t == .path;
+        return t == .int or t == .float or t == .str or t == .bool or t == .path or t == .rel_path;
     }
 
     pub fn isDisplayable(t: Type) bool {
@@ -1205,10 +1205,56 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
+    // Maps and sets cross a module boundary only when every contained
+    // value is detached by copyModuleData. In particular, neither a nested
+    // erased value nor a child-local handle is an admissible collection item.
+    fn closedModuleCollectionData(self: Self, t: Type) bool {
+        if (!self.valid(t)) return false;
+        switch (t) {
+            .int, .uint, .duration, .bool, .str, .bytes, .path, .rel_path, .float, .regex, .digest => return true,
+            else => {},
+        }
+        return switch (self.rawDesc(t)) {
+            .optional, .list => |inner| self.closedModuleCollectionData(inner),
+            .map => |m| m.key.isSetItem() and self.closedModuleCollectionData(m.value),
+            .set => |inner| inner.isSetItem(),
+            .record => |fields| for (fields) |member| {
+                if (!self.closedModuleCollectionData(member.ty)) break false;
+            } else true,
+            else => false,
+        };
+    }
+
+    // Container contracts are invariant: neither a different integer domain
+    // nor a differently shaped record can occupy a nested collection slot.
+    // Descriptor indices are local to each independently prepared module.
+    fn sameModuleCollectionData(self: Self, wanted: Type, child: Self, got: Type) bool {
+        if (!self.closedModuleCollectionData(wanted) or !child.closedModuleCollectionData(got)) return false;
+        return self.sameModuleCollectionShape(wanted, child, got);
+    }
+
+    fn sameModuleCollectionShape(self: Self, wanted: Type, child: Self, got: Type) bool {
+        if (@intFromEnum(wanted) < Type.builtin_count or @intFromEnum(got) < Type.builtin_count) return wanted == got;
+        const left = self.rawDesc(wanted);
+        const right = child.rawDesc(got);
+        return switch (left) {
+            .optional => |inner| right == .optional and self.sameModuleCollectionShape(inner, child, right.optional),
+            .list => |inner| right == .list and self.sameModuleCollectionShape(inner, child, right.list),
+            .map => |m| right == .map and m.key == right.map.key and self.sameModuleCollectionShape(m.value, child, right.map.value),
+            .set => |inner| right == .set and inner == right.set,
+            .record => |fields| right == .record and fields.len == right.record.len and for (fields) |member| {
+                const index = child.field(got, member.name) orelse break false;
+                if (!self.sameModuleCollectionShape(member.ty, child, right.record[index].ty)) break false;
+            } else true,
+            else => false,
+        };
+    }
+
     fn moduleData(self: Self, t: Type) bool {
         if (t.isScalar() or t == .erased_record) return true;
         return switch (self.desc(t)) {
             .optional, .list => |inner| self.moduleData(inner),
+            .map, .set => self.closedModuleCollectionData(t),
             .enumeration => |e| e.wire_values != null,
             .record => |fields| for (fields) |member| {
                 if (!self.moduleData(member.ty)) break false;
@@ -1236,6 +1282,7 @@ fn ViewFor(comptime Descriptor: type) type {
         return switch (left) {
             .optional => |inner| right == .optional and self.moduleTypeFits(inner, child, right.optional),
             .list => |inner| right == .list and self.moduleTypeFits(inner, child, right.list),
+            .map, .set => self.sameModuleCollectionData(wanted, child, got),
             .result => |inner| right == .result and self.moduleTypeFits(inner, child, right.result),
             .enumeration => |a| blk: {
                 if (right != .enumeration or a.wire_values == null) break :blk false;
@@ -1530,13 +1577,27 @@ fn ViewFor(comptime Descriptor: type) type {
         if (structural_records and self.isRecord(from) and structural_target and self.nominal(from) == null and self.containsNullField(from, 0))
             return self.nullFieldsFit(from, self.present(to));
         if (to == .any) return !self.containsTypedError(from);
-        if (self.isUnion(to)) return self.within(from, to);
+        if (self.isUnion(to)) return self.assignableUnionMember(from, to);
         const optional_item = switch (self.desc(to)) {
             .optional => |inner| inner,
             else => return false,
         };
         if (self.desc(optional_item) == .optional and self.assignableAt(from, optional_item, structural_records)) return true;
+        if (self.isUnion(optional_item)) return from == .null or self.assignableUnionMember(from, optional_item);
         return from == .null or self.within(from, optional_item);
+    }
+
+    /// An assignment may first forget a validation and then place the
+    /// base representation into one disjoint union member. Do not use
+    /// this relation for `within`: narrowing/type-test membership must
+    /// keep the written union contract, not infer a stronger validation.
+    fn assignableUnionMember(self: Self, from: Type, to: Type) bool {
+        if (self.within(from, to)) return true;
+        if (self.isUnion(from)) return false;
+        for (self.desc(to).@"union") |member| {
+            if (self.fitsValidatedBase(from, member)) return true;
+        }
+        return false;
     }
 
     fn containsNullField(self: Self, ty: Type, depth: usize) bool {
@@ -2074,4 +2135,93 @@ test "interning finds the descriptor a scan would" {
         } else try testing.expect(equalDesc(table.desc(got), d));
     }
     try testing.expect(table.descs.items.len > 100 and table.open_descs.items.len > 20);
+}
+
+test "dynamic module collection contracts compare detached invariant shapes" {
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var caller: Table = try .init(arena);
+    var callee: Table = try .init(arena);
+
+    // Ensure equal raw indices do not imply equal collection types and
+    // different indices do not prevent equivalent types from crossing.
+    const wanted_set = try caller.set(arena, .int);
+    const wrong_set = try callee.set(arena, .str);
+    try testing.expectEqual(wanted_set, wrong_set);
+    try testing.expect(!caller.view().moduleTypeFits(wanted_set, callee.view(), wrong_set));
+    const actual_set = try callee.set(arena, .int);
+    try testing.expect(wanted_set != actual_set);
+    try testing.expect(caller.view().moduleTypeFits(wanted_set, callee.view(), actual_set));
+
+    const row = (try caller.record(arena, &.{ .{ .name = "name", .ty = .str }, .{ .name = "nums", .ty = wanted_set } })).?;
+    const same = (try callee.record(arena, &.{ .{ .name = "name", .ty = .str }, .{ .name = "nums", .ty = actual_set } })).?;
+    const wide = (try callee.record(arena, &.{ .{ .name = "extra", .ty = .int }, .{ .name = "name", .ty = .str }, .{ .name = "nums", .ty = actual_set } })).?;
+    const wanted = try caller.map(arena, .str, try caller.list(arena, row));
+    const actual = try callee.map(arena, .str, try callee.list(arena, same));
+    const wider = try callee.map(arena, .str, try callee.list(arena, wide));
+    const wrong_key = try callee.map(arena, .int, try callee.list(arena, same));
+    try testing.expectEqual(@as(?ModuleCallType, .data), caller.view().moduleCallType(wanted, .parameter));
+    const result = try caller.result(arena, wanted);
+    try testing.expectEqual(@as(?ModuleCallType, .data_result), caller.view().moduleCallType(result, .result));
+    try testing.expect(caller.view().moduleTypeFits(wanted, callee.view(), actual));
+    try testing.expect(caller.view().moduleParameterFits(wanted, callee.view(), actual));
+    try testing.expect(!caller.view().moduleTypeFits(wanted, callee.view(), wider));
+    try testing.expect(!callee.view().moduleTypeFits(wider, caller.view(), wanted));
+    try testing.expect(!caller.view().moduleParameterFits(wanted, callee.view(), wider));
+    try testing.expect(!caller.view().moduleTypeFits(wanted, callee.view(), wrong_key));
+
+    const signed = try caller.map(arena, .str, .int);
+    const unsigned = try callee.map(arena, .str, .uint);
+    try testing.expect(!caller.view().moduleParameterFits(signed, callee.view(), unsigned));
+    try testing.expect(!callee.view().moduleTypeFits(unsigned, caller.view(), signed));
+
+    const erased = try caller.map(arena, .str, .any);
+    const owned = try caller.map(arena, .str, .fs_tree);
+    const nominal = try caller.nominalRecord(arena, 0, "Nominal", row);
+    const nominal_map = try caller.map(arena, .str, nominal);
+    try testing.expect(caller.view().moduleCallType(erased, .parameter) == null);
+    try testing.expect(caller.view().moduleCallType(owned, .result) == null);
+    try testing.expect(caller.view().moduleCallType(nominal_map, .result) == null);
+}
+
+test "validated base representations enter unions without narrowing authority" {
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var table: Table = try .init(arena);
+    const rels = try table.list(arena, .rel_path);
+    const paths = try table.list(arena, .path);
+    const rel_list_union = try table.@"union"(arena, &.{ .str, rels });
+    const path_list_union = try table.@"union"(arena, &.{ .str, paths });
+    const optional_union = try table.optional(arena, path_list_union);
+    const optional_rels = try table.optional(arena, rels);
+    const ints = try table.list(arena, .int);
+    const uints = try table.list(arena, .uint);
+    const uint_list_union = try table.@"union"(arena, &.{ .str, uints });
+    const path_union = try table.@"union"(arena, &.{ .int, .path });
+    const rel_map = try table.map(arena, .str, .rel_path);
+    const path_map = try table.map(arena, .str, .path);
+    const path_map_union = try table.@"union"(arena, &.{ .str, path_map });
+    const rel_record = (try table.record(arena, &.{.{ .name = "paths", .ty = rels }})).?;
+    const path_record = (try table.record(arena, &.{.{ .name = "paths", .ty = paths }})).?;
+    const path_record_union = try table.@"union"(arena, &.{ .str, path_record });
+    const sort_record = (try table.record(arena, &.{ .{ .name = "path", .ty = .rel_path }, .{ .name = "rank", .ty = .int } })).?;
+    const view = table.view();
+
+    try testing.expect(view.assignable(.rel_path, path_union));
+    try testing.expect(view.assignable(rels, path_list_union));
+    try testing.expect(view.assignable(rels, optional_union));
+    try testing.expect(view.assignable(rel_map, path_map_union));
+    try testing.expect(view.assignable(rel_record, path_record_union));
+    try testing.expect(!view.assignable(paths, rel_list_union));
+    try testing.expect(!view.assignable(ints, uint_list_union));
+    try testing.expect(!view.assignable(optional_rels, optional_union));
+    try testing.expect(!view.within(.rel_path, path_union));
+    try testing.expect(!view.within(rels, path_list_union));
+    try testing.expect(view.isSortKey(.rel_path));
+    try testing.expect(view.isSortKey(sort_record));
+    try testing.expect(!view.isSortKey(rel_record));
 }

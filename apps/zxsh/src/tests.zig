@@ -2345,6 +2345,19 @@ test {
     _ = @import("base_encoding.zig");
     _ = @import("test_cli_timeout.zig");
     _ = @import("test_select.zig");
+    _ = @import("test_identity.zig");
+    _ = @import("edit_cancel.zig");
+    _ = @import("coverage_report.zig");
+    _ = @import("coverage_sites.zig");
+    _ = @import("coverage_child_wire.zig");
+    _ = @import("profile_compare.zig");
+    _ = @import("profile_compare_cli.zig");
+    _ = @import("scalar_contract.zig");
+    _ = @import("command_signature.zig");
+    _ = @import("command_applet_arguments.zig");
+    _ = @import("command_applet_contract.zig");
+    _ = @import("xsht_grep_match.zig");
+    _ = @import("nested_reveal.zig");
     _ = @import("compression.zig");
     // Filtered-out test bodies cannot be relied on to discover these modules.
     _ = @import("archive_codec.zig");
@@ -2355,6 +2368,9 @@ test {
     _ = @import("host_mime.zig");
     _ = @import("host_net.zig");
     _ = @import("host_process.zig");
+    _ = @import("host_partitions.zig");
+    _ = @import("host_block_observe.zig");
+    _ = @import("host_block_devices.zig");
     _ = @import("host_process_control.zig");
     _ = @import("host_shlex.zig");
     _ = @import("loader.zig");
@@ -2797,10 +2813,17 @@ test "a dynamic module exports a function alias under the alias name" {
         \\export let copy = base
         \\
     );
-    switch (try zxsh.prepareLoaded(arena, copied, .{ .module = .text })) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
-    }
+    const copied_program = switch (try zxsh.prepareLoaded(arena, copied, .{ .module = .text })) {
+        .program => |p| p.ir,
+        .rejected => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(@as(usize, 1), copied_program.exports.len);
+    const data = copied_program.exports[0];
+    try testing.expectEqualStrings("copy", data.name);
+    try testing.expect(data.kind == .value);
+    try testing.expectEqual(ir.Type.int, data.value_type.?);
+    try testing.expect(data.function != null);
+    try testing.expect((try verify.verify(arena, copied_program)) == .ok);
 }
 
 test "loaded procedures require checked effects and cannot run in a forged pure caller" {
@@ -2859,6 +2882,36 @@ test "a signature inspected by require cannot transport unsupported arguments" {
     contracts[0].methods = methods;
     program.module_contracts = contracts;
     try expectRejected(arena, program, "bad module call parameter");
+}
+
+test "raw module projection requires a real raw receiver and Any result" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena,
+        \\let raw = module.load(p"plugin.xsh")?
+        \\let value = raw.visible
+        \\print value.require(Str)?
+        \\
+    );
+    var mutated = try Mutable.init(arena, p);
+    const get = mutated.find(0, .module_get);
+    const original = p.code[get];
+    const function = p.functions[0];
+    try testing.expectEqual(ir.Type.any, p.slot_types[function.slots.start + original.a]);
+    try testing.expect(p.types[@intFromEnum(p.slot_types[function.slots.start + original.b])] == .loaded_module);
+
+    mutated.slot_types[function.slots.start + original.a] = .int;
+    try expectRejected(arena, mutated.program(), "bad module get");
+    mutated.slot_types[function.slots.start + original.a] = .any;
+
+    const path = p.code[mutated.find(0, .const_str)].a;
+    mutated.code[get].b = path;
+    try expectRejected(arena, mutated.program(), "bad module get");
+    mutated.code[get] = original;
+
+    mutated.code[get].c = @intCast(p.strings.len);
+    try expectRejected(arena, mutated.program(), "bad module get");
 }
 
 test "verified module callable cannot invoke a different method" {
@@ -5805,6 +5858,69 @@ test "grouped CLI help caps padding without truncating long commands" {
     try testing.expect(std.mem.indexOf(u8, stdout.written(),
         "  status                    Show status.\n  rebuild-everything-from-source  Rebuild.\n",
     ) != null);
+}
+
+/// What `cli.route` picks or prints for `args`: the entry, or the status and
+/// the first lines of each stream.
+fn routedCli(arena: std.mem.Allocator, source: []const u8, args: []const []const u8) ![]const u8 {
+    const p = try prepared(arena, source);
+    var stdout: std.Io.Writer.Allocating = .init(arena);
+    var stderr: std.Io.Writer.Allocating = .init(arena);
+    return switch (try cli.route(arena, p.cli.?, p.cli_entries, p.cli_description, "tool.xsh", args, &stdout.writer, &stderr.writer)) {
+        .selected => |selected| try arena.print( "entry {d} with {d} values", .{ selected.index, if (selected.values.len != 0 and selected.values[0] == .list) selected.values[0].list.len else 0 }),
+        .status => |status| try arena.print( "{d} {s}{s}", .{ status, stdout.written(), stderr.written() }),
+    };
+}
+
+test "cli usage names a value as its parameter is written" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source = "cli main(port_file: Path, max_items: Int = 3) { print x }\n";
+    try testing.expectEqualStrings(
+        \\0 usage: tool PORT_FILE [OPTIONS]
+        \\
+        \\arguments:
+        \\  PORT_FILE  Path
+        \\
+        \\options:
+        \\  --max-items MAX_ITEMS  Int, default: 3
+        \\  -h, --help  show this help
+        \\
+    , try routedCli(state.allocator(), source, &.{"--help"}));
+}
+
+test "cli options take an underscore for a dash" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source = "cli main(max_items: Int = 3, run_n: Int = 1) with {parameters: {run_n: {form: \"-n --run-n RUN\"}}} { print x }\n";
+    for ([_][]const u8{ "--max-items=4", "--max_items=4", "--run-n=4", "--run_n=4", "-n4" }) |arg|
+        try testing.expectEqualStrings("entry 0 with 0 values", try routedCli(arena, source, &.{arg}));
+    try testing.expect(std.mem.startsWith(u8, try routedCli(arena, source, &.{"--run=4"}), "2 unknown argument at argv[0]: --run\n"));
+}
+
+test "cli words that lead nowhere run the last entry they passed" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const open = "cli main(...words: List[Str]) with {name: \"fleet\", help: \"H\"} { print x }\ncli main todo sync() { print y }\n";
+    const closed = "cli main() with {name: \"fleet\"} { print x }\ncli main todo sync() { print y }\n";
+    const nested = "cli main todo(...words: List[Str]) { print x }\ncli main todo sync now() { print y }\n";
+    for ([_]struct { []const u8, []const []const u8, []const u8 }{
+        .{ open, &.{ "todo", "--nosuch" }, "entry 0 with 2 values" },
+        .{ open, &.{"todo"}, "entry 0 with 1 values" },
+        .{ open, &.{ "--", "x" }, "entry 0 with 1 values" },
+        .{ open, &.{}, "entry 0 with 0 values" },
+        .{ open, &.{ "todo", "sync" }, "entry 1 with 0 values" },
+        .{ closed, &.{}, "entry 0 with 0 values" },
+        .{ nested, &.{ "todo", "sync", "later" }, "entry 0 with 2 values" },
+    }) |case| try testing.expectEqualStrings(case[2], try routedCli(arena, case[0], case[1]));
+    for ([_]struct { []const u8, []const []const u8, []const u8 }{
+        .{ open, &.{ "todo", "--help" }, "0 usage: tool todo COMMAND" },
+        .{ closed, &.{"x"}, "2 unknown subcommand `x`\n\nusage: fleet COMMAND" },
+        .{ closed, &.{"todo"}, "2 missing subcommand\n\nusage: tool todo COMMAND" },
+        .{ closed, &.{ "todo", "x" }, "2 unknown subcommand `x`\n\nusage: tool todo COMMAND" },
+    }) |case| try testing.expectStringStartsWith(try routedCli(arena, case[0], case[1]), case[2]);
 }
 
 test "a later cli command takes over an earlier alias" {
@@ -16600,23 +16716,64 @@ test "fold item shorthand reports its diagnostic once" {
     }
 }
 
-test "unsupported match forms remain refusals" {
+test "Result match dispatches block arms and literal payloads" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let value: Result[Int, Str] = Err(\"details\")\nmatch value { Ok(item) => { print $item } Err(\"details\") => { print \"failure\" } }\n", .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| {
-            try testing.expect(result.diagnostics.len != 0);
-            for (result.diagnostics) |diagnostic| try testing.expectEqualStrings("zxsh.unsupported", diagnostic.code);
-        },
+    const arena = arena_state.allocator();
+    const arms = "\nmatch value { Ok(item) => { print $item } Err(\"details\") => { print \"failure\" } }\n";
+    for ([_]struct { initializer: []const u8, status: u8, stdout: []const u8 }{
+        .{ .initializer = "Err(\"details\")", .status = 0, .stdout = "failure\n" },
+        .{ .initializer = "Ok(12)", .status = 0, .stdout = "12\n" },
+        .{ .initializer = "Err(\"other\")", .status = 3, .stdout = "" },
+    }) |case| {
+        const source = try std.mem.concat(arena, u8, &.{ "let value: Result[Int, Str] = ", case.initializer, arms });
+        const ran = try runCounted(arena, source, &.{});
+        try testing.expectEqual(case.status, ran.status);
+        try testing.expectEqualStrings(case.stdout, ran.stdout);
+        if (case.status == 0) {
+            try testing.expectEqualStrings("", ran.stderr);
+        } else {
+            try testing.expect(std.mem.indexOf(u8, ran.stderr, "match did not match any arm") != null);
+        }
     }
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let value: Result[Int, Str] = Err(\"details\")\nlet result = match value { Err(\"details\") => true, Ok(is Timeout) => false, else => false }\n", .run)) {
+}
+
+test "Result match refuses ill-typed patterns and erased subjects" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    for ([_]struct { source: []const u8, code: []const u8 }{
+        .{
+            .source = "let value: Result[Int, Str] = Err(\"details\")\nlet result = match value { Err(\"details\") => true, Ok(is Timeout) => false, else => false }\n",
+            .code = "check.pattern-type",
+        },
+        .{
+            .source = "let value: Result[Int, Str] = Err(\"details\")\nlet result = match value { Err(17) => true, Ok(_) => false, else => false }\n",
+            .code = "check.type-mismatch",
+        },
+        .{
+            // An erased callable does not have a statically known Result payload.
+            .source =
+            \\pure worked() -> Result[Int] {
+            \\  Ok(11)
+            \\}
+            \\let dynamic: Pure = worked
+            \\match dynamic.call() {
+            \\  Ok(value) => print ${value.require(Int)?}
+            \\  Err(error) => print "err"
+            \\}
+            \\print "after"
+            \\
+            ,
+            .code = "zxsh.unsupported",
+        },
+    }) |case| switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |result| {
             try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
-            try testing.expectEqualStrings("check.pattern-type", result.diagnostics[0].code);
+            try testing.expectEqualStrings(case.code, result.diagnostics[0].code);
         },
-    }
+    };
 }
 
 test "typed Result callables refuse unrelated failure sources" {
@@ -22611,6 +22768,57 @@ test "the verifier rejects host calls without complete failure spans" {
         changed.code[changed.find(0, .process_script_path)].span = @intCast(program.spans.len - 1);
         try expectRejected(arena, changed.program(), "bad process.script_path result");
     }
+}
+
+test "the verifier retains structural checks for worker test temporaries" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena,
+        \\test temporary { |ctx|
+        \\  let partial = {temp_root: ctx.temp_root}
+        \\  let name = "name"
+        \\  let path = test.temp_path(ctx, name)
+        \\  assert partial.temp_root != path
+        \\}
+        \\
+    );
+    const index: u32 = for (program.functions, 0..) |function, i| {
+        if (function.kind == .@"test") break @intCast(i);
+    } else return error.TestUnexpectedResult;
+    try testing.expectEqual(verify.Result.ok, try verify.verify(arena, program));
+    try testing.expect(try verify.workerCode(arena, program, index));
+    {
+        var changed = try Mutable.init(arena, program);
+        changed.code[changed.find(index, .test_temp)].c = 3;
+        try expectRejected(arena, changed.program(), "bad test temporary operation");
+    }
+    {
+        var changed = try Mutable.init(arena, program);
+        const inst = changed.code[changed.find(index, .test_temp)];
+        const args = changed.extra[inst.b + 1 ..][0..changed.extra[inst.b]];
+        args[0] = args[1];
+        try expectRejected(arena, changed.program(), "test temporary context is not a record");
+    }
+    {
+        var changed = try Mutable.init(arena, program);
+        const inst = changed.code[changed.find(index, .test_temp)];
+        const args = changed.extra[inst.b + 1 ..][0..changed.extra[inst.b]];
+        args[0] = changed.code[changed.find(index, .record_new)].a;
+        try expectRejected(arena, changed.program(), "test temporary context lacks a path field");
+    }
+    {
+        var changed = try Mutable.init(arena, program);
+        const inst = changed.code[changed.find(index, .test_temp)];
+        const args = changed.extra[inst.b + 1 ..][0..changed.extra[inst.b]];
+        args[1] = args[0];
+        try expectRejected(arena, changed.program(), "test temporary name is not a string");
+    }
+    const denied = try prepared(arena, "test stopped { |ctx| test.timeout(ctx, 1s) }\n");
+    const stopped: u32 = for (denied.functions, 0..) |function, i| {
+        if (function.kind == .@"test") break @intCast(i);
+    } else return error.TestUnexpectedResult;
+    try testing.expect(!try verify.workerCode(arena, denied, stopped));
 }
 
 test "the verifier checks process wait_timeout and signal operand and payload shapes" {
