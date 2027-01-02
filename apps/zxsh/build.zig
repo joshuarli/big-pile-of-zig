@@ -148,4 +148,13 @@ pub fn build(b: *std.Build) void {
         .imports = imports,
     }), .filters = &.{"scalar tracelet"} });
     b.step("test-scalar-plan", "Run source proofs for the experimental scalar recognizer").dependOn(&b.addRunArtifact(scalar_plan_proof).step);
+
+    const compare_proof = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("src/scalar_plan_executor_test.zig"),
+        .target = target,
+        .optimize = optimize,
+        .strip = true,
+        .imports = imports,
+    }), .filters = &.{"scalar compare executor"} });
+    b.step("test-scalar-executor", "Run the opt-in scalar executor differential").dependOn(&b.addRunArtifact(compare_proof).step);
 }

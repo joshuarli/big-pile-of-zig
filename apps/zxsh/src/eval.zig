@@ -12,6 +12,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const scalar_plan = @import("scalar_plan.zig");
 const worker_retirement = @import("worker_retirement.zig");
 const datetime = @import("datetime");
 const json_codec = @import("json");
@@ -287,6 +288,22 @@ const Environment = struct {
 
 const RuntimeTrace = @import("xsht_trace.zig").Trace;
 
+/// Proof-only opt-in, never set by either production CLI. The fixed-size
+/// observation buffer belongs to a serial test, not the Machine.
+pub const ScalarCompareExperiment = struct {
+    enabled: bool = false,
+    boundaries: []Boundary = &.{},
+    attempts: usize = 0,
+    rows: usize = 0,
+    groups_started: usize = 0,
+    groups_completed: usize = 0,
+    interrupt_before_pc: ?u32 = null,
+    deadline_before_pc: ?u32 = null,
+    interrupted: bool = false,
+
+    pub const Boundary = struct { function: u32, pc: u32, scopes: usize, ready: bool };
+};
+
 pub const Host = struct {
     gpa: std.mem.Allocator,
     io: std.Io,
@@ -308,6 +325,7 @@ pub const Host = struct {
     compile_module: ?ModuleCompiler = null,
     /// Receives the run's allocation accounting when set.
     stats: ?*Stats = null,
+    scalar_compare_experiment: ?*ScalarCompareExperiment = null,
     trace: ?*RuntimeTrace = null,
     test_coverage: ?TestCoverage = null,
     /// Runs nested scripts for `test.run_script` and `test.expect`; only
@@ -3695,6 +3713,8 @@ const Machine = struct {
     empty_collection: ListObj = .{ .refs = 1, .items = .empty },
     /// Whether each global's initializer has run.
     initialized: []bool = &.{},
+    scalar_compare_planned: bool = false,
+    scalar_compare_plan: ?scalar_plan.Tracelet = null,
     frames: std.ArrayList(Frame) = .empty,
     stack: std.ArrayList(Slot) = .empty,
     lock_owner: u64 = 0,
@@ -27535,39 +27555,152 @@ const Machine = struct {
         }
     };
 
-    fn runInstructions(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
+    const Instruction = struct { frame: *Frame, inst: ir.Inst };
+    const InstructionStart = union(enum) { event: Step, ready: Instruction };
+    const InstructionError = Error || error{Failed, WithinExpired, ShutdownPending};
+
+    fn observeInstruction(self: *Machine, ready: bool) void {
+        const proof = self.host.scalar_compare_experiment orelse return;
+        // Observations are only for the root plain-entry proof. Never collect
+        // shared state from worker/module evaluators.
+        if (!self.scalarCompareRoot()) return;
+        const frame = self.frames.items[self.frames.items.len - 1];
+        const index = proof.attempts + proof.rows;
+        if (index < proof.boundaries.len) proof.boundaries[index] = .{
+            .function = frame.func, .pc = frame.pc, .scopes = self.cleanups.items.len, .ready = ready,
+        };
+        if (ready) {
+            proof.rows += 1;
+        } else {
+            proof.attempts += 1;
+            if (proof.deadline_before_pc == frame.pc) self.inherited_deadline = .{ .raw = .fromNanoseconds(0), .clock = .awake };
+            if (!proof.interrupted and proof.interrupt_before_pc == frame.pc) {
+                proof.interrupted = true;
+                shutdown.record(@intFromEnum(std.posix.SIG.INT));
+            }
+        }
+    }
+
+    fn scalarCompareRoot(self: *const Machine) bool {
+        return self.frames.items.len == 1 and self.frames.items[0].func == 0 and
+            self.p.functions.len == 1 and self.p.functions[0].kind == .entry and
+            self.module_parent == null and self.module_root == null and self.script == null and
+            self.inline_caller == null and self.parallel_worker == null and
+            self.hook_for == null and self.hook_frame == null and self.delegation == null and
+            self.unwinds.items.len == 0;
+    }
+
+    fn scalarCompareAllowed(self: *const Machine) bool {
+        const proof = self.host.scalar_compare_experiment orelse return false;
+        return proof.enabled and self.scalarCompareRoot() and self.host.trace == null and
+            self.host.test_coverage == null and self.host.scripts == null;
+    }
+
+    fn scalarComparePlan(self: *Machine, first: Instruction) ?scalar_plan.Tracelet {
+        if (!self.scalarCompareAllowed()) return null;
+        if (!self.scalar_compare_planned) {
+            self.scalar_compare_planned = true;
+            const fn_code = self.p.functions[0].code;
+            const body = self.p.code[fn_code.start..fn_code.end()];
+            // Only one natural loop candidate, starting at a verified
+            // compare/branch header. All other functions remain canonical.
+            var head: ?u32 = null;
+            for (body, 0..) |row, pc| {
+                if (row.op != .jump or row.a >= pc) continue;
+                if (head != null) return null;
+                head = row.a;
+            }
+            if (head) |pc| if (scalar_plan.recognize(self.p, 0, pc)) |plan| {
+                if (plan.kind == .compare_branch) self.scalar_compare_plan = plan;
+            };
+        }
+        const plan = self.scalar_compare_plan orelse return null;
+        if (first.frame.pc != plan.first_pc + 1) return null;
+        const s = self.slotsOf(first.frame.*);
+        const row = first.inst;
+        if (s[row.b] != .int or s[row.c] != .int or (s[row.a] != .none and s[row.a] != .boolean)) return null;
+        return plan;
+    }
+
+    fn commitBranch(self: *Machine, frame: *Frame, row: ir.Inst) InstructionError!void {
+        const target = if (self.slotsOf(frame.*)[row.a].boolean) row.b else row.c;
+        if (target < frame.pc) try self.checkTestDeadline();
+        frame.pc = target;
+    }
+
+    // The canonical preamble is shared by generic and grouped instructions.
+    fn beginInstruction(self: *Machine) InstructionError!InstructionStart {
+        self.observeInstruction(false);
+        if (self.wait_stopped) {
+            if (try self.leaveStoppedWait()) |event| return .{ .event = event };
+            if (try self.leaveInterruptedAction()) return .{ .event = .next };
+        }
+        const looked = self.hook_ended != null;
+        if (self.hook_ended) |point| {
+            // The statement before which the hook ran is next.
+            self.hook_ended = null;
+            if (self.stopBody(point)) |event| return .{ .event = event };
+        } else if (self.stopPoint()) |point| {
+            const owes_hook = self.inModule() and self.pendingHook() != null;
+            if (try self.answerSignals(point)) |event| return .{ .event = event };
+            // The script has run its hook, and what that raised comes first.
+            if (owes_hook) return .{ .event = .next };
+            // As at any checkpoint, a deadline comes first. The one before
+            // which a hook ran has looked for it.
+            if (point != .value and self.stopsBody()) try self.checkWithin();
+            if (self.stopBody(point)) |event| return .{ .event = event };
+        }
+        if (self.inHook()) self.forwardOverdueHook();
+        if (try self.leaveInterruptedAction()) return .{ .event = .next };
+        const frame = &self.frames.items[self.frames.items.len - 1];
+        try self.checkWorkerStopAt(frame.pc);
+        const f = self.p.functions[frame.func];
+        const inst = self.p.code[f.code.start + frame.pc];
+        if (self.host.test_coverage) |hits| {
+            if (inst.checkpoint or frame.pc == 0) hits.mark(self.p.code, f.code.start + frame.pc);
+        }
+        if (self.host.trace != null and self.p.trace_stages.len != 0) try self.traceStageStep(f.code.start + frame.pc, self.slotsOf(frame.*));
+        if (inst.op == .scope_enter or !looked and (self.deadlines.items.len != 0 or self.inherited_deadline != null) and self.statementPoint(frame.*, inst) != null) try self.checkWithin();
+        self.observeInstruction(true);
+        frame.pc += 1;
+        return .{ .ready = .{ .frame = frame, .inst = inst } };
+    }
+
+    fn runInstructions(self: *Machine) InstructionError!Step {
         while (true) {
-            if (self.wait_stopped) {
-                if (try self.leaveStoppedWait()) |event| return event;
-                if (try self.leaveInterruptedAction()) return .next;
+            var ready = switch (try self.beginInstruction()) {
+                .event => |event| return event,
+                .ready => |row| row,
+            };
+            if (self.scalarComparePlan(ready)) |plan| {
+                const proof = self.host.scalar_compare_experiment.?;
+                proof.groups_started += 1;
+                const compare = ready.inst;
+                const slots = self.slotsOf(ready.frame.*);
+                slots[compare.a] = .{ .boolean = if (compare.op == .ne)
+                    !self.equal(ready.frame.*, compare.b, compare.c)
+                else
+                    self.order(ready.frame.*, compare.b, compare.c) == .lt };
+                // The branch is still an independent logical instruction.
+                // Begin its canonical preamble before looking at its slots.
+                ready = switch (try self.beginInstruction()) {
+                    .event => |event| return event,
+                    .ready => |row| row,
+                };
+                if (self.scalarCompareAllowed() and ready.frame.func == plan.function and
+                    ready.frame.pc == plan.first_pc + 2 and ready.inst.op == .branch and
+                    self.slotsOf(ready.frame.*)[ready.inst.a] == .boolean)
+                {
+                    try self.commitBranch(ready.frame, ready.inst);
+                    proof.groups_completed += 1;
+                    continue;
+                }
+                // The ready instruction (even if the frame changed) continues
+                // through the canonical dispatch, without re-running its preamble.
             }
-            const looked = self.hook_ended != null;
-            if (self.hook_ended) |point| {
-                // The statement before which the hook ran is next.
-                self.hook_ended = null;
-                if (self.stopBody(point)) |event| return event;
-            } else if (self.stopPoint()) |point| {
-                const owes_hook = self.inModule() and self.pendingHook() != null;
-                if (try self.answerSignals(point)) |event| return event;
-                // The script has run its hook, and what that raised comes first.
-                if (owes_hook) return .next;
-                // As at any checkpoint, a deadline comes first. The one before
-                // which a hook ran has looked for it.
-                if (point != .value and self.stopsBody()) try self.checkWithin();
-                if (self.stopBody(point)) |event| return event;
-            }
-            if (self.inHook()) self.forwardOverdueHook();
-            if (try self.leaveInterruptedAction()) return .next;
-            const frame = &self.frames.items[self.frames.items.len - 1];
-            try self.checkWorkerStopAt(frame.pc);
+            const frame = ready.frame;
             const f = self.p.functions[frame.func];
-            const inst = self.p.code[f.code.start + frame.pc];
-            if (self.host.test_coverage) |hits| {
-                if (inst.checkpoint or frame.pc == 0) hits.mark(self.p.code, f.code.start + frame.pc);
-            }
-            if (self.host.trace != null and self.p.trace_stages.len != 0) try self.traceStageStep(f.code.start + frame.pc, self.slotsOf(frame.*));
-            if (inst.op == .scope_enter or !looked and (self.deadlines.items.len != 0 or self.inherited_deadline != null) and self.statementPoint(frame.*, inst) != null) try self.checkWithin();
-            frame.pc += 1;
+            const inst = ready.inst;
             const s = self.slotsOf(frame.*);
             switch (inst.op) {
                 .register_hook => {
@@ -29073,11 +29206,7 @@ const Machine = struct {
                     if (inst.a < frame.pc) try self.checkTestDeadline();
                     frame.pc = inst.a;
                 },
-                .branch => {
-                    const target = if (s[inst.a].boolean) inst.b else inst.c;
-                    if (target < frame.pc) try self.checkTestDeadline();
-                    frame.pc = target;
-                },
+                .branch => try self.commitBranch(frame, inst),
                 .pure_call => {
                     try self.checkTestDeadline();
                     try self.callPureHandle(frame.*, inst);
@@ -36608,4 +36737,73 @@ fn withExtension(gpa: std.mem.Allocator, path: []const u8, ext: []const u8) erro
     const stem_end = name_start + stem_len;
     if (ext.len == 0) return gpa.dupe(u8, path[0..stem_end]);
     return std.mem.concat(gpa, u8, &.{ path[0..stem_end], ".", ext });
+}
+
+test "scalar compare executor shared preamble preserves an inherited deadline at second PC" {
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source = @embedFile("scalar_plan_fixtures/range-sum-64.xsh");
+    var p = (try @import("zxsh.zig").prepare(arena, "scalar.xsh", source, .run)).program;
+    const f = p.ir.functions[0];
+    const mutable = try arena.dupe(ir.Inst, p.ir.code);
+    const code = mutable[f.code.start..f.code.end()];
+    const branch: u32 = for (code, 0..) |row, pc| {
+        if (row.op == .ne and code[pc + 1].op == .branch) break @intCast(pc + 1);
+    } else return error.MissingCompare;
+    code[branch].checkpoint = true;
+    p.ir.code = mutable;
+    try testing.expectEqual(@import("verify.zig").Result.ok, try @import("verify.zig").verify(testing.allocator, p.ir));
+
+    shutdown.clear();
+    defer shutdown.clear();
+    var prior: [256]ScalarCompareExperiment.Boundary = undefined;
+    var previous: usize = 0;
+    for ([_]bool{ false, true }) |enabled| {
+        const env = std.process.Environ.Map.init(arena);
+        var out = std.Io.Writer.Allocating.init(arena);
+        var observations: [256]ScalarCompareExperiment.Boundary = undefined;
+        var proof: ScalarCompareExperiment = .{
+            .enabled = enabled,
+            .deadline_before_pc = branch,
+            .boundaries = &observations,
+        };
+        var machine: Machine = .{
+            .arena = arena, .heap = testing.allocator, .p = p.ir,
+            .host = .{
+                .gpa = testing.allocator, .io = testing.io, .out = &out.writer,
+                .err = &out.writer, .source = p.source, .env = &env, .args = &.{},
+                .executable = "zxsh", .scalar_compare_experiment = &proof,
+            },
+        };
+        defer machine.deinit();
+        try machine.setUp();
+        try machine.newFrame(0, ir.none, ir.none);
+        // This injects an already expired inherited limit only for the
+        // preamble proof. Production inherited deadlines originate in a
+        // caller/worker context which this initial tier excludes.
+        var ordinary_steps: usize = 0;
+        while (true) {
+            const event = machine.runInstructions() catch |err| {
+                try testing.expectEqual(error.WithinExpired, err);
+                break;
+            };
+            try testing.expect(event == .next);
+            ordinary_steps += 1;
+            try testing.expect(ordinary_steps < code.len);
+        }
+        try testing.expectEqual(branch, machine.frames.items[0].pc);
+        try testing.expectEqual(@as(usize, if (enabled) 1 else 0), proof.groups_started);
+        try testing.expectEqual(@as(usize, 0), proof.groups_completed);
+        const count = proof.attempts + proof.rows;
+        try testing.expect(count <= observations.len);
+        if (!enabled) {
+            @memcpy(prior[0..count], observations[0..count]);
+            previous = count;
+        } else {
+            try testing.expectEqual(previous, count);
+            for (prior[0..count], observations[0..count]) |a, b| try testing.expectEqual(a, b);
+        }
+    }
 }

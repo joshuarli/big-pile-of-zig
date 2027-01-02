@@ -1,0 +1,8 @@
+1/7 scalar_plan_executor_test.test.scalar compare executor matches verified ranges and exact PC observations...OK
+2/7 scalar_plan_executor_test.test.scalar compare executor reenters canonical boundary on an interrupt...OK
+3/7 scalar_plan_executor_test.test.scalar compare executor preserves coverage using canonical fallback...OK
+4/7 scalar_plan_executor_test.test.scalar compare executor direct Bytes reaches both branch arms while indexed stays canonical...OK
+5/7 scalar_plan_executor_test.test.scalar compare executor retains allocator failure census with zero plan allocation...OK
+6/7 zxsh.test_0...OK
+7/7 eval.test.scalar compare executor shared preamble preserves an inherited deadline at second PC...OK
+All 7 tests passed.
