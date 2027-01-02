@@ -1,0 +1,1548 @@
+{
+  "buildlib": {
+    "comparison_source_blob": "a80fab2a0862bef047e984ed4cda51566136bb84",
+    "graphs": {
+      "package": {
+        "rust": {
+          "entries": [
+            "scripts/package_xsh.xsh"
+          ],
+          "modules": [
+            {
+              "imports": [],
+              "path": "scripts/package_xsh.xsh"
+            }
+          ],
+          "runtime_revision": "05cec99bc39763b404473e53a82a91b471a5f492",
+          "schema_version": 1
+        },
+        "unstripped_debug": {
+          "entries": [
+            "scripts/package_xsh.xsh"
+          ],
+          "modules": [
+            {
+              "imports": [],
+              "path": "scripts/package_xsh.xsh"
+            }
+          ],
+          "runtime_revision": "be947c21b6c0b10864ff18ff973aa5adda6823f7",
+          "schema_version": 1
+        }
+      },
+      "tool": {
+        "rust": {
+          "entries": [
+            "tool_install.xsh"
+          ],
+          "modules": [
+            {
+              "imports": [
+                {
+                  "name": "image_bytes",
+                  "path": "image_bytes.xsh",
+                  "resolution": "file"
+                }
+              ],
+              "path": "elf_file.xsh"
+            },
+            {
+              "imports": [],
+              "path": "http_status.xsh"
+            },
+            {
+              "imports": [],
+              "path": "image_bytes.xsh"
+            },
+            {
+              "imports": [
+                {
+                  "name": "targets",
+                  "path": "targets.xsh",
+                  "resolution": "file"
+                }
+              ],
+              "path": "lock_text.xsh"
+            },
+            {
+              "imports": [],
+              "path": "targets.xsh"
+            },
+            {
+              "imports": [
+                {
+                  "name": "lock_text",
+                  "path": "lock_text.xsh",
+                  "resolution": "file"
+                },
+                {
+                  "name": "targets",
+                  "path": "targets.xsh",
+                  "resolution": "file"
+                }
+              ],
+              "path": "tool_cache.xsh"
+            },
+            {
+              "imports": [
+                {
+                  "name": "tool_cache",
+                  "path": "tool_cache.xsh",
+                  "resolution": "file"
+                },
+                {
+                  "name": "http_status",
+                  "path": "http_status.xsh",
+                  "resolution": "file"
+                },
+                {
+                  "name": "elf_file",
+                  "path": "elf_file.xsh",
+                  "resolution": "file"
+                },
+                {
+                  "name": "targets",
+                  "path": "targets.xsh",
+                  "resolution": "file"
+                }
+              ],
+              "path": "tool_install.xsh"
+            }
+          ],
+          "runtime_revision": "05cec99bc39763b404473e53a82a91b471a5f492",
+          "schema_version": 1
+        },
+        "unstripped_debug": {
+          "entries": [
+            "tool_install.xsh"
+          ],
+          "modules": [
+            {
+              "imports": [
+                {
+                  "name": "image_bytes",
+                  "path": "image_bytes.xsh",
+                  "resolution": "file"
+                }
+              ],
+              "path": "elf_file.xsh"
+            },
+            {
+              "imports": [],
+              "path": "http_status.xsh"
+            },
+            {
+              "imports": [],
+              "path": "image_bytes.xsh"
+            },
+            {
+              "imports": [
+                {
+                  "name": "targets",
+                  "path": "targets.xsh",
+                  "resolution": "file"
+                }
+              ],
+              "path": "lock_text.xsh"
+            },
+            {
+              "imports": [],
+              "path": "targets.xsh"
+            },
+            {
+              "imports": [
+                {
+                  "name": "lock_text",
+                  "path": "lock_text.xsh",
+                  "resolution": "file"
+                },
+                {
+                  "name": "targets",
+                  "path": "targets.xsh",
+                  "resolution": "file"
+                }
+              ],
+              "path": "tool_cache.xsh"
+            },
+            {
+              "imports": [
+                {
+                  "name": "tool_cache",
+                  "path": "tool_cache.xsh",
+                  "resolution": "file"
+                },
+                {
+                  "name": "http_status",
+                  "path": "http_status.xsh",
+                  "resolution": "file"
+                },
+                {
+                  "name": "elf_file",
+                  "path": "elf_file.xsh",
+                  "resolution": "file"
+                },
+                {
+                  "name": "targets",
+                  "path": "targets.xsh",
+                  "resolution": "file"
+                }
+              ],
+              "path": "tool_install.xsh"
+            }
+          ],
+          "runtime_revision": "be947c21b6c0b10864ff18ff973aa5adda6823f7",
+          "schema_version": 1
+        }
+      }
+    },
+    "known_differences_blob": "68678c79f5c3431eba211dc1463e25f89ad2e636",
+    "rust": {
+      "source": "05cec99bc39763b404473e53a82a91b471a5f492",
+      "xsh_sha256": "ca17fa96165b9581f0fb806fa0bdbecdd30b523227a07e91d249e6afc5c89854",
+      "xsht_sha256": "cdfae08cada4293a236110a73ff60d85030d2b41bdb3860a2f6d6324503d9783"
+    },
+    "rust_outcome": {
+      "counts": {
+        "passed": 12
+      },
+      "events": [
+        {
+          "event": "run_started",
+          "run_id": "168-1798875820819960309",
+          "schema": 1,
+          "selected": [
+            "./bootstrap_test.xsh::test_nested_consumer_installs_from_a_local_archive_cold_and_warms_the_cache",
+            "./bootstrap_test.xsh::test_nested_consumer_refuses_archives_that_do_not_match_the_lock",
+            "./bootstrap_test.xsh::test_nested_consumer_rejects_and_repairs_a_damaged_cache",
+            "./bootstrap_test.xsh::test_nested_consumer_validates_module_and_runtime_lock_rows",
+            "./package_test.xsh::test_nested_package_is_deterministic_and_exports_the_transitive_closure",
+            "./package_test.xsh::test_nested_package_leaves_out_what_the_runtime_embeds",
+            "./package_test.xsh::test_nested_package_rejects_invalid_module_files",
+            "./package_test.xsh::test_nested_package_reports_what_xsh_refuses",
+            "./package_test.xsh::test_nested_package_resolves_imports_beside_the_importer_then_at_the_root",
+            "./package_test.xsh::test_nested_package_skips_the_importer_when_resolving_imports",
+            "./package_test.xsh::test_nested_package_validates_arguments_roots_and_paths",
+            "./setup_test.xsh::test_setup_workflow_runs_for_every_module_it_loads"
+          ],
+          "workers": 1
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_installs_from_a_local_archive_cold_and_warms_the_cache",
+          "event": "case_started",
+          "run_id": "168-1798875820819960309",
+          "schema": 1,
+          "start_offset_ns": 4180251,
+          "worker": 0
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_installs_from_a_local_archive_cold_and_warms_the_cache",
+          "duration_ns": 1188957315,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "168-1798875820819960309",
+          "schema": 1
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_refuses_archives_that_do_not_match_the_lock",
+          "event": "case_started",
+          "run_id": "168-1798875820819960309",
+          "schema": 1,
+          "start_offset_ns": 1193946376,
+          "worker": 0
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_refuses_archives_that_do_not_match_the_lock",
+          "duration_ns": 2505136323,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "168-1798875820819960309",
+          "schema": 1
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_rejects_and_repairs_a_damaged_cache",
+          "event": "case_started",
+          "run_id": "168-1798875820819960309",
+          "schema": 1,
+          "start_offset_ns": 3700059047,
+          "worker": 0
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_rejects_and_repairs_a_damaged_cache",
+          "duration_ns": 3289591459,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "168-1798875820819960309",
+          "schema": 1
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_validates_module_and_runtime_lock_rows",
+          "event": "case_started",
+          "run_id": "168-1798875820819960309",
+          "schema": 1,
+          "start_offset_ns": 6990094288,
+          "worker": 0
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_validates_module_and_runtime_lock_rows",
+          "duration_ns": 284389877,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "168-1798875820819960309",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_is_deterministic_and_exports_the_transitive_closure",
+          "event": "case_started",
+          "run_id": "168-1798875820819960309",
+          "schema": 1,
+          "start_offset_ns": 7274572505,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_is_deterministic_and_exports_the_transitive_closure",
+          "duration_ns": 88883179,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "168-1798875820819960309",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_leaves_out_what_the_runtime_embeds",
+          "event": "case_started",
+          "run_id": "168-1798875820819960309",
+          "schema": 1,
+          "start_offset_ns": 7363582312,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_leaves_out_what_the_runtime_embeds",
+          "duration_ns": 84409916,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "168-1798875820819960309",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_rejects_invalid_module_files",
+          "event": "case_started",
+          "run_id": "168-1798875820819960309",
+          "schema": 1,
+          "start_offset_ns": 7448058169,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_rejects_invalid_module_files",
+          "duration_ns": 406304556,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "168-1798875820819960309",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_reports_what_xsh_refuses",
+          "event": "case_started",
+          "run_id": "168-1798875820819960309",
+          "schema": 1,
+          "start_offset_ns": 7854727943,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_reports_what_xsh_refuses",
+          "duration_ns": 208898058,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "168-1798875820819960309",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_resolves_imports_beside_the_importer_then_at_the_root",
+          "event": "case_started",
+          "run_id": "168-1798875820819960309",
+          "schema": 1,
+          "start_offset_ns": 8064790901,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_resolves_imports_beside_the_importer_then_at_the_root",
+          "duration_ns": 60153625,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "168-1798875820819960309",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_skips_the_importer_when_resolving_imports",
+          "event": "case_started",
+          "run_id": "168-1798875820819960309",
+          "schema": 1,
+          "start_offset_ns": 8125035599,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_skips_the_importer_when_resolving_imports",
+          "duration_ns": 42378690,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "168-1798875820819960309",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_validates_arguments_roots_and_paths",
+          "event": "case_started",
+          "run_id": "168-1798875820819960309",
+          "schema": 1,
+          "start_offset_ns": 8167522149,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_validates_arguments_roots_and_paths",
+          "duration_ns": 334091047,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "168-1798875820819960309",
+          "schema": 1
+        },
+        {
+          "case_id": "./setup_test.xsh::test_setup_workflow_runs_for_every_module_it_loads",
+          "event": "case_started",
+          "run_id": "168-1798875820819960309",
+          "schema": 1,
+          "start_offset_ns": 8501711345,
+          "worker": 0
+        },
+        {
+          "case_id": "./setup_test.xsh::test_setup_workflow_runs_for_every_module_it_loads",
+          "duration_ns": 28763009,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "168-1798875820819960309",
+          "schema": 1
+        },
+        {
+          "completed": 12,
+          "counts": {
+            "cancelled": 0,
+            "failed": 0,
+            "not_executed": 0,
+            "passed": 12,
+            "skipped": 0,
+            "timed_out": 0
+          },
+          "duration_ns": 8530689814,
+          "event": "run_finished",
+          "reason": null,
+          "run_id": "168-1798875820819960309",
+          "schema": 1,
+          "selected": 12,
+          "status": 0
+        }
+      ],
+      "exit": 0,
+      "raw_jsonl_sha256": "6a992b0a9de37c2306cf75ce1e4646166b2786c78ddab81f00ad171551655aaf"
+    },
+    "scope": "Only the 12 BPOZ-339 dependent test IDs from scripts/zxsh-differences.txt, not all 655 Buildlib cases or the ten-command comparison. No deadline was changed.",
+    "source": "e86722679023f1671c50025f6ff162db2aa0d910",
+    "test_command": "(cd tests/xsh; xsht test --jobs 1 --events-jsonl $REPORT/events.jsonl --exact-ids-file $REPORT/wanted.json)",
+    "tree": "5871a896f62276a5454f61115b7857dd54909001",
+    "unstripped_debug_outcome": {
+      "counts": {
+        "not_executed": 10,
+        "passed": 1,
+        "timed_out": 1
+      },
+      "events": [
+        {
+          "event": "run_started",
+          "run_id": "1302-1798875829743537638",
+          "schema": 1,
+          "selected": [
+            "./bootstrap_test.xsh::test_nested_consumer_installs_from_a_local_archive_cold_and_warms_the_cache",
+            "./bootstrap_test.xsh::test_nested_consumer_refuses_archives_that_do_not_match_the_lock",
+            "./bootstrap_test.xsh::test_nested_consumer_rejects_and_repairs_a_damaged_cache",
+            "./bootstrap_test.xsh::test_nested_consumer_validates_module_and_runtime_lock_rows",
+            "./package_test.xsh::test_nested_package_is_deterministic_and_exports_the_transitive_closure",
+            "./package_test.xsh::test_nested_package_leaves_out_what_the_runtime_embeds",
+            "./package_test.xsh::test_nested_package_rejects_invalid_module_files",
+            "./package_test.xsh::test_nested_package_reports_what_xsh_refuses",
+            "./package_test.xsh::test_nested_package_resolves_imports_beside_the_importer_then_at_the_root",
+            "./package_test.xsh::test_nested_package_skips_the_importer_when_resolving_imports",
+            "./package_test.xsh::test_nested_package_validates_arguments_roots_and_paths",
+            "./setup_test.xsh::test_setup_workflow_runs_for_every_module_it_loads"
+          ],
+          "workers": 1
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_installs_from_a_local_archive_cold_and_warms_the_cache",
+          "event": "case_started",
+          "run_id": "1302-1798875829743537638",
+          "schema": 1,
+          "start_offset_ns": 2513430,
+          "worker": 0
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_installs_from_a_local_archive_cold_and_warms_the_cache",
+          "duration_ns": 35589241809,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "1302-1798875829743537638",
+          "schema": 1
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_refuses_archives_that_do_not_match_the_lock",
+          "event": "case_started",
+          "run_id": "1302-1798875829743537638",
+          "schema": 1,
+          "start_offset_ns": 35716502160,
+          "worker": 0
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_refuses_archives_that_do_not_match_the_lock",
+          "duration_ns": 126014007181,
+          "event": "case_finished",
+          "outcome": "timed_out",
+          "reason": {
+            "detail": "test did not produce a result during bounded cancellation",
+            "kind": "timeout",
+            "limit": "2m"
+          },
+          "run_id": "1302-1798875829743537638",
+          "schema": 1
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_rejects_and_repairs_a_damaged_cache",
+          "duration_ns": 0,
+          "event": "case_finished",
+          "outcome": "not_executed",
+          "reason": {
+            "detail": "stopped after the first failure",
+            "kind": "not_admitted"
+          },
+          "run_id": "1302-1798875829743537638",
+          "schema": 1
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_validates_module_and_runtime_lock_rows",
+          "duration_ns": 0,
+          "event": "case_finished",
+          "outcome": "not_executed",
+          "reason": {
+            "detail": "stopped after the first failure",
+            "kind": "not_admitted"
+          },
+          "run_id": "1302-1798875829743537638",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_is_deterministic_and_exports_the_transitive_closure",
+          "duration_ns": 0,
+          "event": "case_finished",
+          "outcome": "not_executed",
+          "reason": {
+            "detail": "stopped after the first failure",
+            "kind": "not_admitted"
+          },
+          "run_id": "1302-1798875829743537638",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_leaves_out_what_the_runtime_embeds",
+          "duration_ns": 0,
+          "event": "case_finished",
+          "outcome": "not_executed",
+          "reason": {
+            "detail": "stopped after the first failure",
+            "kind": "not_admitted"
+          },
+          "run_id": "1302-1798875829743537638",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_rejects_invalid_module_files",
+          "duration_ns": 0,
+          "event": "case_finished",
+          "outcome": "not_executed",
+          "reason": {
+            "detail": "stopped after the first failure",
+            "kind": "not_admitted"
+          },
+          "run_id": "1302-1798875829743537638",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_reports_what_xsh_refuses",
+          "duration_ns": 0,
+          "event": "case_finished",
+          "outcome": "not_executed",
+          "reason": {
+            "detail": "stopped after the first failure",
+            "kind": "not_admitted"
+          },
+          "run_id": "1302-1798875829743537638",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_resolves_imports_beside_the_importer_then_at_the_root",
+          "duration_ns": 0,
+          "event": "case_finished",
+          "outcome": "not_executed",
+          "reason": {
+            "detail": "stopped after the first failure",
+            "kind": "not_admitted"
+          },
+          "run_id": "1302-1798875829743537638",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_skips_the_importer_when_resolving_imports",
+          "duration_ns": 0,
+          "event": "case_finished",
+          "outcome": "not_executed",
+          "reason": {
+            "detail": "stopped after the first failure",
+            "kind": "not_admitted"
+          },
+          "run_id": "1302-1798875829743537638",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_validates_arguments_roots_and_paths",
+          "duration_ns": 0,
+          "event": "case_finished",
+          "outcome": "not_executed",
+          "reason": {
+            "detail": "stopped after the first failure",
+            "kind": "not_admitted"
+          },
+          "run_id": "1302-1798875829743537638",
+          "schema": 1
+        },
+        {
+          "case_id": "./setup_test.xsh::test_setup_workflow_runs_for_every_module_it_loads",
+          "duration_ns": 0,
+          "event": "case_finished",
+          "outcome": "not_executed",
+          "reason": {
+            "detail": "stopped after the first failure",
+            "kind": "not_admitted"
+          },
+          "run_id": "1302-1798875829743537638",
+          "schema": 1
+        },
+        {
+          "completed": 12,
+          "counts": {
+            "cancelled": 0,
+            "failed": 0,
+            "not_executed": 10,
+            "passed": 1,
+            "skipped": 0,
+            "timed_out": 1
+          },
+          "duration_ns": 162783225815,
+          "event": "run_finished",
+          "reason": null,
+          "run_id": "1302-1798875829743537638",
+          "schema": 1,
+          "selected": 12,
+          "status": 1
+        }
+      ],
+      "exit": 1,
+      "raw_jsonl_sha256": "42e85c4a36369bc4a27238fba3abc1ed1d3e1b2653977a93cfc8ce6de1fc672c"
+    },
+    "wanted": [
+      "./bootstrap_test.xsh::test_nested_consumer_installs_from_a_local_archive_cold_and_warms_the_cache",
+      "./bootstrap_test.xsh::test_nested_consumer_refuses_archives_that_do_not_match_the_lock",
+      "./bootstrap_test.xsh::test_nested_consumer_rejects_and_repairs_a_damaged_cache",
+      "./bootstrap_test.xsh::test_nested_consumer_validates_module_and_runtime_lock_rows",
+      "./package_test.xsh::test_nested_package_is_deterministic_and_exports_the_transitive_closure",
+      "./package_test.xsh::test_nested_package_leaves_out_what_the_runtime_embeds",
+      "./package_test.xsh::test_nested_package_rejects_invalid_module_files",
+      "./package_test.xsh::test_nested_package_reports_what_xsh_refuses",
+      "./package_test.xsh::test_nested_package_resolves_imports_beside_the_importer_then_at_the_root",
+      "./package_test.xsh::test_nested_package_skips_the_importer_when_resolving_imports",
+      "./package_test.xsh::test_nested_package_validates_arguments_roots_and_paths",
+      "./setup_test.xsh::test_setup_workflow_runs_for_every_module_it_loads"
+    ]
+  },
+  "candidate": {
+    "build": "Debug",
+    "build_command": "./zig build zxsh-build -Dtarget=x86_64-linux-musl -Dzxsh-source-revision=be947c21b6c0b10864ff18ff973aa5adda6823f7 --prefix $PRODUCT --cache-dir $LOCAL_CACHE -j1 --summary all",
+    "build_log_sha256": "24be5f8a42b9f2f6d81c57fe7a955cbe009630bd5a12e81b4899f5b7e0c2a7e5",
+    "compile_jobs": 1,
+    "source": "be947c21b6c0b10864ff18ff973aa5adda6823f7",
+    "static": true,
+    "target": "x86_64-linux-musl",
+    "toolchain": "Zig 0.17.1",
+    "tree": "ea27b8362a1c87945ff5ff164e35e10b7a44850e",
+    "unstripped_sha256": {
+      "xsh-test-helper": "e1c33806554cd30bf8c7be12990f0a56af76d5f1c4477dcba7168ad04bae686f",
+      "zxsh": "209b8d6ebac13be7138475c04d62a64e88698b86f91d61b4e445b9dd5b106584",
+      "zxsht": "c18238a7d792731df1ae298e55c84b9d4f13535af44f3ebeffe9dc10253cf925"
+    }
+  },
+  "donor": {
+    "blob": "5f5d45c39507ed0e223c0321f1ef7fd92d6f378e",
+    "notes": [
+      "Observed outside entry refusal reports the rejected entry target, not an import that would require opening unadmitted contents.",
+      "Root graph cycle diagnostic has member chain; ordinary execution retains the b293 refusal without the post-pin member note."
+    ],
+    "rust": {
+      "counts": {
+        "passed": 9
+      },
+      "events": [
+        {
+          "event": "run_started",
+          "run_id": "9-1798875959051156586",
+          "schema": 1,
+          "selected": [
+            "tests/module-graph.xsh::a_file_that_shadows_a_library_is_refused",
+            "tests/module-graph.xsh::a_link_out_of_the_root_is_refused",
+            "tests/module-graph.xsh::a_nested_module_named_like_a_root_module_imports_the_root_module",
+            "tests/module-graph.xsh::an_import_cycle_is_refused_with_its_members",
+            "tests/module-graph.xsh::arguments_name_one_root_and_plain_entries",
+            "tests/module-graph.xsh::cli_main_belongs_to_an_entry_that_nothing_imports",
+            "tests/module-graph.xsh::every_unresolved_import_is_reported_with_its_importer",
+            "tests/module-graph.xsh::imports_beside_the_importer_come_before_the_root_and_entries_share_modules",
+            "tests/module-graph.xsh::the_environment_and_the_project_config_do_not_change_the_search"
+          ],
+          "workers": 1
+        },
+        {
+          "case_id": "tests/module-graph.xsh::a_file_that_shadows_a_library_is_refused",
+          "event": "case_started",
+          "run_id": "9-1798875959051156586",
+          "schema": 1,
+          "start_offset_ns": 139372,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/module-graph.xsh::a_file_that_shadows_a_library_is_refused",
+          "duration_ns": 8873279,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "9-1798875959051156586",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/module-graph.xsh::a_link_out_of_the_root_is_refused",
+          "event": "case_started",
+          "run_id": "9-1798875959051156586",
+          "schema": 1,
+          "start_offset_ns": 9087711,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/module-graph.xsh::a_link_out_of_the_root_is_refused",
+          "duration_ns": 8897271,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "9-1798875959051156586",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/module-graph.xsh::a_nested_module_named_like_a_root_module_imports_the_root_module",
+          "event": "case_started",
+          "run_id": "9-1798875959051156586",
+          "schema": 1,
+          "start_offset_ns": 18031789,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/module-graph.xsh::a_nested_module_named_like_a_root_module_imports_the_root_module",
+          "duration_ns": 27941687,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "9-1798875959051156586",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/module-graph.xsh::an_import_cycle_is_refused_with_its_members",
+          "event": "case_started",
+          "run_id": "9-1798875959051156586",
+          "schema": 1,
+          "start_offset_ns": 46031482,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/module-graph.xsh::an_import_cycle_is_refused_with_its_members",
+          "duration_ns": 22949006,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "9-1798875959051156586",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/module-graph.xsh::arguments_name_one_root_and_plain_entries",
+          "event": "case_started",
+          "run_id": "9-1798875959051156586",
+          "schema": 1,
+          "start_offset_ns": 69052210,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/module-graph.xsh::arguments_name_one_root_and_plain_entries",
+          "duration_ns": 17878313,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "9-1798875959051156586",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/module-graph.xsh::cli_main_belongs_to_an_entry_that_nothing_imports",
+          "event": "case_started",
+          "run_id": "9-1798875959051156586",
+          "schema": 1,
+          "start_offset_ns": 87002669,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/module-graph.xsh::cli_main_belongs_to_an_entry_that_nothing_imports",
+          "duration_ns": 7312779,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "9-1798875959051156586",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/module-graph.xsh::every_unresolved_import_is_reported_with_its_importer",
+          "event": "case_started",
+          "run_id": "9-1798875959051156586",
+          "schema": 1,
+          "start_offset_ns": 94359398,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/module-graph.xsh::every_unresolved_import_is_reported_with_its_importer",
+          "duration_ns": 5652434,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "9-1798875959051156586",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/module-graph.xsh::imports_beside_the_importer_come_before_the_root_and_entries_share_modules",
+          "event": "case_started",
+          "run_id": "9-1798875959051156586",
+          "schema": 1,
+          "start_offset_ns": 100050251,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/module-graph.xsh::imports_beside_the_importer_come_before_the_root_and_entries_share_modules",
+          "duration_ns": 5328426,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "9-1798875959051156586",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/module-graph.xsh::the_environment_and_the_project_config_do_not_change_the_search",
+          "event": "case_started",
+          "run_id": "9-1798875959051156586",
+          "schema": 1,
+          "start_offset_ns": 105416237,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/module-graph.xsh::the_environment_and_the_project_config_do_not_change_the_search",
+          "duration_ns": 25384058,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "9-1798875959051156586",
+          "schema": 1
+        },
+        {
+          "completed": 9,
+          "counts": {
+            "cancelled": 0,
+            "failed": 0,
+            "not_executed": 0,
+            "passed": 9,
+            "skipped": 0,
+            "timed_out": 0
+          },
+          "duration_ns": 130857893,
+          "event": "run_finished",
+          "reason": null,
+          "run_id": "9-1798875959051156586",
+          "schema": 1,
+          "selected": 9,
+          "status": 0
+        }
+      ],
+      "exit": 0,
+      "raw_jsonl_sha256": "8f1b3f919ed259935256dc43196e50f344b5d75be40a7fa43fbac6f492ecd07e"
+    },
+    "unstripped_debug": {
+      "counts": {
+        "failed": 2,
+        "passed": 7
+      },
+      "events": [
+        {
+          "event": "run_started",
+          "run_id": "71-1798875959204319466",
+          "schema": 1,
+          "selected": [
+            "tests/module-graph.xsh::a_file_that_shadows_a_library_is_refused",
+            "tests/module-graph.xsh::a_link_out_of_the_root_is_refused",
+            "tests/module-graph.xsh::a_nested_module_named_like_a_root_module_imports_the_root_module",
+            "tests/module-graph.xsh::an_import_cycle_is_refused_with_its_members",
+            "tests/module-graph.xsh::arguments_name_one_root_and_plain_entries",
+            "tests/module-graph.xsh::cli_main_belongs_to_an_entry_that_nothing_imports",
+            "tests/module-graph.xsh::every_unresolved_import_is_reported_with_its_importer",
+            "tests/module-graph.xsh::imports_beside_the_importer_come_before_the_root_and_entries_share_modules",
+            "tests/module-graph.xsh::the_environment_and_the_project_config_do_not_change_the_search"
+          ],
+          "workers": 1
+        },
+        {
+          "case_id": "tests/module-graph.xsh::a_file_that_shadows_a_library_is_refused",
+          "event": "case_started",
+          "run_id": "71-1798875959204319466",
+          "schema": 1,
+          "start_offset_ns": 3007444,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/module-graph.xsh::a_file_that_shadows_a_library_is_refused",
+          "duration_ns": 40618085,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "71-1798875959204319466",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/module-graph.xsh::a_link_out_of_the_root_is_refused",
+          "event": "case_started",
+          "run_id": "71-1798875959204319466",
+          "schema": 1,
+          "start_offset_ns": 64449251,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/module-graph.xsh::a_link_out_of_the_root_is_refused",
+          "duration_ns": 40506456,
+          "event": "case_finished",
+          "outcome": "failed",
+          "reason": {
+            "detail": "AssertionError.Failed: assertion failed: \"module is outside the module root\" in report and f\"{root}/outside/beside.xsh\" in report: xsht module-graph: cannot read entry `tool.xsh`: module is outside the module root: `$PROOF/logs/be947-e86722/donor/tmp/xsh-test-71-1798875959204319466-1-a_link_out_of_the_root_is_refused/outside-1/outside/tool`\n\nmembership comparison failed: \"$PROOF/logs/be947-e86722/donor/tmp/xsh-test-71-1798875959204319466-1-a_link_out_of_the_root_is_refused/o… in \"xsht module-graph: cannot read entry `tool.xsh`: module is outside the module root: `$PROOF/logs/be947-e…",
+            "kind": "test_failure"
+          },
+          "run_id": "71-1798875959204319466",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/module-graph.xsh::a_nested_module_named_like_a_root_module_imports_the_root_module",
+          "event": "case_started",
+          "run_id": "71-1798875959204319466",
+          "schema": 1,
+          "start_offset_ns": 107556718,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/module-graph.xsh::a_nested_module_named_like_a_root_module_imports_the_root_module",
+          "duration_ns": 101117935,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "71-1798875959204319466",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/module-graph.xsh::an_import_cycle_is_refused_with_its_members",
+          "event": "case_started",
+          "run_id": "71-1798875959204319466",
+          "schema": 1,
+          "start_offset_ns": 211198234,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/module-graph.xsh::an_import_cycle_is_refused_with_its_members",
+          "duration_ns": 40782506,
+          "event": "case_finished",
+          "outcome": "failed",
+          "reason": {
+            "detail": "AssertionError.Failed: assertion failed: ! ran.status.ok and cycle in ran.stderr: err[parse.module-cycle]: cyclic module import\n  $PROOF/logs/be947-e86722/donor/tmp/xsh-test-71-1798875959204319466-3-an_import_cycle_is_refused_with_its_members/cycle-1/b.xsh:2:1\n  use a\n  ^^^^^ module import cycle starts here\n\nmembership comparison failed: \"`$PROOF/logs/be947-e86722/donor/tmp/xsh-test-71-1798875959204319466-3-an_import_cycle_is_refused_with_it… in \"err[parse.module-cycle]: cyclic module import\\n  $PROOF/logs/be947-e86722/donor/tmp/xsh-test-71-17988759…",
+            "kind": "test_failure"
+          },
+          "run_id": "71-1798875959204319466",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/module-graph.xsh::arguments_name_one_root_and_plain_entries",
+          "event": "case_started",
+          "run_id": "71-1798875959204319466",
+          "schema": 1,
+          "start_offset_ns": 254505351,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/module-graph.xsh::arguments_name_one_root_and_plain_entries",
+          "duration_ns": 121004131,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "71-1798875959204319466",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/module-graph.xsh::cli_main_belongs_to_an_entry_that_nothing_imports",
+          "event": "case_started",
+          "run_id": "71-1798875959204319466",
+          "schema": 1,
+          "start_offset_ns": 377533668,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/module-graph.xsh::cli_main_belongs_to_an_entry_that_nothing_imports",
+          "duration_ns": 40591767,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "71-1798875959204319466",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/module-graph.xsh::every_unresolved_import_is_reported_with_its_importer",
+          "event": "case_started",
+          "run_id": "71-1798875959204319466",
+          "schema": 1,
+          "start_offset_ns": 422043441,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/module-graph.xsh::every_unresolved_import_is_reported_with_its_importer",
+          "duration_ns": 60754349,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "71-1798875959204319466",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/module-graph.xsh::imports_beside_the_importer_come_before_the_root_and_entries_share_modules",
+          "event": "case_started",
+          "run_id": "71-1798875959204319466",
+          "schema": 1,
+          "start_offset_ns": 485491188,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/module-graph.xsh::imports_beside_the_importer_come_before_the_root_and_entries_share_modules",
+          "duration_ns": 40526811,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "71-1798875959204319466",
+          "schema": 1
+        },
+        {
+          "case_id": "tests/module-graph.xsh::the_environment_and_the_project_config_do_not_change_the_search",
+          "event": "case_started",
+          "run_id": "71-1798875959204319466",
+          "schema": 1,
+          "start_offset_ns": 528241440,
+          "worker": 0
+        },
+        {
+          "case_id": "tests/module-graph.xsh::the_environment_and_the_project_config_do_not_change_the_search",
+          "duration_ns": 80947821,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "71-1798875959204319466",
+          "schema": 1
+        },
+        {
+          "completed": 9,
+          "counts": {
+            "cancelled": 0,
+            "failed": 2,
+            "not_executed": 0,
+            "passed": 7,
+            "skipped": 0,
+            "timed_out": 0
+          },
+          "duration_ns": 615531421,
+          "event": "run_finished",
+          "reason": null,
+          "run_id": "71-1798875959204319466",
+          "schema": 1,
+          "selected": 9,
+          "status": 1
+        }
+      ],
+      "exit": 1,
+      "raw_jsonl_sha256": "f690d33c98022fdccdf832f44f941a07d2e06fab3b17a249c2e0afb413feef2a"
+    }
+  },
+  "schema": 1,
+  "standard_stripped_debug_diagnostic": {
+    "buildlib_outcome": {
+      "counts": {
+        "passed": 12
+      },
+      "events": [
+        {
+          "event": "run_started",
+          "run_id": "17-1798876141253539330",
+          "schema": 1,
+          "selected": [
+            "./bootstrap_test.xsh::test_nested_consumer_installs_from_a_local_archive_cold_and_warms_the_cache",
+            "./bootstrap_test.xsh::test_nested_consumer_refuses_archives_that_do_not_match_the_lock",
+            "./bootstrap_test.xsh::test_nested_consumer_rejects_and_repairs_a_damaged_cache",
+            "./bootstrap_test.xsh::test_nested_consumer_validates_module_and_runtime_lock_rows",
+            "./package_test.xsh::test_nested_package_is_deterministic_and_exports_the_transitive_closure",
+            "./package_test.xsh::test_nested_package_leaves_out_what_the_runtime_embeds",
+            "./package_test.xsh::test_nested_package_rejects_invalid_module_files",
+            "./package_test.xsh::test_nested_package_reports_what_xsh_refuses",
+            "./package_test.xsh::test_nested_package_resolves_imports_beside_the_importer_then_at_the_root",
+            "./package_test.xsh::test_nested_package_skips_the_importer_when_resolving_imports",
+            "./package_test.xsh::test_nested_package_validates_arguments_roots_and_paths",
+            "./setup_test.xsh::test_setup_workflow_runs_for_every_module_it_loads"
+          ],
+          "workers": 1
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_installs_from_a_local_archive_cold_and_warms_the_cache",
+          "event": "case_started",
+          "run_id": "17-1798876141253539330",
+          "schema": 1,
+          "start_offset_ns": 5500289,
+          "worker": 0
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_installs_from_a_local_archive_cold_and_warms_the_cache",
+          "duration_ns": 15312474302,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "17-1798876141253539330",
+          "schema": 1
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_refuses_archives_that_do_not_match_the_lock",
+          "event": "case_started",
+          "run_id": "17-1798876141253539330",
+          "schema": 1,
+          "start_offset_ns": 15592277155,
+          "worker": 0
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_refuses_archives_that_do_not_match_the_lock",
+          "duration_ns": 41238473691,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "17-1798876141253539330",
+          "schema": 1
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_rejects_and_repairs_a_damaged_cache",
+          "event": "case_started",
+          "run_id": "17-1798876141253539330",
+          "schema": 1,
+          "start_offset_ns": 56918480302,
+          "worker": 0
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_rejects_and_repairs_a_damaged_cache",
+          "duration_ns": 31457252318,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "17-1798876141253539330",
+          "schema": 1
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_validates_module_and_runtime_lock_rows",
+          "event": "case_started",
+          "run_id": "17-1798876141253539330",
+          "schema": 1,
+          "start_offset_ns": 88489535476,
+          "worker": 0
+        },
+        {
+          "case_id": "./bootstrap_test.xsh::test_nested_consumer_validates_module_and_runtime_lock_rows",
+          "duration_ns": 5486900880,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "17-1798876141253539330",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_is_deterministic_and_exports_the_transitive_closure",
+          "event": "case_started",
+          "run_id": "17-1798876141253539330",
+          "schema": 1,
+          "start_offset_ns": 94014558141,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_is_deterministic_and_exports_the_transitive_closure",
+          "duration_ns": 344633318,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "17-1798876141253539330",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_leaves_out_what_the_runtime_embeds",
+          "event": "case_started",
+          "run_id": "17-1798876141253539330",
+          "schema": 1,
+          "start_offset_ns": 94436461847,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_leaves_out_what_the_runtime_embeds",
+          "duration_ns": 100792178,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "17-1798876141253539330",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_rejects_invalid_module_files",
+          "event": "case_started",
+          "run_id": "17-1798876141253539330",
+          "schema": 1,
+          "start_offset_ns": 94541113283,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_rejects_invalid_module_files",
+          "duration_ns": 385950289,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "17-1798876141253539330",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_reports_what_xsh_refuses",
+          "event": "case_started",
+          "run_id": "17-1798876141253539330",
+          "schema": 1,
+          "start_offset_ns": 94933689012,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_reports_what_xsh_refuses",
+          "duration_ns": 542291664,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "17-1798876141253539330",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_resolves_imports_beside_the_importer_then_at_the_root",
+          "event": "case_started",
+          "run_id": "17-1798876141253539330",
+          "schema": 1,
+          "start_offset_ns": 95480206455,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_resolves_imports_beside_the_importer_then_at_the_root",
+          "duration_ns": 100798199,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "17-1798876141253539330",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_skips_the_importer_when_resolving_imports",
+          "event": "case_started",
+          "run_id": "17-1798876141253539330",
+          "schema": 1,
+          "start_offset_ns": 95583630287,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_skips_the_importer_when_resolving_imports",
+          "duration_ns": 141056849,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "17-1798876141253539330",
+          "schema": 1
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_validates_arguments_roots_and_paths",
+          "event": "case_started",
+          "run_id": "17-1798876141253539330",
+          "schema": 1,
+          "start_offset_ns": 95728583136,
+          "worker": 0
+        },
+        {
+          "case_id": "./package_test.xsh::test_nested_package_validates_arguments_roots_and_paths",
+          "duration_ns": 1155258441,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "17-1798876141253539330",
+          "schema": 1
+        },
+        {
+          "case_id": "./setup_test.xsh::test_setup_workflow_runs_for_every_module_it_loads",
+          "event": "case_started",
+          "run_id": "17-1798876141253539330",
+          "schema": 1,
+          "start_offset_ns": 96891126145,
+          "worker": 0
+        },
+        {
+          "case_id": "./setup_test.xsh::test_setup_workflow_runs_for_every_module_it_loads",
+          "duration_ns": 202099090,
+          "event": "case_finished",
+          "outcome": "passed",
+          "reason": null,
+          "run_id": "17-1798876141253539330",
+          "schema": 1
+        },
+        {
+          "completed": 12,
+          "counts": {
+            "cancelled": 0,
+            "failed": 0,
+            "not_executed": 0,
+            "passed": 12,
+            "skipped": 0,
+            "timed_out": 0
+          },
+          "duration_ns": 97155029558,
+          "event": "run_finished",
+          "reason": null,
+          "run_id": "17-1798876141253539330",
+          "schema": 1,
+          "selected": 12,
+          "status": 0
+        }
+      ],
+      "exit": 0,
+      "raw_jsonl_sha256": "f68a9f3e0e45b21b656b9e0cbc4fda94697e0fc26964cb08b789ff660c02e9ff"
+    },
+    "command": "objcopy --strip-debug $ORIGINAL $DERIVATIVE",
+    "graphs_byte_identical_to_unstripped": {
+      "package": true,
+      "tool": true
+    },
+    "limitation": "Exploratory only. Program offsets and some mapped inter-section padding differ. Allocated sections match exactly; no claim of byte-identical load segments, product equivalence, or qualification.",
+    "sha256": {
+      "xsh-test-helper": "0d0455d3546564c0cfdc2a4eedf8ba508686454346e7ee866cd8b8c133e160e6",
+      "zxsh": "725c3415d5fe11c65e31306c966d2b5ad36e4a542e1c425a4e1cdcaa9ad76afa",
+      "zxsht": "88473e5a59b63b45b0c1cfb77cfaa7352da74d79ad67260bd49e6f1f84b70aa2"
+    },
+    "static_entrypoint_and_allocated_sections_verified": {
+      "xsh-test-helper": {
+        "after_bytes": 3565520,
+        "allocated_sections_identical": 11,
+        "before_bytes": 15572182,
+        "entrypoint": "0x1288fc0",
+        "load_segments": [
+          {
+            "after_offset": 0,
+            "after_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "before_offset": 0,
+            "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "file_bytes": 512,
+            "flags": 4,
+            "memory_bytes": 512,
+            "standard_objcopy_padding_differences": 0,
+            "validated_elf_metadata_bytes": 512,
+            "virtual_address": "0x1000000"
+          },
+          {
+            "after_offset": 4096,
+            "after_sha256": "e56523a2085caf6162cac81cbd158224f6abc43f300b2a01e0b2beaeafecd41d",
+            "before_offset": 3903488,
+            "before_sha256": "9ddb2d1c4b20a9ea8c9c61373a0b5bf11ed71ccf70b51b9477419f0383bb342e",
+            "file_bytes": 328536,
+            "flags": 4,
+            "memory_bytes": 328536,
+            "standard_objcopy_padding_differences": 2,
+            "validated_elf_metadata_bytes": 0,
+            "virtual_address": "0x1001000"
+          },
+          {
+            "after_offset": 335872,
+            "after_sha256": "81c6fae86224d33746722dd5a3912c35edecda5b86f48a676b4a0c165de095f8",
+            "before_offset": 12267520,
+            "before_sha256": "81c6fae86224d33746722dd5a3912c35edecda5b86f48a676b4a0c165de095f8",
+            "file_bytes": 2478497,
+            "flags": 5,
+            "memory_bytes": 2478497,
+            "standard_objcopy_padding_differences": 0,
+            "validated_elf_metadata_bytes": 0,
+            "virtual_address": "0x1052000"
+          },
+          {
+            "after_offset": 2818048,
+            "after_sha256": "3f986f3ff00fa084bca7edf70b306c4c3b461f90dfd8e57d9ba5d6913b53698b",
+            "before_offset": 4341760,
+            "before_sha256": "33cba99f23a04d8c72af9fc3cb158ef9d08912f7d6ba5842034ed1cfb994f0b3",
+            "file_bytes": 406784,
+            "flags": 6,
+            "memory_bytes": 444760,
+            "standard_objcopy_padding_differences": 12,
+            "validated_elf_metadata_bytes": 0,
+            "virtual_address": "0x12b0000"
+          }
+        ]
+      },
+      "zxsh": {
+        "after_bytes": 86187128,
+        "allocated_sections_identical": 11,
+        "before_bytes": 437303531,
+        "entrypoint": "0x54b18ac",
+        "load_segments": [
+          {
+            "after_offset": 0,
+            "after_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "before_offset": 0,
+            "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "file_bytes": 512,
+            "flags": 4,
+            "memory_bytes": 512,
+            "standard_objcopy_padding_differences": 0,
+            "validated_elf_metadata_bytes": 512,
+            "virtual_address": "0x1000000"
+          },
+          {
+            "after_offset": 4096,
+            "after_sha256": "2e69c917f6b4ac9664c44c2477f12f6ea46ebce746b836eacdc81692dff55c0a",
+            "before_offset": 28590080,
+            "before_sha256": "f0e2ea6b5a1e0d9b0e87e1c4423da81c813b99f49b0373dc74c2388262b99acd",
+            "file_bytes": 4725388,
+            "flags": 4,
+            "memory_bytes": 4725388,
+            "standard_objcopy_padding_differences": 18,
+            "validated_elf_metadata_bytes": 0,
+            "virtual_address": "0x1001000"
+          },
+          {
+            "after_offset": 4730880,
+            "after_sha256": "f03ede1ad4af831bd263ebccc992bf3571fbc7cdbc2aa88c620b4ea07077562a",
+            "before_offset": 91049984,
+            "before_sha256": "f03ede1ad4af831bd263ebccc992bf3571fbc7cdbc2aa88c620b4ea07077562a",
+            "file_bytes": 67517086,
+            "flags": 5,
+            "memory_bytes": 67517086,
+            "standard_objcopy_padding_differences": 0,
+            "validated_elf_metadata_bytes": 0,
+            "virtual_address": "0x1483000"
+          },
+          {
+            "after_offset": 72249344,
+            "after_sha256": "151724dd067c99c6037c6268eb262d7c67e0d3db83a073becdd4b4b3704b2009",
+            "before_offset": 34893824,
+            "before_sha256": "06849b4c255f6b3254a598e10c191c5e2116ee758588e4fd48727d26e1e9308f",
+            "file_bytes": 9132288,
+            "flags": 6,
+            "memory_bytes": 9217568,
+            "standard_objcopy_padding_differences": 12,
+            "validated_elf_metadata_bytes": 0,
+            "virtual_address": "0x54e7000"
+          }
+        ]
+      },
+      "zxsht": {
+        "after_bytes": 104341960,
+        "allocated_sections_identical": 11,
+        "before_bytes": 507961085,
+        "entrypoint": "0x6331be4",
+        "load_segments": [
+          {
+            "after_offset": 0,
+            "after_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "before_offset": 0,
+            "before_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "file_bytes": 512,
+            "flags": 4,
+            "memory_bytes": 512,
+            "standard_objcopy_padding_differences": 0,
+            "validated_elf_metadata_bytes": 512,
+            "virtual_address": "0x1000000"
+          },
+          {
+            "after_offset": 4096,
+            "after_sha256": "5e54a12b7c4b758c37c732dfa05239f94419cf7c890cd76c5f530251f48350d0",
+            "before_offset": 185765888,
+            "before_sha256": "5e54a12b7c4b758c37c732dfa05239f94419cf7c890cd76c5f530251f48350d0",
+            "file_bytes": 6767312,
+            "flags": 4,
+            "memory_bytes": 6767312,
+            "standard_objcopy_padding_differences": 0,
+            "validated_elf_metadata_bytes": 0,
+            "virtual_address": "0x1001000"
+          },
+          {
+            "after_offset": 6774784,
+            "after_sha256": "3501894b4d16a62127eceab86fc47a4eb2068a75508b074232faa5b4a9a8ec67",
+            "before_offset": 400207872,
+            "before_sha256": "3501894b4d16a62127eceab86fc47a4eb2068a75508b074232faa5b4a9a8ec67",
+            "file_bytes": 80814910,
+            "flags": 5,
+            "memory_bytes": 80814910,
+            "standard_objcopy_padding_differences": 0,
+            "validated_elf_metadata_bytes": 0,
+            "virtual_address": "0x1676000"
+          },
+          {
+            "after_offset": 87592960,
+            "after_sha256": "8b8c9f96de86fde85c31ef40cf01c8c01fc9c82b7f23817e28c0e866d7d55767",
+            "before_offset": 73793536,
+            "before_sha256": "a2e34bfb2b1ce99aafdee526a61ae23361e88754ac0c3195c3d956750d542a1c",
+            "file_bytes": 10903136,
+            "flags": 6,
+            "memory_bytes": 10988576,
+            "standard_objcopy_padding_differences": 16,
+            "validated_elf_metadata_bytes": 0,
+            "virtual_address": "0x6389000"
+          }
+        ]
+      }
+    },
+    "tool": "GNU objcopy (GNU Binutils for Debian) 2.44"
+  },
+  "status": "scoped source diagnostics only; qualification held",
+  "verification_boundaries": [
+    "Source-scoped diagnostic, not an exact ReleaseSafe product or its strict protected-outcome suite.",
+    "Canonical b293, 17,774 protected IDs, historical qualification evidence and the BPOZ-342 release hold are unchanged.",
+    "No test deadline change, corpus change, compatibility waiver, experimental publication, trial pin move or production runtime change."
+  ],
+  "work": "BPOZ-339"
+}
