@@ -9,7 +9,14 @@ compiler=54e29a48fdfb0bc37d4252742b8a9d21112e9f7a1e578236dd321a022e6a5a35
 unset ZIG_CANDIDATE_PREFIX ZIG_CANDIDATE_PAYLOAD_SHA256 ZIG_EXE ZIG_LIB_DIR
 export ZIG_GLOBAL_CACHE_DIR="$proof/zig-global"
 mkdir -p "$proof/products" "$proof/install"
-for arm in A B C; do
+# The unchanged default remains for the historical serial proof. The
+# split proof passes exactly one arm to an isolated artifact producer.
+case "$#" in
+  3) arms="A B C";;
+  4) case "$4" in A|B|C) arms=$4;; *) exit 2;; esac;;
+  *) exit 2;;
+esac
+for arm in $arms; do
   case "$arm" in
     A) checkout=$base; revision=7a091b2c1ef55f1330291661565b3791ab18abe8; tree=ecc7d0b7fb6b3c86912419c1ad5d56a2a56cea2f; flag=absent;;
     B) checkout=$candidate; revision=f9f6fc306dda82902d39fb4ddb31e2f35990673b; tree=bc4f7ee017604948ef7da23cb5abe2e2618127a0; flag=false;;

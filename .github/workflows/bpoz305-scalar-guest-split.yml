@@ -1,0 +1,247 @@
+name: BPOZ305 chained immutable ReleaseFast guest diagnostic
+# Never active on default or review branches. Build jobs parallelize only
+# compilation and product custody; the one consumer serializes all samples.
+on:
+  push:
+    branches: [proof/bpoz305-observation-free-split-guest-native]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: bpoz305-observation-free-proof
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  FIXTURE: oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f
+  CANDIDATE: f9f6fc306dda82902d39fb4ddb31e2f35990673b
+  CANDIDATE_TREE: bc4f7ee017604948ef7da23cb5abe2e2618127a0
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - arm: A
+            source: 7a091b2c1ef55f1330291661565b3791ab18abe8
+            tree: ecc7d0b7fb6b3c86912419c1ad5d56a2a56cea2f
+          - arm: B
+            source: f9f6fc306dda82902d39fb4ddb31e2f35990673b
+            tree: bc4f7ee017604948ef7da23cb5abe2e2618127a0
+          - arm: C
+            source: f9f6fc306dda82902d39fb4ddb31e2f35990673b
+            tree: bc4f7ee017604948ef7da23cb5abe2e2618127a0
+    env:
+      ARM: ${{ matrix.arm }}
+      SOURCE: ${{ matrix.source }}
+      TREE: ${{ matrix.tree }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/proof
+          path: controller
+      - name: Authenticate controller and pinned fixture
+        timeout-minutes: 4
+        run: |
+          test "$GITHUB_REF_NAME" = proof/bpoz305-observation-free-split-guest-native
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(id -u)" != 0
+          test "$(uname -sm)" = 'Linux x86_64'
+          proof="$RUNNER_TEMP/bpoz305-scalar"
+          mkdir -p "$proof/evidence"
+          controller="$GITHUB_WORKSPACE/controller/.github/proof"
+          test "$(git -C controller rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git -C controller status --porcelain --untracked-files=all)"
+          cd "$controller"
+          printf '%s  %s\n' \
+            e011bf2af1042d76812bb893a2c507238f400a890de8da5e3bc63365d2e568d7 bpoz305-matched-three-arm.py \
+            235279e9c36b4e1b4d0ef728f772ee60739529dc13ea02752c26d3345071bfd0 bpoz305-scalar-guest.py \
+            ecb3233ae23e2bde1c1d11b4df47844a1f743b3da77dc1b3ee12aed7cd278018 bpoz305-scalar-guest.lock.json \
+            6297e379e413db4736a8728865349592fe6fdf07582114b2b5dbc009d248dd04 bpoz305-scalar-build.sh \
+            5c3cc89cea2911aa23fb241d8112ea46c5ed684613687e197c04c61576f93cde bpoz305-split-transport.py \
+            b673797922eac24784d543775bb01ec8d2c7f61d5dec939b64cc9a72b5779c6f test-bpoz305-split-transport.py \
+            | sha256sum -c -
+          git -C "$GITHUB_WORKSPACE/controller" rev-parse HEAD HEAD^{tree} > "$proof/evidence/controller-revision"
+          docker pull --platform linux/amd64 "$FIXTURE"
+          test "$(docker image inspect --format '{{.Architecture}}' "$FIXTURE")" = amd64
+          docker image inspect --format '{{json .RepoDigests}}' "$FIXTURE" > "$proof/evidence/fixture-digests.json"
+          jq -e --arg wanted "$FIXTURE" 'index($wanted) != null' "$proof/evidence/fixture-digests.json"
+          python3 -I -B "$controller/test-bpoz305-split-transport.py"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.source }}
+          path: source
+      - name: Build and verify just one exact arm, retain whole triplet
+        timeout-minutes: 35
+        run: |
+          proof="$RUNNER_TEMP/bpoz305-scalar"
+          controller="$GITHUB_WORKSPACE/controller/.github/proof"
+          source="$GITHUB_WORKSPACE/source"
+          test "$(git -C "$source" rev-parse HEAD)" = "$SOURCE"
+          test "$(git -C "$source" rev-parse HEAD^{tree})" = "$TREE"
+          docker run --rm --init --platform linux/amd64 --network none --cap-drop=ALL \
+            --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+            -v "$proof:$proof" -v "$controller:$controller:ro" -v "$source:$source" -w "$proof" "$FIXTURE" \
+            sh "$controller/bpoz305-scalar-build.sh" "$proof" "$source" "$source" "$ARM"
+          test -z "$(git -C "$source" status --porcelain --untracked-files=all)"
+          # ELF, musl startup, actual version/command, immutable full product
+          # digests are verified inside the same pinned native fixture before
+          # the only successful product upload.
+          docker run --rm --init --platform linux/amd64 --network none --cap-drop=ALL \
+            --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+            -v "$proof:$proof" -v "$controller:$controller:ro" -w "$proof" "$FIXTURE" \
+            python3.15 -I -B "$controller/bpoz305-split-transport.py" produce \
+              "$proof" "$controller/bpoz305-scalar-guest.lock.json" "$ARM" \
+              "$GITHUB_RUN_ID" "$GITHUB_SHA" "$(git -C "$GITHUB_WORKSPACE/controller" rev-parse HEAD^{tree})" "$proof/artifact"
+      - name: Upload only authenticated complete arm bytes (diagnostic, never publish)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bpoz305-split-${{ matrix.arm }}-product
+          path: ${{ runner.temp }}/bpoz305-scalar/artifact/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Preserve per-arm receipts even on refusal
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bpoz305-split-${{ matrix.arm }}-build-receipts
+          path: ${{ runner.temp }}/bpoz305-scalar/evidence/
+          if-no-files-found: warn
+
+  measure:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/proof
+          path: controller
+      - name: Authenticate controller and re-admit visible guest before acquisition
+        timeout-minutes: 5
+        run: |
+          test "$GITHUB_REF_NAME" = proof/bpoz305-observation-free-split-guest-native
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(id -u)" != 0
+          test "$(uname -sm)" = 'Linux x86_64'
+          proof="$RUNNER_TEMP/bpoz305-scalar"
+          mkdir -p "$proof/evidence" "$proof/download"
+          controller="$GITHUB_WORKSPACE/controller/.github/proof"
+          test "$(git -C controller rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git -C controller status --porcelain --untracked-files=all)"
+          cd "$controller"
+          printf '%s  %s\n' \
+            e011bf2af1042d76812bb893a2c507238f400a890de8da5e3bc63365d2e568d7 bpoz305-matched-three-arm.py \
+            235279e9c36b4e1b4d0ef728f772ee60739529dc13ea02752c26d3345071bfd0 bpoz305-scalar-guest.py \
+            ecb3233ae23e2bde1c1d11b4df47844a1f743b3da77dc1b3ee12aed7cd278018 bpoz305-scalar-guest.lock.json \
+            6297e379e413db4736a8728865349592fe6fdf07582114b2b5dbc009d248dd04 bpoz305-scalar-build.sh \
+            5c3cc89cea2911aa23fb241d8112ea46c5ed684613687e197c04c61576f93cde bpoz305-split-transport.py \
+            b673797922eac24784d543775bb01ec8d2c7f61d5dec939b64cc9a72b5779c6f test-bpoz305-split-transport.py \
+            | sha256sum -c -
+          git -C "$GITHUB_WORKSPACE/controller" rev-parse HEAD HEAD^{tree} > "$proof/evidence/controller-revision"
+          cp "$controller/bpoz305-scalar-guest.lock.json" "$proof/evidence/lock.json"
+          { uname -a; id; cat /proc/self/cgroup; cat /proc/loadavg; grep -E '^(CapEff|Cpus_allowed_list|Mems_allowed_list):' /proc/self/status; } > "$proof/evidence/runner-host.txt"
+          docker pull --platform linux/amd64 "$FIXTURE"
+          test "$(docker image inspect --format '{{.Architecture}}' "$FIXTURE")" = amd64
+          docker image inspect --format '{{json .RepoDigests}}' "$FIXTURE" | tee "$proof/evidence/fixture-digests.json"
+          jq -e --arg wanted "$FIXTURE" 'index($wanted) != null' "$proof/evidence/fixture-digests.json"
+          docker image inspect --format '{{.Id}} {{.Architecture}} {{.RepoDigests}}' "$FIXTURE" > "$proof/evidence/fixture"
+          docker run --rm --init --platform linux/amd64 --network none --cap-drop=ALL \
+            --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+            -v "$proof:$proof" -v "$controller:$controller:ro" -w "$proof" "$FIXTURE" \
+            python3.15 -I -B "$controller/bpoz305-scalar-guest.py" --self-test \
+              | tee "$proof/evidence/analyzer-controls.log"
+          docker run --rm --init --platform linux/amd64 --network none --cap-drop=ALL \
+            --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+            -v "$proof:$proof" -v "$controller:$controller:ro" -w "$proof" "$FIXTURE" \
+            python3.15 -I -B "$controller/bpoz305-scalar-guest.py" --phase preflight --mode guest-diagnostic \
+              "$proof" "$controller/bpoz305-scalar-guest.lock.json" |& tee "$proof/evidence/guest-preflight.log"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+          ref: ${{ env.CANDIDATE }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /apps/zxsh/src/scalar_plan_fixtures/prepare-stdin.xsh
+          path: candidate
+      - name: Acquire exact current-run product archives and prior immutable witnesses once
+        timeout-minutes: 6
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          proof="$RUNNER_TEMP/bpoz305-scalar"
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git -C candidate rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          cp candidate/apps/zxsh/src/scalar_plan_fixtures/prepare-stdin.xsh "$proof/generator.xsh"
+          cp "$proof/generator.xsh" "$proof/evidence/generator.xsh"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" > "$proof/evidence/split-artifacts.json"
+          for arm in A B C; do
+            jq -e --arg n "bpoz305-split-$arm-product" \
+              '[.artifacts[]|select(.name==$n)]|if length==1 then .[0] else error("missing/duplicate exact arm") end' \
+              "$proof/evidence/split-artifacts.json" > "$proof/download/$arm-meta.json"
+            id="$(jq -er .id "$proof/download/$arm-meta.json")"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$proof/download/$arm-product.zip"
+            test "$(wc -c < "$proof/download/$arm-product.zip")" = "$(jq -er .size_in_bytes "$proof/download/$arm-meta.json")"
+            digest="$(jq -er '.digest|capture("^sha256:(?<sha>[0-9a-f]{64})$").sha' "$proof/download/$arm-meta.json")"
+            printf '%s  %s\n' "$digest" "$proof/download/$arm-product.zip" | sha256sum -c -
+          done
+          for id in 18158917484 18109463204; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$proof/download/$id.zip"
+          done
+          printf '%s  %s\n' \
+            d76fc6477df6fc6ff8f5aef1c8b7df363e8f9e9659ea7dfd56d27fadddc08da9 "$proof/download/18158917484.zip" \
+            35db6b11e9a49209435fab4ec6c0b9d70676010f6209f709695c647b9236c1a1 "$proof/download/18109463204.zip" \
+            | sha256sum -c -
+          cp "$proof"/download/181*.zip "$proof/evidence/"
+      - name: Verify all immutable arm archives in one native fixture
+        timeout-minutes: 4
+        run: |
+          proof="$RUNNER_TEMP/bpoz305-scalar"
+          controller="$GITHUB_WORKSPACE/controller/.github/proof"
+          for arm in A B C; do
+            docker run --rm --init --platform linux/amd64 --network none --cap-drop=ALL \
+              --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+              -v "$proof:$proof" -v "$controller:$controller:ro" -w "$proof" "$FIXTURE" \
+              python3.15 -I -B "$controller/bpoz305-split-transport.py" admit \
+                "$proof" "$controller/bpoz305-scalar-guest.lock.json" "$arm" "$GITHUB_RUN_ID" "$GITHUB_SHA" \
+                "$(git -C "$GITHUB_WORKSPACE/controller" rev-parse HEAD^{tree})" \
+                "$proof/download/$arm-product.zip" "$proof/download/$arm-meta.json"
+          done
+      - name: Re-admit exact ELF/product identities, untimed controls and serialized guest timing
+        timeout-minutes: 12
+        run: |
+          proof="$RUNNER_TEMP/bpoz305-scalar"
+          controller="$GITHUB_WORKSPACE/controller/.github/proof"
+          status=0
+          docker run --rm --init --platform linux/amd64 --network none --cap-drop=ALL \
+            --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+            -v "$proof:$proof" -v "$controller:$controller:ro" -w "$proof" "$FIXTURE" \
+            python3.15 -I -B "$controller/bpoz305-scalar-guest.py" --phase run --mode guest-diagnostic \
+              "$proof" "$controller/bpoz305-scalar-guest.lock.json" |& tee "$proof/evidence/controller.log" || status=$?
+          printf '%s\n' "$status" > "$proof/evidence/controller.status"
+          test "$status" = 0
+      - name: Mark incomplete infrastructure as held
+        if: always()
+        run: |
+          proof="$RUNNER_TEMP/bpoz305-scalar"
+          mkdir -p "$proof/evidence"
+          if [ ! -f "$proof/evidence/result.json" ]; then
+            printf '%s\n' '{"disposition":"HOLD_INFRASTRUCTURE","formal_acceptance":"HOLD_HOST","physical_exclusivity":"not established","detail":"no complete controller result"}' > "$proof/evidence/result.json"
+          fi
+      - name: Retain raw measurements and custody even on hold
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bpoz305-split-guest-measurement-raw
+          path: ${{ runner.temp }}/bpoz305-scalar/evidence/
+          if-no-files-found: error

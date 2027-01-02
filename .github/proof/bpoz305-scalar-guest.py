@@ -94,9 +94,13 @@ def self_test():
         legacy.require(effect(bad)["disposition"] == "HOLD_EFFECT","threshold weakened")
     print("6 additional split-admission, budget and effect controls passed; synthetic only")
 
-def proof_product(root, evidence, lock):
+def proof_product(root, evidence, lock, selected_arms=None):
     records = {}
-    for arm, name in ARMS.items():
+    selected_arms = tuple(ARMS) if selected_arms is None else tuple(selected_arms)
+    legacy.require(selected_arms and len(set(selected_arms)) == len(selected_arms)
+                   and all(arm in ARMS for arm in selected_arms), "invalid proof arm selection")
+    for arm in selected_arms:
+        name = ARMS[arm]
         source = lock["baseline" if arm == "A" else "candidate"]
         product = root / "products" / arm
         meta = (evidence / f"build-{arm}.identity").read_text().splitlines()
@@ -236,6 +240,12 @@ def main(root, lock_path, phase, mode):
         (root/"attempts").mkdir()
         (evidence/"samples").mkdir()
         proof_product(root,evidence,lock)
+        producer_receipts = [evidence / f"producer-{arm}-products.json" for arm in ARMS]
+        if any(path.exists() for path in producer_receipts):
+            legacy.require(all(path.is_file() for path in producer_receipts), "incomplete producer custody", "HOLD_INFRASTRUCTURE")
+            for arm, path in zip(ARMS, producer_receipts, strict=True):
+                legacy.require(json.loads(path.read_text()) == {arm: lock["arms"][arm]},
+                               f"producer/consumer product identity mismatch: {arm}", "HOLD_INFRASTRUCTURE")
         workloads=legacy.admit_controls(root,evidence,lock)
         for name,(source,data,_) in workloads.items():
             shutil.copyfile(source,evidence/(name+".xsh"))
