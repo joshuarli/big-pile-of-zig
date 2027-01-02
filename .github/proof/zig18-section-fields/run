@@ -1,5 +1,5 @@
 #!/bin/sh
-# One bounded focused native qualification proof; all commands run in the offline OCI envelope.
+# One bounded compiler compatibility subset, not full qualification; all commands run in the offline OCI envelope.
 set -eu
 umask 077
 export LC_ALL=C
@@ -14,7 +14,7 @@ finish() {
     status=$?
     trap - EXIT
     printf '%s\n' "$status" >"$receipt/driver.exit"
-    if [ "$status" -eq 0 ]; then printf '%s\n' 'FOCUSED_NATIVE_AND_ARM_BYTES_PASS_ONLY' >"$receipt/disposition"; else printf '%s\n' 'HOLD' >"$receipt/disposition"; fi
+    if [ "$status" -eq 0 ]; then printf '%s\n' 'COMPATIBILITY_SUBSET_PASS_ONLY' >"$receipt/disposition"; else printf '%s\n' 'HOLD' >"$receipt/disposition"; fi
     exit "$status"
 }
 trap finish EXIT
@@ -137,62 +137,117 @@ tc_root="$work/cache/pkg-dev/$tc_hash"
 grep -F "$aro_hash" "$tc_root/build.zig.zon" >/dev/null
 find "$work/cache/pkg-dev" -maxdepth 1 -type d | sort >"$receipt/dev-package-dirs.txt"
 
-# Highest-signal actual root package lanes: each original test step is
-# forced to execute by qualification_receipt.zig, with foreign skips disabled.
-# Separate stable/dev products and receipts, unchanged test bodies.
-lanes=test-unit-fastmem,test-unit-encoding,test-unit-utf,test-unit-uring,test-unit-ziglint
-for lane in test-unit-fastmem test-unit-encoding test-unit-utf test-unit-uring test-unit-ziglint; do
-    grep -Fx "$lane" "$expected" >/dev/null
-done
-printf '%s\n' "$lanes" >"$receipt/focused-lanes.txt"
+# The parent's complete 56 discovery and failed five-lane qualification are
+# authenticated historical evidence. This subset tests only repaired compiler
+# incompatibilities; neither io_uring execution nor the full encoding table,
+# Fastmem perf, or five-lane aggregate gate is claimed.
 test -n "${FOCUSED_INVOCATION:-}"
-revision=3bec27eb1127f5879bbb40f2d3d3cfbeb9bcc9cb
+revision=979019f9481892a36421523f2b30f483fd57f0e0
 printf '%s  %s\n' 4e798905146020000732314a80cfb83cb3d1bf3659e0b88c04ae77a66779d35b /candidate/build/qualification_receipt.zig | sha256sum -c - >"$receipt/qualification-source.txt"
-package_tests() (
-    arm=$1; shift
-    cd /candidate
-    "$@" build qualification-test-receipt -j2 --summary all -Dtarget=x86_64-linux-musl -Doptimize=Debug \
-        "-Dqualification-lanes=$lanes" "-Dqualification-receipt=$receipt/$arm-focused.json" \
-        "-Dqualification-revision=$revision" "-Dqualification-target=x86_64-linux-musl" \
-        "-Dqualification-profile=zig18-focused-$arm" "-Dqualification-invocation=$FOCUSED_INVOCATION-$arm"
-)
-# Preserve each independent failure; no one arm blocks the other.
-STABLE_TIMEOUT_SECONDS=480 stage_record stable-package-tests package_tests stable zig_stable
-DEV_TIMEOUT_SECONDS=480 stage_record dev-package-tests package_tests dev zig_dev
+printf '%s  %s\n' 33b3c7f1ec29cfc39030f752c99c17438baf843f18ab225b8251bb4858eba213 "$proof/bitpack-control.zig" | sha256sum -c - >"$receipt/compat-control-source.txt"
+printf '%s  %s\n' 27a85c6bd2cf0e534bcaf099756cbb02b580a294585f81dd83f35cac28d35d39 "$proof/runner-control-root.zig" | sha256sum -c - >>"$receipt/compat-control-source.txt"
+printf '%s  %s\n' a84e7251befc90fa92915973518fed1d89381b40b1a6526cbce064a63f72e98d "$proof/check-compat-receipts.py" | sha256sum -c - >>"$receipt/compat-control-source.txt"
+printf '%s\n' "candidate=$revision" "prior_five_lanes=HOLD" "prior_arm_bytes=PASS_PARENT_ONLY" "uring=COMPILE_ONLY" "fastmem=INSTALL_COMPILE_ONLY" "encoding=GENERATOR_UNIT_SUBSET" "native_original_lanes=test-unit-utf,test-unit-ziglint" >"$receipt/scope.txt"
 
-# ARM byte gate is the original fastmem package step: cross-compile on the
-# native AMD64 executor, then inspect objects. It is NOT native ARM execution.
-printf '%s  %s\n' 2c983fd6fa3576cc5aaf253293336b3080f7094f1ae3a008b09f66f8db704e88 /candidate/libs/fastmem/src/export/check_kernel_bytes.py | sha256sum -c - >"$receipt/arm-byte-oracle.txt"
-arm_byte_gate() (
+direct_test() {
+    arm=$1; shift
+    case "$arm" in
+      stable) zig_stable test "$@" ;;
+      dev) zig_dev test -fallow-deprecated "$@" ;;
+      *) exit 1 ;;
+    esac
+}
+verify_elf() {
+    bin=$1
+    test -x "$bin"
+    readelf -h "$bin" | grep -F 'Advanced Micro Devices X86-64'
+    readelf -l "$bin" >"$bin.segments"
+    if grep -q INTERP "$bin.segments"; then echo "unexpected dynamic executable: $bin"; exit 1; fi
+    sha256sum "$bin"
+}
+control() (
+    arm=$1
+    cd "$work"
+    direct_test "$arm" -j1 -target x86_64-linux-musl -O Debug "$proof/bitpack-control.zig"
+)
+uring_compile() (
+    arm=$1
+    cd /candidate
+    out="$work/$arm-uring-compile-only"
+    direct_test "$arm" -j2 -target x86_64-linux-musl -mcpu baseline -O Debug --test-no-exec "-femit-bin=$out" libs/uring/src/root.zig
+    verify_elf "$out"
+    printf '%s\n' 'original uring test executable compiled; not executed'
+)
+stdx_test() (
+    arm=$1; module=$2; filter=$3
+    cd /candidate
+    direct_test "$arm" -j1 -target x86_64-linux-musl -O Debug --test-filter "$filter" "libs/stdx/src/$module.zig"
+)
+runner_witness() (
+    arm=$1
+    cd /candidate
+    out="$work/$arm-runner-control"
+    direct_test "$arm" -j1 -target x86_64-linux-musl -O Debug --test-runner libs/testingx/src/runner.zig --test-no-exec "-femit-bin=$out" "$proof/runner-control-root.zig"
+    verify_elf "$out"
+    timeout 30s "$out" --seed=0xfedcba98 --shuffle=on --plain
+)
+encoding_generator() (
+    arm=$1
+    cd /candidate
+    out="$work/$arm-encoding-generator"
+    # The original failed gen/main.zig unit-test source and actual runner.
+    # No long table/stream suite is run or claimed here.
+    direct_test "$arm" -j2 -target x86_64-linux-musl -O ReleaseSafe --test-runner libs/testingx/src/runner.zig --test-no-exec "-femit-bin=$out" libs/encoding/gen/main.zig
+    verify_elf "$out"
+    timeout 60s "$out" --seed=0x1 --plain
+)
+native_two_lanes() (
+    arm=$1
+    case "$arm" in stable) compiler=zig_stable;; dev) compiler=zig_dev;; *) exit 1;; esac
+    cd /candidate
+    "$compiler" build qualification-test-receipt -j2 --summary all -Dtarget=x86_64-linux-musl -Doptimize=Debug \
+        "-Dqualification-lanes=test-unit-utf,test-unit-ziglint" "-Dqualification-receipt=$receipt/$arm-compat.json" \
+        "-Dqualification-revision=$revision" "-Dqualification-target=x86_64-linux-musl" \
+        "-Dqualification-profile=zig18-compat-$arm" "-Dqualification-invocation=$FOCUSED_INVOCATION-$arm"
+)
+fastmem_install_compile() (
+    arm=$1
+    case "$arm" in stable) compiler=zig_stable;; dev) compiler=zig_dev;; *) exit 1;; esac
     cd /candidate/libs/fastmem
     test -f .development
-    command -v python3 >/dev/null
-    "$@" build test-export-arm-bytes -j2 --summary all -Dtarget=x86_64-linux-musl
+    prefix="$work/$arm-fastmem-compile-only"
+    # Original package install graph builds the actual failed bench and probe
+    # executables. It does not execute them or the Fastmem perf tests.
+    "$compiler" build install -j2 --summary all -Dtarget=x86_64-linux-musl -Doptimize=Debug --prefix "$prefix"
+    verify_elf "$prefix/bin/bench-fastmem"
+    verify_elf "$prefix/bin/libc-probe"
+    printf '%s\n' 'original Fastmem bench and libc-probe built; no perf/benchmark execution'
 )
-STABLE_TIMEOUT_SECONDS=180 stage_record stable-arm-byte-gate arm_byte_gate zig_stable
-DEV_TIMEOUT_SECONDS=180 stage_record dev-arm-byte-gate arm_byte_gate zig_dev
-
-# The embedded receipt is emitted only after each selected test lane
-# succeeds. A missing receipt, nonzero stage, foreign skip, cached/missing
-# execution node, or changed lane shape keeps this candidate HOLD.
-for stage_name in stable-package-tests dev-package-tests stable-arm-byte-gate dev-arm-byte-gate; do
-    test "$(cat "$receipt/$stage_name.exit")" = 0
-done
-stage focused-receipt-admission python3.15 -I -B "$proof/check-focused-receipts.py" "$receipt/stable-focused.json" "$receipt/dev-focused.json" "$FOCUSED_INVOCATION"
+# Both arms run every deliberately listed subset stage. HOLD on missing/fail,
+# while individual out/err/exit files always survive an independent failure.
 for arm in stable dev; do
-    for cpu in generic neoverse_v1 neoverse_v2 neoverse_v3; do
-        grep -Fx "PASS $cpu: all kernel instruction bytes match GOLDEN" "$receipt/$arm-arm-byte-gate.out" "$receipt/$arm-arm-byte-gate.err" > /dev/null || {
-            echo "missing original ARM byte checker witness: $arm $cpu"; exit 1;
-        }
-    done
+    STABLE_TIMEOUT_SECONDS=45 DEV_TIMEOUT_SECONDS=45 stage_record "$arm-compat-control" control "$arm"
+    STABLE_TIMEOUT_SECONDS=75 DEV_TIMEOUT_SECONDS=75 stage_record "$arm-uring-compile" uring_compile "$arm"
+    STABLE_TIMEOUT_SECONDS=45 DEV_TIMEOUT_SECONDS=45 stage_record "$arm-wire" stdx_test "$arm" wire 'packed struct'
+    STABLE_TIMEOUT_SECONDS=45 DEV_TIMEOUT_SECONDS=45 stage_record "$arm-static-map" stdx_test "$arm" static_map hashesPaddingBits
+    STABLE_TIMEOUT_SECONDS=60 DEV_TIMEOUT_SECONDS=60 stage_record "$arm-runner" runner_witness "$arm"
+    STABLE_TIMEOUT_SECONDS=90 DEV_TIMEOUT_SECONDS=90 stage_record "$arm-encoding-generator" encoding_generator "$arm"
+    STABLE_TIMEOUT_SECONDS=300 DEV_TIMEOUT_SECONDS=300 stage_record "$arm-native-two-lanes" native_two_lanes "$arm"
+    STABLE_TIMEOUT_SECONDS=150 DEV_TIMEOUT_SECONDS=150 stage_record "$arm-fastmem-install" fastmem_install_compile "$arm"
 done
-# Existing self-skips are not waived. Preserve exact logs, and fail closed
-# rather than calling a positive skip count a focused qualification pass.
-if grep -Ei '([1-9][0-9]*[[:space:]]+skipped|[1-9][0-9]*[[:space:]]+skip(s)?([[:space:][:punct:]]|$)|skip(ped)?[=:][[:space:]]*[1-9][0-9]*)' \
-    "$receipt/stable-package-tests.out" "$receipt/stable-package-tests.err" \
-    "$receipt/dev-package-tests.out" "$receipt/dev-package-tests.err" >"$receipt/skipped-test-summary.txt"; then
-    echo 'positive skipped-test count: preserve HOLD pending review'
-    exit 1
-fi
-sha256sum "$receipt/stable-focused.json" "$receipt/dev-focused.json" >"$receipt/focused-receipts.sha256"
-printf '%s\n' 'five native unit lanes per compiler; four original ARM cross-object byte checks per compiler; not full matrix or release qualification' >"$receipt/scope.txt"
+for arm in stable dev; do
+    for name in compat-control uring-compile wire static-map runner encoding-generator native-two-lanes fastmem-install; do
+        test "$(cat "$receipt/$arm-$name.exit")" = 0
+    done
+    grep -F 'All 4 tests passed' "$receipt/$arm-compat-control.out" "$receipt/$arm-compat-control.err"
+    grep -F 'All 1 tests passed' "$receipt/$arm-wire.out" "$receipt/$arm-wire.err"
+    grep -F 'All 1 tests passed' "$receipt/$arm-static-map.out" "$receipt/$arm-static-map.err"
+    grep -E 'testingx: 2 passed, 0 failed, 0 skipped .*seed: 0xfedcba98' "$receipt/$arm-runner.out" "$receipt/$arm-runner.err"
+    grep -E 'testingx: [1-9][0-9]* passed, 0 failed, 0 skipped' "$receipt/$arm-encoding-generator.out" "$receipt/$arm-encoding-generator.err"
+    if grep -Ei '([1-9][0-9]*[[:space:]]+skipped|[1-9][0-9]*[[:space:]]+skip(s)?([[:space:][:punct:]]|$)|skip(ped)?[=:][[:space:]]*[1-9][0-9]*)' "$receipt/$arm-native-two-lanes.out" "$receipt/$arm-native-two-lanes.err" >"$receipt/$arm-skipped-test-summary.txt"; then
+        printf 'positive skipped-test count in %s native subset\n' "$arm"
+        exit 1
+    fi
+done
+stage compat-receipt-admission python3.15 -I -B "$proof/check-compat-receipts.py" "$receipt/stable-compat.json" "$receipt/dev-compat.json" "$FOCUSED_INVOCATION" "$revision"
+sha256sum "$receipt/stable-compat.json" "$receipt/dev-compat.json" >"$receipt/compat-receipts.sha256"

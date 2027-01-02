@@ -1,4 +1,4 @@
-name: Zig 0.18 focused native package qualification (verified archive cache)
+name: Zig 0.18 compiler compatibility subset (verified archive cache)
 
 # Inert until the exact review commit is approved and this unique ref created.
 on:
@@ -18,8 +18,10 @@ defaults:
     shell: bash -euo pipefail {0}
 
 env:
-  CANDIDATE: 3bec27eb1127f5879bbb40f2d3d3cfbeb9bcc9cb
-  CANDIDATE_TREE: 8f68a11bbfe38beef22c74f044233b7bcee7ee85
+  CANDIDATE: 979019f9481892a36421523f2b30f483fd57f0e0
+  CANDIDATE_TREE: 1081b435ac6a3d7ef0f3fe9acadd808aac7c4558
+  COMPAT_PARENT: 3bec27eb1127f5879bbb40f2d3d3cfbeb9bcc9cb
+  COMPAT_PARENT_TREE: 8f68a11bbfe38beef22c74f044233b7bcee7ee85
   CPU_PARENT: 2383eb07c55aec5ca6147e9af610e09a091b951f
   CPU_PARENT_TREE: bedba1c21e9f4f4155994c06b7c0a87ac9ea4a90
   PREVIOUS_SOURCE: ba4ddb5f02884d35f35d7cf3ce1c09923f7efce8
@@ -34,7 +36,7 @@ env:
 jobs:
   discovery:
     runs-on: ubuntu-26.04
-    timeout-minutes: 40
+    timeout-minutes: 58
     steps:
       - name: Initialize acquisition receipt
         run: |
@@ -90,8 +92,8 @@ jobs:
           sparse-checkout: .github/proof/zig18-section-fields
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 3bec27eb1127f5879bbb40f2d3d3cfbeb9bcc9cb
-          fetch-depth: 5
+          ref: 979019f9481892a36421523f2b30f483fd57f0e0
+          fetch-depth: 6
           persist-credentials: false
           path: candidate
           sparse-checkout-cone-mode: false
@@ -100,7 +102,7 @@ jobs:
             !/toolchain/zig-0.17.1-aarch64-apple-darwin.tar.xz
             !/toolchain/zig-0.17.1-aarch64-unknown-linux-musl.tar.xz
 
-      - name: Authenticate exact candidate and completed discovery gate
+      - name: Authenticate exact compatibility delta and prior evidence
         timeout-minutes: 7
         env:
           GH_TOKEN: ${{ github.token }}
@@ -111,7 +113,9 @@ jobs:
           test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
           test "$(git -C candidate rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
-          test "$(git -C candidate rev-parse 'HEAD^')" = "$CPU_PARENT"
+          test "$(git -C candidate rev-parse 'HEAD^')" = "$COMPAT_PARENT"
+          test "$(git -C candidate rev-parse "$COMPAT_PARENT^{tree}")" = "$COMPAT_PARENT_TREE"
+          test "$(git -C candidate rev-parse "$COMPAT_PARENT^")" = "$CPU_PARENT"
           test "$(git -C candidate rev-parse "$CPU_PARENT^{tree}")" = "$CPU_PARENT_TREE"
           test "$(git -C candidate rev-parse "$CPU_PARENT^")" = "$PREVIOUS_SOURCE"
           test "$(git -C candidate rev-parse "$PREVIOUS_SOURCE^{tree}")" = "$PREVIOUS_TREE"
@@ -122,10 +126,13 @@ jobs:
           test -z "$(git -C candidate status --porcelain)"
           test "$(uname -sm)" = 'Linux x86_64'
           test "$(id -u)" -ne 0
-          git -C candidate diff --name-only "$CPU_PARENT" "$CANDIDATE" >receipt/source-paths.txt
-          printf '%s\n' libs/fastmem/build.zig >receipt/expected-source-paths.txt
+          git -C candidate diff --name-only "$COMPAT_PARENT" "$CANDIDATE" >receipt/source-paths.txt
+          printf '%s\n' libs/fastmem/src/bench_fastmem.zig libs/fastmem/src/libc_probe.zig libs/stdx/src/static_map.zig libs/stdx/src/wire.zig libs/testingx/src/runner.zig libs/uring/src/loop_test.zig libs/uring/src/ops_test.zig libs/utf/src/dispatch.zig >receipt/expected-source-paths.txt
           cmp receipt/expected-source-paths.txt receipt/source-paths.txt
-          git -C candidate diff "$CPU_PARENT" "$CANDIDATE" >receipt/source.diff
+          git -C candidate diff "$COMPAT_PARENT" "$CANDIDATE" >receipt/source.diff
+          git -C candidate diff --name-only "$CPU_PARENT" "$COMPAT_PARENT" >receipt/cpu-source-paths.txt
+          printf '%s\n' libs/fastmem/build.zig >receipt/expected-cpu-paths.txt
+          cmp receipt/expected-cpu-paths.txt receipt/cpu-source-paths.txt
           git -C candidate diff --name-only "$PREVIOUS_SOURCE" "$CPU_PARENT" >receipt/section-fields-source-paths.txt
           printf '%s\n' libs/utf/build.zig >receipt/expected-section-fields-paths.txt
           cmp receipt/expected-section-fields-paths.txt receipt/section-fields-source-paths.txt
@@ -138,7 +145,23 @@ jobs:
           test "$(git -C candidate rev-parse "$CANDIDATE:tools/ziglint/build.zig")" = 7e14457bf06bac1ae1b3007321dd77165ac84075
           test "$(git -C candidate rev-parse "$CANDIDATE:libs/encoding/gen/layouts/japanese_paged.zig")" = c07d02dfe6fc29747c002a91c79f2a89826aef4a
           test "$(git -C candidate rev-parse "$CANDIDATE:libs/encoding/gen/layouts/runs.zig")" = 58aa9980ac91499b04dbe2498c8ffb59ec08157b
-          printf 'driver=%s\ncandidate=%s\ncandidate_tree=%s\ncpu_parent=%s\ncpu_parent_tree=%s\nprevious_source=%s\nprevious_tree=%s\nencoding_source=%s\nencoding_tree=%s\nprovider_source=%s\nprovider_tree=%s\n' "$GITHUB_SHA" "$CANDIDATE" "$CANDIDATE_TREE" "$CPU_PARENT" "$CPU_PARENT_TREE" "$PREVIOUS_SOURCE" "$PREVIOUS_TREE" "$ENCODING_SOURCE" "$ENCODING_TREE" "$PROVIDER_SOURCE" "$PROVIDER_TREE" >receipt/source.txt
+          test "$(git -C candidate rev-parse "$COMPAT_PARENT:libs/fastmem/src/bench_fastmem.zig")" = 6346298b31f10cfec7c9239f68a9066675b88778
+          test "$(git -C candidate rev-parse "$CANDIDATE:libs/fastmem/src/bench_fastmem.zig")" = db8e60fb9f76f7bdfe9df3b86f0b160d8b51b4ae
+          test "$(git -C candidate rev-parse "$COMPAT_PARENT:libs/fastmem/src/libc_probe.zig")" = 610a48dd56b7c31189be0f99fb4e11be4abb68df
+          test "$(git -C candidate rev-parse "$CANDIDATE:libs/fastmem/src/libc_probe.zig")" = 4faa0007ae096fbaf37c8b235eb8724ff01f288e
+          test "$(git -C candidate rev-parse "$COMPAT_PARENT:libs/stdx/src/static_map.zig")" = bf3525273bdeedc3b0a3eb197c659718ecd7d016
+          test "$(git -C candidate rev-parse "$CANDIDATE:libs/stdx/src/static_map.zig")" = 8863171f2ce050d9319c823094be4d8b6ee3f463
+          test "$(git -C candidate rev-parse "$COMPAT_PARENT:libs/stdx/src/wire.zig")" = 4d448ef58f411bfc96ced8da9b28b44475dc63d1
+          test "$(git -C candidate rev-parse "$CANDIDATE:libs/stdx/src/wire.zig")" = 6dffe7d023f0c21dcf91cf94ec3bea5586cb936b
+          test "$(git -C candidate rev-parse "$COMPAT_PARENT:libs/testingx/src/runner.zig")" = ba7941d7efdb14d1e683d91635d341bda4666d1c
+          test "$(git -C candidate rev-parse "$CANDIDATE:libs/testingx/src/runner.zig")" = 947dcf29cfafc0b3b3ec11691ece32582c5f0585
+          test "$(git -C candidate rev-parse "$COMPAT_PARENT:libs/uring/src/loop_test.zig")" = 6e8f9d214919060a1d7d4ad0c95d3d294afbdb1f
+          test "$(git -C candidate rev-parse "$CANDIDATE:libs/uring/src/loop_test.zig")" = 428b78d68c79853581d479ee8bb201ff36e20e87
+          test "$(git -C candidate rev-parse "$COMPAT_PARENT:libs/uring/src/ops_test.zig")" = 06fb6f41876c4ebc1ba26954a27fe96b50e0a9a9
+          test "$(git -C candidate rev-parse "$CANDIDATE:libs/uring/src/ops_test.zig")" = 34880103f9fcb3ea903a701fb08330718fec1ebf
+          test "$(git -C candidate rev-parse "$COMPAT_PARENT:libs/utf/src/dispatch.zig")" = e75c8c867282845365bcf256e7d0c99ef5d6a943
+          test "$(git -C candidate rev-parse "$CANDIDATE:libs/utf/src/dispatch.zig")" = befceab4679087ec40743f735120bbb586a32d5b
+          printf 'driver=%s\ncandidate=%s\ncandidate_tree=%s\ncompat_parent=%s\ncompat_parent_tree=%s\ncpu_parent=%s\ncpu_parent_tree=%s\nprevious_source=%s\nprevious_tree=%s\nencoding_source=%s\nencoding_tree=%s\nprovider_source=%s\nprovider_tree=%s\n' "$GITHUB_SHA" "$CANDIDATE" "$CANDIDATE_TREE" "$COMPAT_PARENT" "$COMPAT_PARENT_TREE" "$CPU_PARENT" "$CPU_PARENT_TREE" "$PREVIOUS_SOURCE" "$PREVIOUS_TREE" "$ENCODING_SOURCE" "$ENCODING_TREE" "$PROVIDER_SOURCE" "$PROVIDER_TREE" >receipt/source.txt
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18208889680/zip" >inputs/prior-provider.zip
           python3 -I -B driver/.github/proof/zig18-section-fields/check_prior.py inputs/prior-provider.zip driver/.github/proof/zig18-section-fields/expected.steps inputs/expected.steps | tee receipt/prior-provider-admission.txt
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18210618989/zip" >inputs/prior-discovery.zip
@@ -176,8 +199,8 @@ jobs:
           unzip -p "$prior" source.txt >receipt/discovery-pass-source.txt
           printf '%s  %s\n' 2581e07a1ee51e296414bf19e9839251e46f20345fa7a48e0dca29f67246ee15 receipt/discovery-pass-source.txt | sha256sum -c - | tee -a receipt/discovery-pass-admission.txt
           grep -Fx 'driver=f64994bc1364440c224c39e2f7024e721069e7a1' receipt/discovery-pass-source.txt
-          grep -Fx "candidate=$CANDIDATE" receipt/discovery-pass-source.txt
-          grep -Fx "candidate_tree=$CANDIDATE_TREE" receipt/discovery-pass-source.txt
+          grep -Fx "candidate=$COMPAT_PARENT" receipt/discovery-pass-source.txt
+          grep -Fx "candidate_tree=$COMPAT_PARENT_TREE" receipt/discovery-pass-source.txt
           test "$(unzip -p "$prior" disposition)" = DISCOVERY_PASS_ONLY
           for exitfile in driver.exit container.exit stable-cpu-control.exit dev-cpu-control.exit stable-candidate-inventory.exit stable-inventory-compare.exit development-inventory.exit development-inventory-compare.exit dev-aro-fetch.exit dev-translate-fetch.exit; do
             test "$(unzip -p "$prior" "$exitfile")" = 0
@@ -191,6 +214,44 @@ jobs:
           unzip -p "$prior" compiler-sha256.txt >receipt/discovery-pass-compiler-sha256.txt
           printf '%s  %s\n' ae1b88b2da8277ad11cd4e6da2359d03e7adfab0c98ed174f40530e52325043c receipt/discovery-pass-compiler-sha256.txt | sha256sum -c - | tee -a receipt/discovery-pass-admission.txt
           printf '%s\n' 'exact prior stable and dev 56-step discovery and CPU controls authenticated' | tee -a receipt/discovery-pass-admission.txt
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18457483937/zip" >inputs/focused-hold.zip
+          test "$(wc -c <inputs/focused-hold.zip)" = 35425
+          printf '%s  %s\n' 9bff25d3ee459b17f4788ceb628c392fd29dba0db8bee722df499db790932bc4 inputs/focused-hold.zip | sha256sum -c - | tee receipt/focused-hold-admission.txt
+          prior=inputs/focused-hold.zip
+          unzip -p "$prior" source.txt >receipt/focused-hold-source.txt
+          printf '%s  %s\n' fc5550bff09c8bdabf7e2a608c267bf15500bbd1d22f32c9ec0bcb4398a32d61 receipt/focused-hold-source.txt | sha256sum -c - | tee -a receipt/focused-hold-admission.txt
+          grep -Fx 'driver=164183bf0513e7bded7b0d279e9e4a3c89185195' receipt/focused-hold-source.txt
+          grep -Fx "candidate=$COMPAT_PARENT" receipt/focused-hold-source.txt
+          grep -Fx "candidate_tree=$COMPAT_PARENT_TREE" receipt/focused-hold-source.txt
+          test "$(unzip -p "$prior" disposition)" = HOLD
+          test "$(unzip -p "$prior" driver.exit)" = 1
+          test "$(unzip -p "$prior" container.exit)" = 1
+          test "$(unzip -p "$prior" stable-package-tests.exit)" = 124
+          test "$(unzip -p "$prior" dev-package-tests.exit)" = 1
+          for arm in stable dev; do
+            test "$(unzip -p "$prior" "$arm-arm-byte-gate.exit")" = 0
+            unzip -p "$prior" "$arm-arm-byte-gate.out" >"receipt/prior-$arm-arm-byte-gate.out"
+            for cpu in generic neoverse_v1 neoverse_v2 neoverse_v3; do
+              grep -Fx "PASS $cpu: all kernel instruction bytes match GOLDEN" "receipt/prior-$arm-arm-byte-gate.out"
+            done
+          done
+          unzip -p "$prior" stable-package-tests.err >receipt/prior-stable-package.err
+          unzip -p "$prior" dev-package-tests.err >receipt/prior-dev-package.err
+          {
+            printf '%s  %s\n' d78ef4da85f210640cf93494927dbdd1fcac7516f0122b49d069f5ab37dcfab9 receipt/prior-stable-package.err
+            printf '%s  %s\n' 35545570efafb7ee24df03001d2859001d1e8c94e0c643e69dd1212c210bcb11 receipt/prior-dev-package.err
+            printf '%s  %s\n' a02c139e07247c12fba0ab62a43455251a7df0426bb75c56353a16c917c5e8fc receipt/prior-stable-arm-byte-gate.out
+            printf '%s  %s\n' 51e2b191101568a2fcd09c6ecc432c5854fbb4e5d1522bc8e7c6f94ebd434f52 receipt/prior-dev-arm-byte-gate.out
+          } | sha256sum -c - | tee -a receipt/focused-hold-admission.txt
+          grep -F 'error.PermissionDenied' receipt/prior-stable-package.err
+          grep -F 'perf test skipped: perf_event_open(cycles): PERM' receipt/prior-stable-package.err
+          for path in libs/uring/src/loop_test.zig:15:13 libs/uring/src/ops_test.zig:12:13 libs/utf/src/dispatch.zig:649:15 libs/stdx/src/static_map.zig:184:21 libs/stdx/src/wire.zig:1237:19; do
+            grep -F "$path: error: expected 'bitpack', found 'packed'" receipt/prior-dev-package.err
+          done
+          grep -F "libs/testingx/src/runner.zig:521:23: error: expected type '?u32', found 'u64'" receipt/prior-dev-package.err
+          grep -F 'libs/fastmem/src/libc_probe.zig:86:29: error:' receipt/prior-dev-package.err
+          grep -F 'libs/fastmem/src/bench_fastmem.zig:142:33: error:' receipt/prior-dev-package.err
+          printf '%s\n' 'prior five-lane HOLD and distinct original ARM byte pass authenticated; not replaced by this subset' | tee -a receipt/focused-hold-admission.txt
           fetch() {
             local file=$1 bytes=$2 sha=$3 url=$4 transport_seconds=${5:-90}
             curl --proto '=https' -fsSL --max-time "$transport_seconds" -o "inputs/$file" "$url"
@@ -201,7 +262,7 @@ jobs:
           printf '%s  %s\n' 261029d23b9fcfa9d8f5f6addac84b3527e76c539f2e5529ad001d42b0f027ab dev.tar.xz >>inputs/SHA256SUMS
           fetch translate-c.tar.gz 160674 d4e9c91a43c664cae1fafebe98b787a3d588cd510b5fe763ce3c47bb9da12055 'https://codeberg.org/ziglang/translate-c/archive/97e75c54c6a70c7edd0f80ed138c7501f7e6bfdb.tar.gz'
           fetch aro.tar.gz 985945 52846b9446b81326f71c055db28a97c6cdd0ed0e5b97d27c319c8f6cb014f4c4 'https://codeberg.org/ziglang/arocc/archive/fdc1952d75806512b1230095b37129f21903876c.tar.gz'
-          printf '%s  %s\n' 09770d785e66c831456e17d200209031a90b3a87a75062ac409db211a6e917bb prior-provider.zip e27cd32eb97b4a5bcc689f587b8ceca212a8390ea0c736d014b0ed3a4b450bca expected.steps 142231c7dba284332a8fa38345ee3cd6c0e22a04218d95ea047a7cf4860dfc3e prior-discovery.zip 735082c438728385f48edbf0d154c35fdeb6aec48ea4866754a42e8664409002 prior-package-api-discovery.zip 79df47655e8d33bad1f18bb6b2c1515eee7f1489330df3e59add74478e1840d3 prior-cpu.zip 2686763ee51713984a7338c11d2b26d112bd05d1365e845e8cb086f62ac50575 discovery-pass.zip >>inputs/SHA256SUMS
+          printf '%s  %s\n' 09770d785e66c831456e17d200209031a90b3a87a75062ac409db211a6e917bb prior-provider.zip e27cd32eb97b4a5bcc689f587b8ceca212a8390ea0c736d014b0ed3a4b450bca expected.steps 142231c7dba284332a8fa38345ee3cd6c0e22a04218d95ea047a7cf4860dfc3e prior-discovery.zip 735082c438728385f48edbf0d154c35fdeb6aec48ea4866754a42e8664409002 prior-package-api-discovery.zip 79df47655e8d33bad1f18bb6b2c1515eee7f1489330df3e59add74478e1840d3 prior-cpu.zip 2686763ee51713984a7338c11d2b26d112bd05d1365e845e8cb086f62ac50575 discovery-pass.zip 9bff25d3ee459b17f4788ceb628c392fd29dba0db8bee722df499db790932bc4 focused-hold.zip >>inputs/SHA256SUMS
           (cd inputs && sha256sum -c SHA256SUMS) | tee receipt/input-admission.txt
           cp inputs/SHA256SUMS receipt/
           printf '%s  %s\n' ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335 candidate/toolchain/zig-0.17.1-x86_64-unknown-linux-musl.tar.xz | sha256sum -c - | tee receipt/stable-admission.txt
@@ -215,8 +276,8 @@ jobs:
           grep -q '^linux/amd64 sha256:' receipt/image.txt
           tr ' ' '\n' <receipt/image.txt | grep -Fx "$FIXTURE_IMAGE"
 
-      - name: Run five original native unit lanes and original ARM byte check
-        timeout-minutes: 28
+      - name: Run exact focused compatibility controls (not full five-lane qualification)
+        timeout-minutes: 40
         run: |
           status=0
           docker run --rm --init --pull=never --platform linux/amd64 --network none \
@@ -233,12 +294,12 @@ jobs:
           cat receipt/driver.log
           test "$status" -eq 0
           test "$(cat receipt/driver.exit)" = 0
-          test "$(cat receipt/disposition)" = FOCUSED_NATIVE_AND_ARM_BYTES_PASS_ONLY
+          test "$(cat receipt/disposition)" = COMPATIBILITY_SUBSET_PASS_ONLY
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: zig18-focused-native-qualification
+          name: zig18-compile-compatibility-subset
           path: receipt/
           retention-days: 14
           include-hidden-files: true
