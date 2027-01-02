@@ -63,6 +63,21 @@ pub fn earlier(a: time.OptionalTimestamp, b: time.OptionalTimestamp) time.Option
     return if (left.nanoseconds <= right.nanoseconds) a else b;
 }
 
+/// An HTTP proxy for an HTTPS destination. CONNECT (RFC 9110 §9.3.6) opens a
+/// tunnel; the session inside authenticates the origin, not the proxy.
+///
+/// Which requests go through a proxy is the caller's choice: nothing here reads
+/// the environment. The slices are borrowed for the call they are passed to.
+// ast-grep-ignore: public-struct-field-default -- options bag; most proxies ask for no credentials
+pub const Proxy = struct {
+    /// An address without brackets, or a DNS name.
+    host: []const u8,
+    port: u16,
+    /// The whole `Proxy-Authorization` value, such as `Basic dTpw`. Only the
+    /// proxy gets it, also after a redirect. Empty sends none.
+    authorization: []const u8 = "",
+};
+
 // ast-grep-ignore: public-struct-field-default -- options bag; no deadline by default
 pub const Context = struct {
     io: Io,
@@ -82,6 +97,9 @@ pub const Context = struct {
     /// endpoint, or a name this process resolves differently. The host in the
     /// URL still drives the `Host` field, SNI, and certificate names.
     address: ?Io.net.IpAddress = null,
+    /// Reach the URL through this proxy. The configured address, if any,
+    /// pins the proxy dial without changing the CONNECT or TLS host.
+    proxy: ?Proxy = null,
     progress: ?Progress = null,
 
     /// The deadline a connector applies to resolve, connect, and handshake.

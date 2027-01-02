@@ -411,6 +411,146 @@ test "the connector dials https and serves a request" {
     try testing.expect(response.body.outcome() == null);
 }
 
+/// An HTTP proxy for one CONNECT, which goes to `target` whatever its name.
+const TunnelProxy = struct {
+    io: Io,
+    listener: Io.net.Server,
+    target: Io.net.IpAddress,
+    asked: [512]u8 = undefined,
+    asked_len: usize = 0,
+
+    fn run(self: *TunnelProxy) !void {
+        const client = try self.listener.accept(self.io);
+        defer client.close(self.io);
+        while (!std.mem.endsWith(u8, self.asked[0..self.asked_len], "\r\n\r\n")) {
+            const n = try Platform.read(client.socket.handle, self.asked[self.asked_len..]);
+            if (n == 0) return error.EndOfStream;
+            self.asked_len += n;
+        }
+        const server = try self.target.connect(self.io, .{ .mode = .stream });
+        defer server.close(self.io);
+        _ = try Platform.send(client.socket.handle, &.{}, "HTTP/1.1 200 Go\r\n\r\n");
+
+        const back: std.Thread = try .spawn(.{}, pump, .{ self.io, server, client });
+        defer back.join();
+        pump(self.io, client, server);
+    }
+
+    fn pump(io: Io, source: Io.net.Stream, sink: Io.net.Stream) void {
+        // The other pump ends too once its reads do.
+        defer source.shutdown(io, .both) catch {}; // ziglint-ignore: Z026
+        defer sink.shutdown(io, .both) catch {}; // ziglint-ignore: Z026
+        var buffer: [4096]u8 = undefined;
+        while (true) {
+            const n = Platform.read(source.socket.handle, &buffer) catch return;
+            if (n == 0) return;
+            var rest: []const u8 = buffer[0..n];
+            while (rest.len != 0) {
+                rest = rest[Platform.send(sink.socket.handle, &.{}, rest) catch return ..];
+            }
+        }
+    }
+};
+
+fn tunnelRoute(
+    state: *const anyopaque,
+    context: http.client.transport.Context,
+    options: http.client.plain.DialOptions,
+) anyerror!Io.net.Stream {
+    const proxy: *const http.client.transport.Proxy = @ptrCast(@alignCast(state));
+    var route = context;
+    route.proxy = proxy.*;
+    return http.client.plain.connectStream(route, options);
+}
+
+test "https inside a CONNECT tunnel verifies the origin and hides proxy credentials" {
+    const allocator = testing.allocator;
+    const leaf_der = try derAlloc(allocator, leaf_b64);
+    defer allocator.free(leaf_der);
+    const ca_pem = try pemAlloc(allocator, ca_b64);
+    defer allocator.free(ca_pem);
+
+    const cases = [_]struct { host: []const u8, certificate_matches: bool }{
+        .{ .host = "ztls.server.test", .certificate_matches = true },
+        .{ .host = "wrong-origin.test", .certificate_matches = false },
+    };
+    for (cases) |case| {
+        var harness: Harness = undefined;
+        try harness.init(allocator, leaf_der, .{
+            .alpn = &.{"http/1.1"},
+            .response = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+        });
+        defer harness.deinit();
+
+        const any: Io.net.IpAddress = try .parseLiteral("127.0.0.1:0");
+        var proxy: TunnelProxy = .{
+            .io = testing.io,
+            .listener = try any.listen(testing.io, .{ .mode = .stream }),
+            .target = harness.address,
+        };
+        defer proxy.listener.deinit(testing.io);
+        var running = try testing.io.concurrent(TunnelProxy.run, .{&proxy});
+        defer running.cancel(testing.io) catch {}; // ziglint-ignore: Z026
+
+        const endpoint: http.client.transport.Proxy = .{
+            .host = "127.0.0.1",
+            .port = proxy.listener.socket.address.getPort(),
+            .authorization = "Basic dTpw",
+        };
+        var connector: http_tls.client.Connector = .init(.{
+            .trust = .{ .pem = ca_pem },
+            .now_sec = now_sec,
+            .dial = .{ .state = &endpoint, .open = tunnelRoute },
+        });
+        var pool: http.client.pool.Pool = undefined;
+        try pool.init(.{ .allocator = allocator, .io = testing.io, .tls = connector.handle() });
+        defer pool.deinit();
+
+        var text: [96]u8 = undefined;
+        const url = try std.mem.print(&text, "https://{s}/v1/secret", .{case.host});
+        const now: u64 = @intCast(time.now(.awake).nanoseconds);
+        const deadline: time.OptionalTimestamp = try .init(.fromNanoseconds(now + 5 * std.time.ns_per_s));
+        if (case.certificate_matches) {
+            var response = try pool.fetch(url, .{ .method = .GET, .deadline = deadline });
+            defer response.body.close();
+            const body = try response.readBody(allocator, .limited(16));
+            defer allocator.free(body);
+            try testing.expectEqualStrings("hello", body);
+        } else {
+            try testing.expectError(error.CertificateHostMismatch, pool.fetch(url, .{ .method = .GET, .deadline = deadline }));
+        }
+        try running.await(testing.io);
+        var expected: [192]u8 = undefined;
+        try testing.expectEqualStrings(
+            try std.mem.print(&expected, "CONNECT {0s}:443 HTTP/1.1\r\nHost: {0s}:443\r\nProxy-Authorization: Basic dTpw\r\n\r\n", .{case.host}),
+            proxy.asked[0..proxy.asked_len],
+        );
+        // The origin receives nothing on a name mismatch, and no proxy header on success.
+        try testing.expectEqualStrings(
+            if (case.certificate_matches) "GET /v1/secret HTTP/1.1\r\nHost: ztls.server.test\r\n\r\n" else "",
+            harness.thread_data.request[0..harness.thread_data.request_len],
+        );
+    }
+}
+
+test "a refused proxy at port zero never falls back to resolving the origin" {
+    const allocator = testing.allocator;
+    const origin: http.client.Url = try .parse(allocator, "https://never-dial.invalid/");
+    defer origin.deinit(allocator);
+    const now: u64 = @intCast(time.now(.awake).nanoseconds);
+    const budget: time.OptionalTimestamp = try .init(.fromNanoseconds(now + 5 * std.time.ns_per_s));
+    var context: http.client.transport.Context = .{
+        .io = testing.io,
+        .gpa = allocator,
+        .url = origin,
+        .connect_deadline = budget,
+        .proxy = .{ .host = "127.0.0.1", .port = 0 },
+    };
+    try testing.expectError(error.ConnectionRefused, http.client.plain.connectStream(context, .{}));
+    context.url.scheme = .http;
+    try testing.expectError(error.ProxyUnsupported, http.client.plain.connectStream(context, .{}));
+}
+
 test "a peer that skips ALPN still speaks HTTP/1.1" {
     const allocator = testing.allocator;
 

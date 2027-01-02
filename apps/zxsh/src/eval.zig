@@ -12697,7 +12697,8 @@ const Machine = struct {
         };
         if (try self.mockedReply(op, args.get(0).?, span)) |reply| return reply;
         const record = args.get(0).?.record;
-        const options = try self.netOptions(scratch, record, span);
+        var options = try self.netOptions(scratch, record, span);
+        if (call == .net_download) options.download_proxy = host_http.DownloadProxy.read(self.activeEnv());
         const request = switch (try self.netRequest(scratch, call, record, span)) {
             .request => |request| request,
             .refused => |refused| return self.netFailure(refused, span),
@@ -12921,7 +12922,8 @@ const Machine = struct {
             .int => |count| if (count > 0) @intCast(count) else return self.failureValue("concurrency must be at least one", "net-concurrency", span),
             else => return self.failureValue("concurrency must be Int", "type-error", span),
         } else 16;
-        const options = try self.netOptions(scratch, batch, span);
+        var options = try self.netOptions(scratch, batch, span);
+        if (downloads) options.download_proxy = host_http.DownloadProxy.read(self.activeEnv());
         const transport = try self.netTransport();
         const agent = switch (try host_http.prepare(&transport.client, scratch, options, host_net.rootBundleRejection)) {
             .agent => |agent| agent,

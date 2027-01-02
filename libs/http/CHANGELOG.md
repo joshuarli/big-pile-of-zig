@@ -7,6 +7,7 @@ All notable changes to http are recorded here. The format follows
 
 ### Added
 
+- `client.transport.Context.proxy` opens an HTTPS CONNECT tunnel without changing origin TLS verification.
 - `client.ResponseHead.reason` holds the h1 reason phrase the server sent,
   empty for h2 and h3.
 - `RequestOptions.handshake_timeout` gives TLS negotiation its own budget
