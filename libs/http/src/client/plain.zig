@@ -493,7 +493,7 @@ pub fn connectStream(context: transport.Context, options: DialOptions) Error!Io.
 }
 
 /// Longest CONNECT request, and longest head of its answer.
-const max_tunnel_head = 8 * 1024;
+const max_tunnel_head = 16 * 1024;
 const max_tunnel_headers = 64;
 
 /// Ask the proxy for a tunnel to the URL's host. After this, every byte on the
@@ -506,6 +506,9 @@ fn openTunnel(
     // This borrows the stream for the deadline and the hook of its reads and
     // writes, and is never closed.
     var connection: Connection = .over(context, stream, .h1);
+    // The caller's existing absolute dial deadline bounds resolve, connect
+    // and CONNECT together; this is deliberately stricter than separate
+    // renewed CONNECT timeouts and cannot extend the total exchange budget.
     connection.deadline = context.dialDeadline();
 
     var buffer: [max_tunnel_head]u8 = undefined;

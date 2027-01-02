@@ -8,51 +8,71 @@ const Ip = std.Io.net.IpAddress;
 
 pub const Settings = struct {
     setting: ?Setting = null,
+    http_setting: ?Setting = null,
     no_proxy: []const u8 = "",
 
-    pub fn read(env: anytype) Settings {
-        var result: Settings = .{};
-        for ([_][]const u8{ "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY" }) |name| {
+    fn first(env: anytype, names: []const []const u8) ?Setting {
+        for (names) |name| {
             const value = env.get(name) orelse continue;
-            if (value.len == 0) continue;
-            result.setting = .{ .name = name, .value = value };
-            break;
+            if (value.len != 0) return .{ .name = name, .value = value };
         }
-        if (result.setting != null) for ([_][]const u8{ "no_proxy", "NO_PROXY" }) |name| {
-            const value = env.get(name) orelse continue;
-            if (value.len == 0) continue;
-            result.no_proxy = value;
-            break;
+        return null;
+    }
+
+    pub fn read(env: anytype) Settings {
+        const https = first(env, &.{ "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY" });
+        // Uppercase HTTP_PROXY is deliberately ignored (CGI request headers).
+        const http = first(env, &.{ "http_proxy", "all_proxy", "ALL_PROXY" });
+        return .{
+            .setting = https,
+            .http_setting = http,
+            .no_proxy = if (https != null or http != null)
+                if (first(env, &.{ "no_proxy", "NO_PROXY" })) |v| v.value else ""
+            else
+                "",
         };
-        return result;
+    }
+
+    fn same(a: ?Setting, b: ?Setting) bool {
+        const left = a orelse return b == null;
+        const right = b orelse return false;
+        return mem.eql(u8, left.name, right.name) and mem.eql(u8, left.value, right.value);
     }
 
     pub fn eql(a: Settings, b: Settings) bool {
-        const left = a.setting orelse return b.setting == null;
-        const right = b.setting orelse return false;
-        return mem.eql(u8, left.name, right.name) and mem.eql(u8, left.value, right.value) and
-            mem.eql(u8, a.no_proxy, b.no_proxy);
+        return same(a.setting, b.setting) and same(a.http_setting, b.http_setting) and mem.eql(u8, a.no_proxy, b.no_proxy);
+    }
+
+    fn copySetting(value: ?Setting, gpa: mem.Allocator) error{OutOfMemory}!?Setting {
+        var setting = value orelse return null;
+        setting.value = try gpa.dupe(u8, setting.value);
+        return setting;
     }
 
     /// Copies the environment bytes that can outlive the submitting evaluator.
     pub fn clone(self: Settings, gpa: mem.Allocator) error{OutOfMemory}!Settings {
-        var setting = self.setting orelse return .{};
-        setting.value = try gpa.dupe(u8, setting.value);
-        errdefer gpa.free(setting.value);
-        return .{ .setting = setting, .no_proxy = try gpa.dupe(u8, self.no_proxy) };
+        if (self.setting == null and self.http_setting == null) return .{};
+        const https = try copySetting(self.setting, gpa);
+        errdefer if (https) |v| gpa.free(v.value);
+        const http = try copySetting(self.http_setting, gpa);
+        errdefer if (http) |v| gpa.free(v.value);
+        return .{ .setting = https, .http_setting = http, .no_proxy = try gpa.dupe(u8, self.no_proxy) };
     }
 
     pub fn deinit(self: Settings, gpa: mem.Allocator) void {
-        if (self.setting) |setting| {
-            gpa.free(self.no_proxy);
-            gpa.free(setting.value);
-        }
+        if (self.setting == null and self.http_setting == null) return;
+        if (self.setting) |v| gpa.free(v.value);
+        if (self.http_setting) |v| gpa.free(v.value);
+        gpa.free(self.no_proxy);
+    }
+
+    pub fn selectedFor(self: Settings, https: bool, host: []const u8) ?Setting {
+        const setting = (if (https) self.setting else self.http_setting) orelse return null;
+        return if (bypasses(host, self.no_proxy)) null else setting;
     }
 
     pub fn selected(self: Settings, host: []const u8) ?Setting {
-        const setting = self.setting orelse return null;
-        if (bypasses(host, self.no_proxy)) return null;
-        return setting;
+        return self.selectedFor(true, host);
     }
 };
 
@@ -85,9 +105,14 @@ const Setting = struct {
             const ip = Ip.parse(host, 0) catch return error.InvalidProxy;
             if (ip != .ip6) return error.InvalidProxy;
         } else if (mem.findScalarLast(u8, target, ':')) |colon| {
-            host = target[0..colon];
-            port = parsePort(target[colon + 1 ..]) orelse return error.InvalidProxy;
-            if (mem.findScalar(u8, host, ':') != null) return error.InvalidProxy;
+            if (mem.findScalar(u8, target[0..colon], ':') != null) {
+                // XSH treats a bare IPv6 literal as an address with the default port.
+                const ip = Ip.parse(target, 0) catch return error.InvalidProxy;
+                if (ip != .ip6) return error.InvalidProxy;
+            } else {
+                host = target[0..colon];
+                port = parsePort(target[colon + 1 ..]) orelse return error.InvalidProxy;
+            }
         }
         if (host.len == 0) return error.InvalidProxy;
         for (host) |byte| {
@@ -132,8 +157,10 @@ pub fn authority(gpa: mem.Allocator, host: []const u8, port: u16) error{OutOfMem
 }
 
 fn parsePort(text: []const u8) ?u16 {
-    for (text) |byte| if (!ascii.isDigit(byte)) return null;
-    return std.fmt.parseInt(u16, text, 10) catch null;
+    const digits = if (text.len != 0 and text[0] == '+') text[1..] else text;
+    if (digits.len == 0) return null;
+    for (digits) |byte| if (!ascii.isDigit(byte)) return null;
+    return std.fmt.parseInt(u16, digits, 10) catch null;
 }
 
 fn decode(out: []u8, input: []const u8) usize {
@@ -159,11 +186,11 @@ fn decode(out: []u8, input: []const u8) usize {
 
 const Address = union(enum) { ip4: [4]u8, ip6: [16]u8 };
 
-fn addresses(host: []const u8) ?Address {
+fn addresses(host: []const u8, canonicalize: bool) ?Address {
     const ip = Ip.parse(host, 0) catch return null;
     return switch (ip) {
         .ip4 => |value| .{ .ip4 = value.bytes },
-        .ip6 => |value| if (mem.eql(u8, value.bytes[0..12], &.{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255 }))
+        .ip6 => |value| if (canonicalize and mem.eql(u8, value.bytes[0..12], &.{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255 }))
             .{ .ip4 = value.bytes[12..16].* }
         else
             .{ .ip6 = value.bytes },
@@ -198,14 +225,14 @@ fn bypasses(host_text: []const u8, list: []const u8) bool {
     const host = withoutTrailingDot(bare);
     if (mem.eql(u8, mem.trim(u8, list, " \t\r\n"), "*")) return true;
     var entries = mem.tokenizeAny(u8, list, ", \t");
-    if (addresses(bare)) |address| {
+    if (addresses(bare, true)) |address| {
         switch (address) {
             .ip4 => |value| if (value[0] == 127) return true,
             .ip6 => |value| if (mem.eql(u8, &value, &.{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 })) return true,
         }
         while (entries.next()) |entry| {
             const slash = mem.findScalar(u8, entry, '/');
-            const network = addresses(if (slash) |index| entry[0..index] else entry) orelse continue;
+            const network = addresses(if (slash) |index| entry[0..index] else entry, false) orelse continue;
             const mask = if (slash) |index| entry[index + 1 ..] else null;
             switch (address) {
                 .ip4 => |value| if (network == .ip4 and prefixMatches(&value, &network.ip4, mask)) return true,
@@ -247,7 +274,7 @@ test "proxy selection has environment precedence and loopback and NO_PROXY exclu
 }
 
 fn checkOwnership(gpa: mem.Allocator) !void {
-    const settings = try (Settings{ .setting = .{ .name = "https_proxy", .value = "http://us%40er:p%3Ass%zz@[::1]:3128/path" }, .no_proxy = "ignored.test" }).clone(gpa);
+    const settings = try (Settings{ .setting = .{ .name = "https_proxy", .value = "http://us%40er:p%3Ass%zz@[::1]:3128/path" }, .http_setting = .{ .name = "all_proxy", .value = "http://same.test" }, .no_proxy = "ignored.test" }).clone(gpa);
     defer settings.deinit(gpa);
     const endpoint = try settings.selected("origin.test").?.parse();
     const printable = try endpoint.address(gpa);
@@ -264,4 +291,44 @@ test "valid proxy authentication is owned, redacted from address and allocation-
     try std.testing.expectError(error.UnsupportedProxy, unsupported.parse());
     const malformed: Setting = .{ .name = "https_proxy", .value = "http://user:secret@proxy.test:port" };
     try std.testing.expectError(error.InvalidProxy, malformed.parse());
+}
+
+test "scheme-specific settings are selected anew for redirects and plain routes" {
+    var env = std.process.Environ.Map.init(std.testing.allocator);
+    defer env.deinit();
+    try env.put("HTTPS_PROXY", "secure.test");
+    try env.put("HTTP_PROXY", "ignored-cgi.test");
+    const https_only = Settings.read(&env);
+    try std.testing.expectEqualStrings("HTTPS_PROXY", https_only.selectedFor(true, "origin.test").?.name);
+    try std.testing.expect(https_only.selectedFor(false, "redirect.test") == null);
+
+    try env.put("ALL_PROXY", "all.test");
+    const both = Settings.read(&env);
+    try std.testing.expectEqualStrings("ALL_PROXY", both.selectedFor(false, "redirect.test").?.name);
+    try std.testing.expectEqualStrings("HTTPS_PROXY", both.selectedFor(true, "origin.test").?.name);
+    try env.put("http_proxy", "plain.test");
+    try env.put("no_proxy", "escaped.test");
+    const specific = Settings.read(&env);
+    try std.testing.expectEqualStrings("http_proxy", specific.selectedFor(false, "redirect.test").?.name);
+    try std.testing.expect(specific.selectedFor(false, "escaped.test") == null);
+    try std.testing.expect(specific.selectedFor(true, "escaped.test") == null);
+    try std.testing.expect(specific.selectedFor(false, "127.0.0.3") == null);
+    try std.testing.expect(specific.selectedFor(false, "::1") == null);
+}
+
+test "only mapped IPv6 destinations are canonicalized, not NO_PROXY entries" {
+    try std.testing.expect(bypasses("::ffff:192.0.2.8", "192.0.2.8"));
+    try std.testing.expect(bypasses("[::ffff:192.0.2.8]", "192.0.2.0/24"));
+    try std.testing.expect(!bypasses("192.0.2.8", "::ffff:192.0.2.8"));
+    try std.testing.expect(!bypasses("192.0.2.8", "::ffff:192.0.2.0/120"));
+    try std.testing.expect(!bypasses("::ffff:192.0.2.8", "::ffff:192.0.2.8"));
+    try std.testing.expect(!bypasses("::ffff:192.0.2.8", "::ffff:192.0.2.0/120"));
+}
+
+test "proxy authorities accept a bare IPv6 literal and a plus-prefixed port" {
+    const a = try (Setting{ .name = "https_proxy", .value = "http://2001:db8::1" }).parse();
+    try std.testing.expectEqualStrings("2001:db8::1", a.host);
+    try std.testing.expectEqual(@as(u16, 1080), a.port);
+    const b = try (Setting{ .name = "https_proxy", .value = "http://[2001:db8::1]:+0" }).parse();
+    try std.testing.expectEqual(@as(u16, 0), b.port);
 }

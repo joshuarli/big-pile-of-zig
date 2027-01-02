@@ -1133,10 +1133,17 @@ fn openDownloadRoute(
 fn send(pool: *Pool, exchange: *const Exchange, method: []const u8, url: Url, headers: []const Header, body: []const u8, route: DownloadProxy) Error!Sent {
     const arena = exchange.arena;
     if (headerFailure(headers)) |refused| return .{ .failure = refused };
-    const endpoint = if (url.https) if (route.selected(url.host)) |setting| setting.parse() catch |err| {
-        const reason = if (err == error.UnsupportedProxy) "names a proxy that is not an http:// proxy" else "is not a valid proxy URL";
-        return .{ .failure = refuse("net-proxy", try arena.print("{s} {s}", .{ setting.name, reason })) };
-    } else null else null;
+    // Choose the policy again for every URL, including an HTTPS-to-HTTP
+    // redirect. The plain pool has no forwarding adapter yet. Refuse such a
+    // hop before it reaches the pool or DNS; never dial around a named proxy.
+    const selected = route.selectedFor(url.https, url.host);
+    const endpoint = if (selected) |setting| blk: {
+        if (!url.https) return .{ .failure = refuse("net-proxy", try arena.print("{s}: HTTP download forwarding is not supported", .{setting.name})) };
+        break :blk setting.parse() catch |err| {
+            const reason = if (err == error.UnsupportedProxy) "names a proxy that is not an http:// proxy" else "is not a valid proxy URL";
+            return .{ .failure = refuse("net-proxy", try arena.print("{s} {s}", .{ setting.name, reason })) };
+        };
+    } else null;
     const authority = try url.authority(arena);
     const all = try wireHeaders(arena, headers, body.len, authority);
     const fields = try arena.alloc(http.Header, all.len);
@@ -1743,4 +1750,32 @@ test "system roots add every directory SSL_CERT_DIR lists" {
     const missing = try arena.print("{s}/first:{s}/third", .{ directory, directory });
     try testing.expect(std.mem.find(u8, (try systemRoots(arena, .{ .cert_dir = missing }, accept)).?.failure, "third: No such file") != null);
     try testing.expectEqual(@as(?SystemRoots, null), try systemRoots(arena, .{}, accept));
+}
+
+test "download proxy refuses a would-proxy HTTP initial or redirected hop before pool admission" {
+    const testing = std.testing;
+    var storage = std.heap.ArenaAllocator.init(testing.allocator);
+    defer storage.deinit();
+    const arena = storage.allocator();
+    var pool: Pool = undefined;
+    try pool.init(.{ .allocator = testing.allocator, .io = testing.io });
+    defer pool.deinit();
+    const exchange: Exchange = .{ .arena = arena, .timeouts = .{ .total = 10 }, .total_deadline = nowNs() +| 10 * std.time.ns_per_ms, .progress = null };
+    const settings: DownloadProxy = .{
+        .setting = .{ .name = "HTTPS_PROXY", .value = "http://127.0.0.1:0" },
+        .http_setting = .{ .name = "all_proxy", .value = "http://127.0.0.1:0" },
+    };
+    const origin = parseUrl("https://origin.invalid/").url;
+    const direct_request = parseUrl("http://never-dial.invalid/initial").url;
+    const redirect = (try redirectUrl(arena, origin, "http://never-dial.invalid/redirected")).url;
+    for ([_]Url{ direct_request, redirect }) |url| {
+        const sent = try send(&pool, &exchange, "GET", url, &.{}, "", settings);
+        try testing.expect(sent == .failure);
+        try testing.expectEqualStrings("net-proxy", sent.failure.kind);
+        try testing.expectEqualStrings("all_proxy: HTTP download forwarding is not supported", sent.failure.message);
+        // A pool bucket is created before a dial. Zero buckets proves that the
+        // refused hop reached neither pool admission nor destination DNS.
+        try testing.expectEqual(@as(usize, 0), pool.stats().origins);
+        try testing.expectEqual(@as(usize, 0), pool.stats().dials);
+    }
 }
