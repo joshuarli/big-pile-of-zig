@@ -1,0 +1,72 @@
+{
+  "schema": "bpoz.cli-successor-source.v1",
+  "base": "8d0c4f4cdf386be9dad710eab229c4c917406924",
+  "historical_donor": "505f730157392309d3c95b56e0afed9a686086a1",
+  "historical_predecessor": "b8af9502",
+  "historical_recovery": "6004364f498fcf6badcc3744778751944e47bbf5",
+  "classification": "exact source extraction only, no candidate binary build, qualification, merge, release or protected-ratchet change",
+  "files": [
+    {
+      "path": "apps/zxsh/src/cli.zig",
+      "base_blob": "2541d9118df496b799662b9c3f77c04a0c182685",
+      "postimage_blob": "3a9a52b7118465ebbd4046c180d4be3e1a4b9e7f",
+      "source": "exact 505f7301 and #226 postimage"
+    },
+    {
+      "path": "apps/zxsh/src/tests.zig",
+      "base_blob": "dea969549635f5d17d44a8e94dd05a4a0aa651c4",
+      "postimage_blob": "1fb740e985a277fef8da9bb96ef2ea37a1772e53",
+      "source": "exact 63 additions from #212, unmodified old context"
+    },
+    {
+      "path": "apps/zxsh/parity/selection.tsv",
+      "base_blob": "d8e851b466a394af8b30558ff8ab04bc20dddfb5",
+      "postimage_blob": "e019dc97eceba329f0ec433f856112d1317c2582",
+      "source": "exact ten rows from #226 appended; all 6060 baseline line records unchanged"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz212/cli-options.xsh",
+      "base_blob": null,
+      "postimage_blob": "351c3022d89597ab1a3ce5410488eb441e659fa0",
+      "source": "exact #226 fixture"
+    },
+    {
+      "path": "apps/zxsh/parity/cases/bpoz212/cli-route.xsh",
+      "base_blob": null,
+      "postimage_blob": "153c68670487025127c48f6187d9a86e7de34106",
+      "source": "exact #226 fixture"
+    }
+  ],
+  "unit_names": [
+    "cli usage names a value as its parameter is written",
+    "cli options take an underscore for a dash",
+    "cli words that lead nowhere run the last entry they passed"
+  ],
+  "selection_rows": [
+    "local/bpoz212-cli-dash\tlocal:cases/bpoz212/cli-options.xsh\t[\"--max-items=4\",\"--run-n=5\"]",
+    "local/bpoz212-cli-underscore\tlocal:cases/bpoz212/cli-options.xsh\t[\"--max_items=4\",\"--run_n=5\"]",
+    "local/bpoz212-cli-short\tlocal:cases/bpoz212/cli-options.xsh\t[\"-n4\"]",
+    "local/bpoz212-cli-unknown\tlocal:cases/bpoz212/cli-options.xsh\t[\"--run=4\"]",
+    "local/bpoz212-cli-help\tlocal:cases/bpoz212/cli-options.xsh\t[\"--help\"]",
+    "local/bpoz212-cli-fallback-arg\tlocal:cases/bpoz212/cli-route.xsh\t[\"todo\",\"--nosuch\"]",
+    "local/bpoz212-cli-fallback-word\tlocal:cases/bpoz212/cli-route.xsh\t[\"todo\"]",
+    "local/bpoz212-cli-subcommand\tlocal:cases/bpoz212/cli-route.xsh\t[\"todo\",\"sync\"]",
+    "local/bpoz212-cli-empty\tlocal:cases/bpoz212/cli-route.xsh\t[]",
+    "local/bpoz212-cli-subcommand-help\tlocal:cases/bpoz212/cli-route.xsh\t[\"todo\",\"--help\"]"
+  ],
+  "tracker": {
+    "aggregate": "BPOZ-301 / issue #44 (nested unexplained refusals + frontier labels; not a proof any specific listed old case closed)",
+    "explicit_cli_leaf": "No exact typed CLI-routing ticket found in current work/tickets. BPOZ-287 covers parse/check, not post-preparation runtime dispatch. Register a dedicated scoped child through usr intake for runtime CLI parity, or link the draft successor under BPOZ-301 with that separate scope."
+  },
+  "prior_evidence": [
+    "#226 exact historical next-tranche paired run 52443833024: 416/416 pairs; actual candidate/old source is not this new product",
+    "No new native or Rust execution attempted."
+  ],
+  "checks": [
+    "All six original Git blobs recomputed from exact GitHub UTF-8 source bytes, matched remotely recorded SHA-1",
+    "CLI patch applied in-memory with all old hunks exact, postimage byte-identical to both donor and #226",
+    "63 test additions applied in-memory with all six old context lines exact",
+    "Ten selection rows appended byte-for-byte, unique and all original rows unchanged",
+    "No other files modified"
+  ]
+}

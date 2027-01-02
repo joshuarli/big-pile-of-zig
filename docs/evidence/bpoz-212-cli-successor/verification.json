@@ -1,0 +1,28 @@
+{
+  "schema": "bpoz.cli-successor-local-verification.v1",
+  "base": "8d0c4f4cdf386be9dad710eab229c4c917406924",
+  "patch_sha256": "f4974196e2f91034809c30fe2c333ef194363c566280951807a6f9d55086007a",
+  "manifest_sha256": "1d733ce12bf7745580c3cbd47456e575cc3f8a7b732a15c8f2368b6c790d7e2e",
+  "base_blob_checks": "3/3 exact cached blobs resolved and git hash-object matched",
+  "patch_checks": [
+    "git apply --check passed",
+    "git -c core.whitespace=blank-at-eof,blank-at-eol,space-before-tab apply --whitespace=error-all passed",
+    "git hash-object verified five exact postimages 5/5 matched",
+    "git apply --reverse --check passed"
+  ],
+  "historical_baseline": {
+    "path": ".github/proof/evidence/bpoz212-current-replay.json",
+    "archive_commit": "6004364f498fcf6badcc3744778751944e47bbf5",
+    "zig_product_source": "8dbf435a7395f410bd80535aa3b8144b60ff22da",
+    "rust": "published b29303014216eda9e3ec3625f37d1b89d9003c34 witness (not source-built oracle)",
+    "cli_match": 5,
+    "cli_differ": 5,
+    "fixtures_sha256": {
+      "cli-options.xsh": "b43f18d04252a075278b7a95ce89a2908c8ed98b609aa631cae033341384c104",
+      "cli-route.xsh": "532896db3e7c6c379e7ff95563ca5b93f2ede5c1084f888bdd05cc1c7f286480"
+    },
+    "fixture_sha256_verified": true
+  },
+  "new_execution": "none (no build, release, native/paired evidence, CI, remote or tracker mutation)",
+  "review_caveat": "Exact recovered helper has two std.fmt.allocPrint alias uses, while integrated historical successor used arena.print. If current lint guard requires no new deprecated alias use, change only those two in a separately identified source revision with postimage rehashed."
+}
