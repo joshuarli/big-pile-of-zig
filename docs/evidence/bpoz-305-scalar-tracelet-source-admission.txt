@@ -1,0 +1,25 @@
+Original source witness, ab5ab0875bb596dcc85e920395389284084597c6a963f6e94daa615078f90643
+1/9 scalar_plan_verified_test.test.scalar tracelet refuses verified indexed byte-at workloads...OK
+2/9 scalar_plan_verified_test.test.scalar tracelet refuses verified direct Bytes workloads...OK
+3/9 scalar_plan_verified_test.test.scalar tracelet refuses verified integer range workloads...OK
+4/9 zxsh.test_0...OK
+5/9 scalar_plan.test.scalar tracelet direct and range motifs retain every original row...OK
+6/9 scalar_plan.test.scalar tracelet indexed optional operations stay canonical...OK
+7/9 scalar_plan.test.scalar tracelet refuses middle entry and unsupported control or aliases...OK
+8/9 scalar_plan.test.scalar tracelet dynamic admission refuses foreign or uninitialized global, tags, overflow and context...OK
+9/9 scalar_plan.test.scalar tracelet recognizes only unchanged group shape, not open execution state...OK
+All 9 tests passed.
+
+Bounded source witness, b35eb102123f17396e6cf3ceb249967c9f8563901ec36b71c4061e5d3d8e8f54
+1/11 scalar_plan_verified_test.test.scalar tracelet plans verified indexed byte-at without optional fusion...OK
+2/11 scalar_plan_verified_test.test.scalar tracelet plans verified direct Bytes without skipping rows...OK
+3/11 scalar_plan_verified_test.test.scalar tracelet plans verified integer range without grouping setup...OK
+4/11 scalar_plan_verified_test.test.scalar tracelet refuses alternative block jump modes and targets...OK
+5/11 scalar_plan_verified_test.test.scalar tracelet refuses alternative range guards, strides and entry...OK
+6/11 zxsh.test_0...OK
+7/11 scalar_plan.test.scalar tracelet direct and range motifs retain every original row...OK
+8/11 scalar_plan.test.scalar tracelet indexed optional operations stay canonical...OK
+9/11 scalar_plan.test.scalar tracelet refuses middle entry and unsupported control or aliases...OK
+10/11 scalar_plan.test.scalar tracelet dynamic admission refuses foreign or uninitialized global, tags, overflow and context...OK
+11/11 scalar_plan.test.scalar tracelet recognizes only unchanged group shape, not open execution state...OK
+All 11 tests passed.

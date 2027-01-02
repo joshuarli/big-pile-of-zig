@@ -37,19 +37,103 @@ fn distinct(a: u32, b: u32, c: u32) bool {
     return a != b and a != c and b != c;
 }
 
+// Nonzero jump modes are not interchangeable with plain branches: block_end
+// makes the evaluator look for a stop. Accept only the lowering's concrete
+// forward boundary forms, never as members of a tracelet.
+fn plainBlockEnd(code: []const ir.Inst, pc: usize, saw_loop_exit: *bool) bool {
+    const boundary = code[pc];
+    if (boundary.c != ir.block_end or boundary.a != pc + 1 or
+        boundary.b != 0 or boundary.d != ir.none or boundary.span != ir.none or boundary.checkpoint or
+        pc < 2 or pc + 1 >= code.len) return false;
+
+    const before = code[pc - 1];
+    if (before.op == .assert) {
+        const branch = code[pc - 2];
+        return code[pc + 1].op == .halt and branch.op == .branch and branch.b == pc and branch.c == pc - 1;
+    }
+
+    if (saw_loop_exit.* or before.op != .jump or before.c != 0 or before.a >= pc - 1) return false;
+    // The immediately previous jump returns to the loop header. Require
+    // an actual loop test with a fallthrough true arm and this false exit.
+    for (code[before.a .. pc - 1], before.a..) |row, at| {
+        if (row.op == .branch and row.b == at + 1 and row.c == pc) {
+            saw_loop_exit.* = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+// A negative range stride is selected by a checked two-way guard. This
+// admits the *setup* row on the generic route, not arbitrary negation and
+// not a second specializer for ranges. Preserve all incoming boundaries.
+fn plainRangeSetup(p: ir.Program, f: ir.Function, code: []const ir.Inst, pc: usize) bool {
+    if (pc < 4 or code.len - pc < 3) return false;
+    const bounds = code[pc - 4];
+    const unit = code[pc - 3];
+    const select = code[pc - 2];
+    const guard = code[pc - 1];
+    const neg = code[pc];
+    const more = code[pc + 1];
+    const test_more = code[pc + 2];
+    const cursor = bounds.b;
+    const limit = bounds.c;
+    const stride = neg.a;
+    if (bounds.op != .range_bounds or unit.op != .const_int or select.op != .lt or guard.op != .branch or
+        more.op != .ne or test_more.op != .branch or
+        unit.a != stride or unit.b >= p.ints.len or p.ints[unit.b] != 1 or
+        select.b != limit or select.c != cursor or guard.a != select.a or guard.b != pc or guard.c != pc + 1 or
+        neg.b != stride or neg.c != 0 or neg.d != ir.none or !span(p, neg, true) or
+        more.b != cursor or more.c != limit or test_more.a != more.a or test_more.b != pc + 3 or
+        !distinct(cursor, limit, stride) or !typed(p, f, cursor, .int) or
+        !typed(p, f, limit, .int) or !typed(p, f, stride, .int) or
+        !typed(p, f, select.a, .bool) or !typed(p, f, more.a, .bool)) return false;
+
+    const exit: usize = test_more.c;
+    if (exit <= pc + 4 or exit >= code.len) return false;
+    const step = code[exit - 2];
+    const repeat = code[exit - 1];
+    if (step.op != .add or step.a != cursor or step.b != cursor or step.c != stride or
+        repeat.op != .jump or repeat.a != pc + 1 or repeat.c != 0) return false;
+
+    // No other control transfer into the guarded setup. Only the original
+    // guard can enter neg, and earlier setup is entered through bounds.
+    const interior = struct {
+        fn contains(target: usize, end: usize) bool {
+            return target > end - 4 and target <= end;
+        }
+    }.contains;
+    for (code, 0..) |inst, at| {
+        if (at == pc - 1) continue;
+        switch (inst.op) {
+            .branch => if (interior(inst.b, pc) or interior(inst.c, pc)) return false,
+            .jump => if (interior(inst.a, pc)) return false,
+            else => {},
+        }
+    }
+    return true;
+}
+
 /// Exhaustive *admission* whitelist, deliberately not an exhaustive opcode
 /// decoder. Any operation with an unknown flow shape rejects this function,
 /// including a call, try, nonlocal transfer, action, worker, or stream.
-fn plainFunction(code: []const ir.Inst, first: u32, count: u32) bool {
+fn plainFunction(p: ir.Program, f: ir.Function, code: []const ir.Inst, first: u32, count: u32) bool {
     const end = first + count;
-    for (code) |inst| {
+    var saw_loop_exit = false;
+    var saw_range_neg = false;
+    for (code, 0..) |inst, pc| {
         switch (inst.op) {
             .branch => {
                 if (inst.b >= code.len or inst.c >= code.len) return false;
                 if ((inst.b > first and inst.b < end) or (inst.c > first and inst.c < end)) return false;
             },
             .jump => {
-                if (inst.a >= code.len or inst.c != 0 or (inst.a > first and inst.a < end)) return false;
+                if (inst.a >= code.len or (inst.a > first and inst.a < end)) return false;
+                if (inst.c != 0 and !plainBlockEnd(code, pc, &saw_loop_exit)) return false;
+            },
+            .neg => {
+                if (saw_range_neg or !plainRangeSetup(p, f, code, pc)) return false;
+                saw_range_neg = true;
             },
             .scope_enter => {
                 if (inst.b != 0 or inst.d != ir.none or (inst.c != 0 and inst.c != ir.frame_scope)) return false;
@@ -115,7 +199,7 @@ pub fn recognize(p: ir.Program, function: u32, first_pc: u32) ?Tracelet {
     };
     const count: u32 = if (kind == .checked_global_add) 4 else 2;
     for (tail[0..count]) |inst| if (!span(p, inst, false)) return null;
-    if (!plainFunction(code, first_pc, count)) return null;
+    if (!plainFunction(p, f, code, first_pc, count)) return null;
     return .{ .kind = kind, .function = function, .first_pc = first_pc, .logical = tail[0..count] };
 }
 

@@ -64,7 +64,12 @@ fn expectOperations(code: []const ir.Inst, expected: []const ir.Op) !void {
 
 const Kind = enum { indexed, direct, range_sum };
 
-fn expectRefusal(fixture: Fixture, kind: Kind) !void {
+fn expectCanonical(program: ir.Program, code: []const ir.Inst, pc: u32) !void {
+    try testing.expect(pc < code.len);
+    try testing.expectEqual(null, scalar_plan.recognize(program, 0, pc));
+}
+
+fn expectPlan(fixture: Fixture, kind: Kind) !void {
     errdefer std.debug.print("fixture: {s}\n", .{fixture.name});
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -74,45 +79,135 @@ fn expectRefusal(fixture: Fixture, kind: Kind) !void {
     const code = program.code[entry.code.start..entry.code.end()];
     const loop = try backedge(code);
 
-    // All three sources retain the ordinary boundary after the loop; the
-    // unchanged whole-function recognizer refuses its nonzero jump mode.
     const boundary = code[loop.pc + 1];
     try testing.expectEqual(ir.Op.jump, boundary.op);
     try testing.expectEqual(ir.block_end, boundary.c);
     try testing.expectEqual(loop.pc + 2, boundary.a);
+    try expectCanonical(program, code, loop.pc + 1);
 
+    const assertion_boundary: u32 = @intCast(code.len - 2);
+    try testing.expectEqual(ir.block_end, code[assertion_boundary].c);
+    try expectCanonical(program, code, assertion_boundary);
     const rows = code[loop.target .. loop.pc + 1];
     switch (kind) {
         .indexed => {
-            // Lexical IR includes both paths. The optional fallback and
-            // success arm are intentionally not joined into a tracelet.
             try testing.expectEqual(@as(usize, 28), rows.len);
             const byte_at = for (rows, 0..) |row, pc| {
                 if (row.op == .str_byte_at) break pc;
             } else return error.NoByteAt;
             try expectOperations(rows[byte_at..][0..7], &.{ .str_byte_at, .is_null, .branch, .const_int, .copy, .jump, .unwrap });
+            for (byte_at..byte_at + 7) |offset| try expectCanonical(program, code, loop.target + @as(u32, @intCast(offset)));
         },
         .direct => try expectOperations(rows, &.{ .lt, .branch, .bytes_get, .scope_enter, .check_global_write, .load_global, .add, .store_global, .scope_leave, .inc, .jump }),
         .range_sum => {
             try expectOperations(rows, &.{ .ne, .branch, .copy, .scope_enter, .check_global_write, .load_global, .add, .store_global, .scope_leave, .add, .jump });
-            // Even before the loop boundary, range setup includes a real
-            // stride negation outside the current admission whitelist.
             try testing.expectEqual(ir.Op.neg, code[loop.target - 1].op);
+            try expectCanonical(program, code, loop.target - 1);
         },
     }
-    for (loop.target..loop.pc + 1) |pc| {
-        try testing.expectEqual(null, scalar_plan.recognize(program, 0, @intCast(pc)));
+
+    var motifs: [3]u32 = @splat(0);
+    var front: u32 = 0;
+    var logical: u32 = 0;
+    var pc = loop.target;
+    while (pc <= loop.pc) {
+        defer front += 1;
+        if (scalar_plan.recognize(program, 0, pc)) |plan| {
+            try testing.expectEqual(pc, plan.first_pc);
+            try testing.expectEqual(@as(u32, 0), plan.function);
+            try testing.expect(plan.logical.len <= loop.pc - pc + 1);
+            try testing.expect(plan.logical.ptr == code[pc..].ptr);
+            try testing.expectEqualSlices(ir.Inst, code[pc..][0..plan.logical.len], plan.logical);
+            for (plan.logical, 0..) |row, offset| {
+                switch (row.op) {
+                    .scope_enter, .scope_leave => return error.GroupedCleanup,
+                    .jump => try testing.expectEqual(@as(u32, 0), row.c),
+                    else => {},
+                }
+                if (offset > 0) try expectCanonical(program, code, pc + @as(u32, @intCast(offset)));
+            }
+            motifs[@backingInt(plan.kind)] += 1;
+            pc += @intCast(plan.logical.len);
+            logical += @intCast(plan.logical.len);
+        } else {
+            pc += 1;
+            logical += 1;
+        }
     }
+    try testing.expectEqual(@as(u32, @intCast(rows.len)), logical);
+    const want: [3]u32 = if (kind == .indexed) .{ 1, 2, 0 } else .{ 1, 1, 1 };
+    try testing.expectEqual(want, motifs);
+    try testing.expectEqual(@as(u32, if (kind == .indexed) 21 else 6), front);
 }
 
-test "scalar tracelet refuses verified indexed byte-at workloads" {
-    for (indexed) |fixture| try expectRefusal(fixture, .indexed);
+test "scalar tracelet plans verified indexed byte-at without optional fusion" {
+    for (indexed) |fixture| try expectPlan(fixture, .indexed);
 }
 
-test "scalar tracelet refuses verified direct Bytes workloads" {
-    for (direct) |fixture| try expectRefusal(fixture, .direct);
+test "scalar tracelet plans verified direct Bytes without skipping rows" {
+    for (direct) |fixture| try expectPlan(fixture, .direct);
 }
 
-test "scalar tracelet refuses verified integer range workloads" {
-    for (range_sum) |fixture| try expectRefusal(fixture, .range_sum);
+test "scalar tracelet plans verified integer range without grouping setup" {
+    for (range_sum) |fixture| try expectPlan(fixture, .range_sum);
+}
+
+test "scalar tracelet refuses alternative block jump modes and targets" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const original = try actualCode(arena, direct[0]);
+    const mutated = try arena.dupe(ir.Inst, original.code);
+    var program = original;
+    program.code = mutated;
+    const entry = original.functions[0];
+    const code = mutated[entry.code.start..entry.code.end()];
+    const loop = try backedge(code);
+    const normal = code[loop.pc + 1];
+    try testing.expect(scalar_plan.recognize(original, 0, loop.target) != null);
+
+    code[loop.pc + 1].c = ir.comprehension_round;
+    try testing.expectEqual(zxsh.verify.Result.ok, try zxsh.verify.verify(testing.allocator, program));
+    try expectCanonical(program, code, loop.target);
+
+    code[loop.pc + 1] = normal;
+    code[loop.pc + 1].a = @intCast(code.len - 1); // a non-fallthrough block-end
+    try testing.expectEqual(zxsh.verify.Result.ok, try zxsh.verify.verify(testing.allocator, program));
+    try expectCanonical(program, code, loop.target);
+}
+
+test "scalar tracelet refuses alternative range guards, strides and entry" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const original = try actualCode(arena, range_sum[0]);
+    const mutated = try arena.dupe(ir.Inst, original.code);
+    var program = original;
+    program.code = mutated;
+    const entry = original.functions[0];
+    const code = mutated[entry.code.start..entry.code.end()];
+    const loop = try backedge(code);
+    const guard_pc = loop.target - 2;
+    const unit_pc = loop.target - 4;
+    try testing.expect(scalar_plan.recognize(original, 0, loop.target) != null);
+
+    const guard = code[guard_pc];
+    code[guard_pc].b = guard.c;
+    code[guard_pc].c = guard.b;
+    try testing.expectEqual(zxsh.verify.Result.ok, try zxsh.verify.verify(testing.allocator, program));
+    try expectCanonical(program, code, loop.target);
+
+    code[guard_pc] = guard;
+    const unit = code[unit_pc];
+    const nonunit = for (program.ints, 0..) |constant, n| {
+        if (constant == 64) break n;
+    } else return error.NoRangeLimit;
+    code[unit_pc].b = @intCast(nonunit);
+    try testing.expectEqual(zxsh.verify.Result.ok, try zxsh.verify.verify(testing.allocator, program));
+    try expectCanonical(program, code, loop.target);
+
+    code[unit_pc] = unit;
+    code[loop.pc].a = loop.target - 3;
+    try testing.expectEqual(zxsh.verify.Result.ok, try zxsh.verify.verify(testing.allocator, program));
+    try expectCanonical(program, code, loop.target);
 }
