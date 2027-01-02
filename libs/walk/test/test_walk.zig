@@ -1410,15 +1410,21 @@ test "walk follow_symlinks reports visited-set allocation failures" {
     try t.init("symlink_oom");
     defer t.deinit();
 
+    // The link target is outside the walked tree, so every visited key is new.
+    // getOrPut ignores a failed growth when the key is already in the map, and
+    // the listing order decides whether a duplicate key meets that growth.
     try t.mkdir("target");
     try t.write("target/leaf", "");
-    const dir = try std.Io.Dir.cwd().openDir(t.io, t.root, .{});
+    try t.mkdir("tree");
+    var root_buf: [512]u8 = undefined;
+    const walk_root = try std.fmt.bufPrint(&root_buf, "{s}/tree", .{t.root});
+    const dir = try std.Io.Dir.cwd().openDir(t.io, walk_root, .{});
     defer dir.close(t.io);
-    try dir.symLink(t.io, "target", "alias", .{});
+    try dir.symLink(t.io, "../target", "alias", .{});
     // Distinct directories force a visited-set allocation after the root.
     var name_buf: [32]u8 = undefined;
     for (0..12) |i| {
-        try t.mkdir(try std.fmt.bufPrint(&name_buf, "dir{d}", .{i}));
+        try t.mkdir(try std.fmt.bufPrint(&name_buf, "tree/dir{d}", .{i}));
     }
 
     const Walker = struct {
@@ -1445,7 +1451,7 @@ test "walk follow_symlinks reports visited-set allocation failures" {
     };
 
     var counting = testing.FailingAllocator.init(testing.allocator, .{});
-    try Walker.run(counting.allocator(), t.root);
+    try Walker.run(counting.allocator(), walk_root);
     try testing.expectEqual(counting.allocated_bytes, counting.freed_bytes);
 
     // Let subsequent allocations succeed so they cannot mask a swallowed OOM.
@@ -1456,7 +1462,7 @@ test "walk follow_symlinks reports visited-set allocation failures" {
         vtable.alloc = Walker.allocOnce;
         const one_shot = std.mem.Allocator{ .ptr = persistent.ptr, .vtable = &vtable };
         errdefer std.debug.print("walk failed to handle allocation failure at index {d}\n", .{fail_index});
-        try testing.expectError(error.OutOfMemory, Walker.run(one_shot, t.root));
+        try testing.expectError(error.OutOfMemory, Walker.run(one_shot, walk_root));
         try testing.expect(failing.has_induced_failure);
         try testing.expectEqual(failing.allocated_bytes, failing.freed_bytes);
     }

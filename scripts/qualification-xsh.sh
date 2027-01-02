@@ -1,5 +1,5 @@
 #!/bin/sh
-# Bootstrap the locked native Linux XSH release through Buildlib.
+# Bootstrap the locked native Linux or Darwin XSH release through Buildlib.
 set -eu
 die() { printf 'qualification-xsh: %s\n' "$*" >&2; exit 1; }
 [ "$#" -ge 1 ] || die 'usage: qualification-xsh SCRIPT [ARG ...] | --runtime-path | --host-libc-test'
@@ -11,7 +11,7 @@ case "$script" in
         ;;
 esac
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
-[ "$(uname -s)" = Linux ] || die 'native Linux qualification runtime required'
+case "$(uname -s)" in Linux|Darwin) ;; *) die 'native Linux or Darwin qualification runtime required' ;; esac
 umask 077
 stage=$(mktemp -d "${TMPDIR:-/tmp}/bpoz-qualification-xsh.XXXXXXXX")
 trap 'rm -rf "$stage"' 0
@@ -26,7 +26,7 @@ else
         https://raw.githubusercontent.com/laputa-systems/buildlib/c15befa75a744f5b6f6e3b48de2b0691a8894096/bootstrap/buildlib-tasks
 fi
 [ "$(wc -c < "$helper")" -eq 12550 ] || die 'Buildlib bootstrap size mismatch'
-digest=$(sha256sum < "$helper")
+digest=$(sha256sum "$helper")
 [ "${digest%% *}" = 414f5b44ba6c546fa7b5490f00bda1b2198b6ea308f6e2005bf01531ba4fd3ad ] || die 'Buildlib bootstrap SHA-256 mismatch'
 buildlib_program=qualification-xsh
 . "$helper"
