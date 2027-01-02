@@ -15,6 +15,14 @@ const mem = std.mem;
 const assert = std.debug.assert;
 const Target = std.Target;
 
+// Zig 0.18 renamed AArch64's generic model to armv8a and changed its
+// default feature set. Preserve every old generic feature that still
+// exists (the select and post-RA scheduling flags were removed).
+const arm_generic_cpu = if (@hasDecl(Target.aarch64.cpu, "generic"))
+    "generic"
+else
+    "armv8a+neon+ete+fuse_adrp_add+fuse_aes";
+
 const X86Experiment = enum {
     auto,
     none,
@@ -832,7 +840,7 @@ fn addExportTests(b: *Build, fm: *Fastmem, public: *Build.Module) *Build.Step {
     // x86_64 baseline (no AVX2) exports the runtime-dispatch entries.
     const Row = struct { arch: []const u8, cpu: []const u8, label: []const u8 };
     for ([_]Row{
-        .{ .arch = "aarch64", .cpu = "generic", .label = "aarch64" },
+        .{ .arch = "aarch64", .cpu = arm_generic_cpu, .label = "aarch64" },
         .{ .arch = "x86_64", .cpu = "x86_64_v3", .label = "x86_64" },
         .{ .arch = "x86_64", .cpu = "x86_64", .label = "x86_64-dispatch" },
     }) |row| {
@@ -1046,7 +1054,7 @@ fn addArmByteTests(b: *Build) *Build.Step {
     for ([_][]const u8{ "generic", "neoverse_v1", "neoverse_v2", "neoverse_v3" }) |cpu| {
         const target = b.resolveTargetQuery(Target.Query.parse(.{
             .arch_os_abi = "aarch64-linux-gnu",
-            .cpu_features = cpu,
+            .cpu_features = if (mem.eql(u8, cpu, "generic")) arm_generic_cpu else cpu,
         }) catch unreachable);
         const kernel = b.createModule(.{
             .root_source_file = b.path("src/root.zig"),
