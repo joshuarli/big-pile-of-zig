@@ -1,0 +1,84 @@
+name: ZXSH bounded parser and status source evidence
+# This isolated workflow never publishes or qualifies a release.
+on:
+  push:
+    branches: [proof/zxsh-source-1116ea1e]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: zxsh-source-1116ea1e
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+env:
+  BASE: 8d0c4f4cdf386be9dad710eab229c4c917406924
+  BASE_TREE: 13ab7f954ea8a583ee83fd650feedfcd0a0d4456
+  HEAD: 1116ea1e8ab5877ea9042477ceadc5e2d16101bf
+  HEAD_TREE: adcd0e64ad154cc938a261909c24e70c366a1c9f
+jobs:
+  source-pair:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/proof/zxsh-source-1116ea1e' && github.run_attempt == 1
+    runs-on: ubuntu-26.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: driver
+          sparse-checkout: .github/proof
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: base
+          ref: ${{ env.BASE }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: head
+          ref: ${{ env.HEAD }}
+      - name: Authenticated retained reference and execution metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git -C driver rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git -C driver status --porcelain --untracked-files=all)"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897" > "$RUNNER_TEMP/reference-metadata.json"
+          jq -e '.id == 17962940897 and .expired == false and .digest == "sha256:5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5"' "$RUNNER_TEMP/reference-metadata.json"
+          ref_run=$(jq -er .workflow_run.id "$RUNNER_TEMP/reference-metadata.json")
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ref_run" > "$RUNNER_TEMP/reference-job.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" | jq -e --arg run "$GITHUB_RUN_ID" --arg driver "$GITHUB_SHA" --arg runner "$RUNNER_NAME" '
+            [.jobs[]|select(.name=="source-pair")]|select(length==1 and .[0].run_id==($run|tonumber) and .[0].run_attempt==1 and .[0].head_sha==$driver and .[0].runner_name==$runner and .[0].runner_id>0)' > "$RUNNER_TEMP/executor-job.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17962940897/zip" > "$RUNNER_TEMP/reference.zip"
+          printf '%s  %s\n' 5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5 "$RUNNER_TEMP/reference.zip" | sha256sum -c -
+          sha256sum "$RUNNER_TEMP/reference.zip" > "$RUNNER_TEMP/reference.zip.sha256"
+      - name: Build, run and compare exact source arms in a stock fixture
+        run: bash driver/.github/proof/zxsh-source-proof.sh
+      - name: Archive bounded raw source evidence (including failures)
+        if: always()
+        run: |
+          if test -d /srv/bpoz-q/evidence; then
+            sudo chown -R "$(id -u):$(id -g)" /srv/bpoz-q/evidence
+            tar -C /srv/bpoz-q -cf "$RUNNER_TEMP/source-evidence.tar" evidence
+            sha256sum "$RUNNER_TEMP/source-evidence.tar" > "$RUNNER_TEMP/source-evidence.sha256"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: zxsh-parser-status-source-evidence
+          path: |
+            ${{ runner.temp }}/source-evidence.tar
+            ${{ runner.temp }}/source-evidence.sha256
+          if-no-files-found: error
+      - name: Remove only this proof container
+        if: always()
+        run: |
+          if test -s "$RUNNER_TEMP/zxsh-source-fixture.id"; then
+            id=$(cat "$RUNNER_TEMP/zxsh-source-fixture.id")
+            [[ "$id" =~ ^[0-9a-f]{64}$ ]]
+            if docker inspect "$id" >/dev/null 2>&1; then
+              test "$(docker inspect --format '{{.Name}} {{index .Config.Labels "org.laputa.zxsh-proof"}}' "$id")" = "/bpoz-zxsh-source $GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
+              docker rm -f "$id"
+            fi
+          fi
