@@ -1,0 +1,113 @@
+name: BPOZ-344 archived actual caller proof (exact source proof)
+
+# One prospective replay of the already-retained historical products/events.
+# Neither ordinary product CI nor strict qualification; no canonical adoption.
+on:
+  workflow_dispatch:
+  push:
+    branches: [proof/bpoz344-archived-a0374333]
+    paths:
+      - .github/workflows/bpoz344-archived-caller-proof.yml
+      - .github/proof/bpoz344/**
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  archived-inventory:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/proof/bpoz344-archived-a0374333' && github.run_attempt == '1' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: proof
+          persist-credentials: false
+
+      # Deliberate second activation interlock: bind the reviewed scope hash
+      # anew after its ready field is explicitly authorized and changed.
+      - name: Check proof inputs
+        run: |
+          test "$(git -C proof rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git -C proof status --porcelain --untracked-files=all)"
+          cd proof/.github/proof/bpoz344
+          sha256sum -c - <<'SUMS'
+          f369ebc464d9a0fffbd5c1f59e5cd5007a8ef12f388f0516f75525b8582f2e34  scope.json
+          b415640d91be59fc00380df4738bef6699c7cb3b4b53208e776eabca7b2516d7  replay.py
+          SUMS
+          python3 -I -B -c 'import json,sys; s=json.load(open("scope.json")); sys.exit(0 if s["ready"] is True and all(s[k] is False for k in ("strict_release_qualified","canonical_promoted","merge_authorized")) else "unreviewed source scope")'
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: a037433335ddf31e2fd1c3bfd8ebda4bec03abb4
+          fetch-depth: 2
+          path: candidate
+          persist-credentials: false
+
+      - name: Check exact candidate and host
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -s):$(uname -m)" = Linux:x86_64
+          test "$(id -u)" != 0
+          test ! -e /srv/bpoz344-inventory-replay
+          test "$(git -C candidate rev-parse HEAD)" = a037433335ddf31e2fd1c3bfd8ebda4bec03abb4
+          test "$(git -C candidate rev-parse HEAD^{tree})" = c95b317cd0dfa7de1a0879becce5840fbcdf1d6f
+          test "$(git -C candidate show -s --format=%P HEAD)" = "e8a7ed4ca114e652d3feb2ad42fbb29749f5f497 dc623e6d6740720a9834aeca56a74d724e281d6d"
+          test -z "$(git -C candidate status --porcelain --untracked-files=all)"
+          docker info --format '{{json .SecurityOptions}}' > "$RUNNER_TEMP/bpoz344-host-security.json"
+
+      - name: Fetch exact independent XSH runtime
+        run: |
+          umask 077
+          mkdir "$RUNNER_TEMP/bpoz344-inputs"
+          url=https://github.com/laputa-systems/xsh/releases/download/release-9dd90cb10f2abd04420fc06fe99a5418b279f99a/xsh-release-9dd90cb10f2abd04420fc06fe99a5418b279f99a-x86_64-linux-musl
+          runtime="$RUNNER_TEMP/bpoz344-inputs/xsh"
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 20 --max-time 180 --output "$runtime" "$url"
+          test "$(stat -c %s "$runtime")" = 32149608
+          printf '%s  %s\n' e5aba37fe0a5d0673f47422f4be63c1d586c615d1b9896cdec93ffca3526fc69 "$runtime" | sha256sum -c -
+          chmod 0700 "$runtime"
+          test "$("$runtime" --version)" = 'xsh 0.0.1 (9dd90cb10f2abd04420fc06fe99a5418b279f99a)'
+
+      - name: Fetch authenticated archived witness
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          umask 077
+          cd "$RUNNER_TEMP/bpoz344-inputs"
+          gh api repos/joshuarli/big-pile-of-zig/actions/artifacts/17962940897 > artifact.json
+          gh api repos/joshuarli/big-pile-of-zig/actions/runs/52070968462 > run.json
+          gh api repos/joshuarli/big-pile-of-zig/actions/artifacts/17962940897/zip > reference.zip
+          test "$(stat -c %s reference.zip)" = 48601123
+          printf '%s  %s\n' 5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5 reference.zip | sha256sum -c -
+
+      # The actual caller uses the reference checkout's pinned image for
+      # stock read-only toolchain metadata probes. No full native suite, no
+      # host confinement edits, no production promotion. Historical native
+      # provenance describes the archived run, not this replay executor.
+      - name: Replay actual caller and retained independent oracle
+        id: replay
+        run: |
+          proof="$GITHUB_WORKSPACE/proof/.github/proof/bpoz344"
+          inputs="$RUNNER_TEMP/bpoz344-inputs"
+          python3 -I -B "$proof/replay.py" "$proof/scope.json" "$inputs/reference.zip" \
+            --checkout "$GITHUB_WORKSPACE/candidate" --runtime "$inputs/xsh" \
+            --metadata "$inputs/artifact.json" --run-metadata "$inputs/run.json" \
+            --evidence "$RUNNER_TEMP/bpoz344-evidence"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && steps.replay.outcome != 'skipped'
+        with:
+          name: bpoz344-archived-actual-caller-replay
+          path: |
+            ${{ runner.temp }}/bpoz344-host-security.json
+            ${{ runner.temp }}/bpoz344-evidence/*.json
+            ${{ runner.temp }}/bpoz344-evidence/*.stdout
+            ${{ runner.temp }}/bpoz344-evidence/*.stderr
+            ${{ runner.temp }}/bpoz344-evidence/adoption-copy/apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/*
+            ${{ runner.temp }}/bpoz344-evidence/legacy-copy/apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/*
+          if-no-files-found: error
