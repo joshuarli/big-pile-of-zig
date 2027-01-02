@@ -1,0 +1,1148 @@
+{
+  "archived_v1_exact_armed": 24,
+  "archived_v1_exact_fd_control": 1,
+  "legacy_blob": "9ae11ba9c26f5450ea429bba01b735363915d364",
+  "rejected": [
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-0-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-1-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-2-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-3-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-4-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-5-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-6-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-7-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-8-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-9-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-10-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-11-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-12-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-13-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-14-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-15-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-16-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-17-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-18-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-19-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-20-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-21-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-22-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-23-as-v2"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "archive-v1-control-as-v2"
+    },
+    {
+      "error": "invalid final empty wait cause/flags",
+      "name": "empty-cause-none"
+    },
+    {
+      "error": "invalid final empty wait cause/flags",
+      "name": "empty-cause-term"
+    },
+    {
+      "error": "invalid final empty wait cause/flags",
+      "name": "unknown-cause"
+    },
+    {
+      "error": "invalid final empty wait cause/flags",
+      "name": "reserved-flag"
+    },
+    {
+      "error": "inconsistent terminal observation/suppression",
+      "name": "observed-without-suppression"
+    },
+    {
+      "error": "inconsistent terminal observation/suppression",
+      "name": "suppressed-without-observed"
+    },
+    {
+      "error": "inconsistent terminal observation/suppression",
+      "name": "suppressed-zero-revents"
+    },
+    {
+      "error": "inconsistent terminal observation/suppression",
+      "name": "suppression-without-flags"
+    },
+    {
+      "error": "invalid suppression/poll result width or bits",
+      "name": "suppression-unrequested-bit"
+    },
+    {
+      "error": "invalid suppression/poll result width or bits",
+      "name": "suppression-over-u16"
+    },
+    {
+      "error": "invalid suppression/poll result width or bits",
+      "name": "poll-over-u32"
+    },
+    {
+      "error": "invalid POLLIN poll result bits",
+      "name": "pidfd-unrequested-bit"
+    },
+    {
+      "error": "invalid POLLIN poll result bits",
+      "name": "wake-unrequested-bit"
+    },
+    {
+      "error": "inconsistent final empty wait cause/revents",
+      "name": "wake-without-revents"
+    },
+    {
+      "error": "inconsistent final empty wait cause/revents",
+      "name": "deadline-with-wake-revents"
+    },
+    {
+      "error": "inconsistent final empty wait cause/revents",
+      "name": "deadline-with-pidfd-revents"
+    },
+    {
+      "error": "noncanonical v2 row integer",
+      "name": "negative-detail"
+    },
+    {
+      "error": "event timestamp or argument outside u64",
+      "name": "over-u64-detail"
+    },
+    {
+      "error": "wait_empty detail interrupted by a synchronous event",
+      "name": "missing-detail"
+    },
+    {
+      "error": "orphan or different-timestamp wait_empty_detail",
+      "name": "orphan-detail"
+    },
+    {
+      "error": "orphan or different-timestamp wait_empty_detail",
+      "name": "duplicate-detail"
+    },
+    {
+      "error": "previous wait_empty lacks its v2 detail",
+      "name": "two-empties-one-detail"
+    },
+    {
+      "error": "orphan or different-timestamp wait_empty_detail",
+      "name": "different-timestamp"
+    },
+    {
+      "error": "wait_empty detail interrupted by a synchronous event",
+      "name": "synchronous-interleave"
+    },
+    {
+      "error": "invalid wait_empty signal/scope",
+      "name": "primary-over-u8"
+    },
+    {
+      "error": "invalid wait_empty signal/scope",
+      "name": "relay-over-u8"
+    },
+    {
+      "error": "invalid wait_empty signal/scope",
+      "name": "invalid-scope"
+    },
+    {
+      "error": "noncanonical v2 row integer",
+      "name": "negative-timestamp"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "v2-as-v1"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "v2-to-exact-old-decoder"
+    },
+    {
+      "error": "unknown event for requested trace schema",
+      "name": "new-event-in-v1-header"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "v1-as-v2"
+    },
+    {
+      "error": "invalid requested trace schema or trace value",
+      "name": "unknown-schema"
+    },
+    {
+      "error": "invalid requested trace schema or trace value",
+      "name": "boolean-schema"
+    },
+    {
+      "error": "unknown event for requested trace schema",
+      "name": "unknown-event"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "marker-changed"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "clock-header-changed"
+    },
+    {
+      "error": "v2 trace requires exact ASCII LF records",
+      "name": "non-ascii-row"
+    },
+    {
+      "error": "v2 trace requires exact ASCII LF records",
+      "name": "crlf-wire"
+    },
+    {
+      "error": "missing admitted trace header",
+      "name": "vertical-tab-wire"
+    },
+    {
+      "error": "noncanonical v2 row integer",
+      "name": "noncanonical-index"
+    },
+    {
+      "error": "noncanonical v2 row integer",
+      "name": "noncanonical-argument"
+    },
+    {
+      "error": "noncanonical v2 footer integer",
+      "name": "noncanonical-footer"
+    },
+    {
+      "error": "v2 trace requires exact ASCII LF records",
+      "name": "truncated-footer-newline"
+    },
+    {
+      "error": "nonsequential trace index",
+      "name": "nonsequential-index"
+    },
+    {
+      "error": ".awake is not bracketed by CLOCK_MONOTONIC",
+      "name": "clock-order"
+    },
+    {
+      "error": "within deadline does not match exact 300ms source/evaluator clock",
+      "name": "changed-within-limit"
+    },
+    {
+      "error": "trace terminal status differs from real wait status",
+      "name": "mismatched-terminal-status"
+    },
+    {
+      "error": "post-seal signal inventory mismatch",
+      "name": "missing-handler-inventory"
+    },
+    {
+      "error": "post-seal signal value mismatch",
+      "name": "incorrect-handler-number"
+    },
+    {
+      "error": "invalid sealed signal range",
+      "name": "out-of-range-footer-signal"
+    },
+    {
+      "error": "unsealed/incomplete trace: ['end', '7', '1', '0', '0', '0', '15', '0']",
+      "name": "sealed-overflow"
+    },
+    {
+      "error": "unsealed/incomplete trace: ['end', '7', '0', '1', '0', '0', '15', '0']",
+      "name": "sealed-incomplete"
+    },
+    {
+      "error": "unsealed/incomplete trace: ['end', '7', '0', '0', '1', '0', '15', '0']",
+      "name": "sealed-invalid-clock"
+    },
+    {
+      "error": "unsealed/incomplete trace: ['end', '7', '0', '0', '0', '1', '15', '0']",
+      "name": "sealed-invalid-signal"
+    },
+    {
+      "error": "reservation denominator mismatch",
+      "name": "wrong-denominator"
+    }
+  ],
+  "rejected_count_including_archive_schema_controls": 81,
+  "scope": "decoder-only synthetic controls and unchanged authenticated v1 artifact; no runtime execution",
+  "synthetic_accepted": [
+    {
+      "name": "v2-wake-only",
+      "result": {
+        "begin": {
+          "args": [
+            0,
+            0,
+            0
+          ],
+          "event": "begin",
+          "index": 0,
+          "ns": 1000
+        },
+        "classification": "primary-handler-before-deadline",
+        "clock_bracket_ns": 2,
+        "clock_domain": {
+          "args": [
+            900,
+            901,
+            902
+          ],
+          "event": "clock_domain",
+          "index": 1,
+          "ns": 1001
+        },
+        "command_expire": [],
+        "deadline_ns": 300002000,
+        "events": 7,
+        "handler_ns": 100000000,
+        "handler_ns_minus_deadline": -200002000,
+        "picked_status": [],
+        "relay_forward": [],
+        "runtime_status": {
+          "args": [
+            3,
+            0,
+            0
+          ],
+          "event": "runtime_status",
+          "index": 6,
+          "ns": 300002101
+        },
+        "stop_body": [],
+        "timeout_result": false,
+        "trace_schema": 2,
+        "wait_empty": [
+          {
+            "args": [
+              15,
+              15,
+              1
+            ],
+            "event": "wait_empty",
+            "index": 4,
+            "ns": 300002001
+          }
+        ],
+        "wait_empty_detail": [
+          {
+            "args": [
+              2,
+              0,
+              65536
+            ],
+            "cause": "wake",
+            "event": "wait_empty_detail",
+            "exceptional_revents": false,
+            "index": 5,
+            "ns": 300002001,
+            "pidfd_revents": 0,
+            "primary": 15,
+            "relay": 15,
+            "scope_first": true,
+            "suppression_revents": 0,
+            "terminal_observed": false,
+            "terminal_suppressed": false,
+            "wait_empty_index": 4,
+            "wake_readable": true,
+            "wake_revents": 1
+          }
+        ],
+        "within_open": {
+          "args": [
+            300002000,
+            300,
+            13
+          ],
+          "event": "within_open",
+          "index": 2,
+          "ns": 2002
+        }
+      }
+    },
+    {
+      "name": "v2-both-ready-cached-term",
+      "result": {
+        "begin": {
+          "args": [
+            0,
+            0,
+            0
+          ],
+          "event": "begin",
+          "index": 0,
+          "ns": 1000
+        },
+        "classification": "primary-handler-before-deadline",
+        "clock_bracket_ns": 2,
+        "clock_domain": {
+          "args": [
+            900,
+            901,
+            902
+          ],
+          "event": "clock_domain",
+          "index": 1,
+          "ns": 1001
+        },
+        "command_expire": [],
+        "deadline_ns": 300002000,
+        "events": 7,
+        "handler_ns": 100000000,
+        "handler_ns_minus_deadline": -200002000,
+        "picked_status": [],
+        "relay_forward": [],
+        "runtime_status": {
+          "args": [
+            3,
+            0,
+            0
+          ],
+          "event": "runtime_status",
+          "index": 6,
+          "ns": 300002101
+        },
+        "stop_body": [],
+        "timeout_result": false,
+        "trace_schema": 2,
+        "wait_empty": [
+          {
+            "args": [
+              15,
+              15,
+              1
+            ],
+            "event": "wait_empty",
+            "index": 4,
+            "ns": 300002001
+          }
+        ],
+        "wait_empty_detail": [
+          {
+            "args": [
+              770,
+              1,
+              65537
+            ],
+            "cause": "wake",
+            "event": "wait_empty_detail",
+            "exceptional_revents": false,
+            "index": 5,
+            "ns": 300002001,
+            "pidfd_revents": 1,
+            "primary": 15,
+            "relay": 15,
+            "scope_first": true,
+            "suppression_revents": 1,
+            "terminal_observed": true,
+            "terminal_suppressed": true,
+            "wait_empty_index": 4,
+            "wake_readable": true,
+            "wake_revents": 1
+          }
+        ],
+        "within_open": {
+          "args": [
+            300002000,
+            300,
+            13
+          ],
+          "event": "within_open",
+          "index": 2,
+          "ns": 2002
+        }
+      }
+    },
+    {
+      "name": "v2-deadline-with-suppressed-term",
+      "result": {
+        "begin": {
+          "args": [
+            0,
+            0,
+            0
+          ],
+          "event": "begin",
+          "index": 0,
+          "ns": 1000
+        },
+        "classification": "primary-handler-before-deadline",
+        "clock_bracket_ns": 2,
+        "clock_domain": {
+          "args": [
+            900,
+            901,
+            902
+          ],
+          "event": "clock_domain",
+          "index": 1,
+          "ns": 1001
+        },
+        "command_expire": [],
+        "deadline_ns": 300002000,
+        "events": 7,
+        "handler_ns": 100000000,
+        "handler_ns_minus_deadline": -200002000,
+        "picked_status": [],
+        "relay_forward": [],
+        "runtime_status": {
+          "args": [
+            3,
+            0,
+            0
+          ],
+          "event": "runtime_status",
+          "index": 6,
+          "ns": 300002101
+        },
+        "stop_body": [],
+        "timeout_result": false,
+        "trace_schema": 2,
+        "wait_empty": [
+          {
+            "args": [
+              15,
+              15,
+              1
+            ],
+            "event": "wait_empty",
+            "index": 4,
+            "ns": 300002001
+          }
+        ],
+        "wait_empty_detail": [
+          {
+            "args": [
+              771,
+              1,
+              0
+            ],
+            "cause": "deadline",
+            "event": "wait_empty_detail",
+            "exceptional_revents": false,
+            "index": 5,
+            "ns": 300002001,
+            "pidfd_revents": 0,
+            "primary": 15,
+            "relay": 15,
+            "scope_first": true,
+            "suppression_revents": 1,
+            "terminal_observed": true,
+            "terminal_suppressed": true,
+            "wait_empty_index": 4,
+            "wake_readable": false,
+            "wake_revents": 0
+          }
+        ],
+        "within_open": {
+          "args": [
+            300002000,
+            300,
+            13
+          ],
+          "event": "within_open",
+          "index": 2,
+          "ns": 2002
+        }
+      }
+    },
+    {
+      "name": "v2-deadline-no-term",
+      "result": {
+        "begin": {
+          "args": [
+            0,
+            0,
+            0
+          ],
+          "event": "begin",
+          "index": 0,
+          "ns": 1000
+        },
+        "classification": "primary-handler-before-deadline",
+        "clock_bracket_ns": 2,
+        "clock_domain": {
+          "args": [
+            900,
+            901,
+            902
+          ],
+          "event": "clock_domain",
+          "index": 1,
+          "ns": 1001
+        },
+        "command_expire": [],
+        "deadline_ns": 300002000,
+        "events": 7,
+        "handler_ns": 100000000,
+        "handler_ns_minus_deadline": -200002000,
+        "picked_status": [],
+        "relay_forward": [],
+        "runtime_status": {
+          "args": [
+            3,
+            0,
+            0
+          ],
+          "event": "runtime_status",
+          "index": 6,
+          "ns": 300002101
+        },
+        "stop_body": [],
+        "timeout_result": false,
+        "trace_schema": 2,
+        "wait_empty": [
+          {
+            "args": [
+              15,
+              15,
+              1
+            ],
+            "event": "wait_empty",
+            "index": 4,
+            "ns": 300002001
+          }
+        ],
+        "wait_empty_detail": [
+          {
+            "args": [
+              3,
+              0,
+              0
+            ],
+            "cause": "deadline",
+            "event": "wait_empty_detail",
+            "exceptional_revents": false,
+            "index": 5,
+            "ns": 300002001,
+            "pidfd_revents": 0,
+            "primary": 15,
+            "relay": 15,
+            "scope_first": true,
+            "suppression_revents": 0,
+            "terminal_observed": false,
+            "terminal_suppressed": false,
+            "wait_empty_index": 4,
+            "wake_readable": false,
+            "wake_revents": 0
+          }
+        ],
+        "within_open": {
+          "args": [
+            300002000,
+            300,
+            13
+          ],
+          "event": "within_open",
+          "index": 2,
+          "ns": 2002
+        }
+      }
+    },
+    {
+      "name": "v2-handler-between-pair",
+      "result": {
+        "begin": {
+          "args": [
+            0,
+            0,
+            0
+          ],
+          "event": "begin",
+          "index": 0,
+          "ns": 1000
+        },
+        "classification": "primary-handler-at-or-after-deadline",
+        "clock_bracket_ns": 2,
+        "clock_domain": {
+          "args": [
+            900,
+            901,
+            902
+          ],
+          "event": "clock_domain",
+          "index": 1,
+          "ns": 1001
+        },
+        "command_expire": [],
+        "deadline_ns": 300002000,
+        "events": 7,
+        "handler_ns": 300002002,
+        "handler_ns_minus_deadline": 2,
+        "picked_status": [],
+        "relay_forward": [],
+        "runtime_status": {
+          "args": [
+            3,
+            0,
+            0
+          ],
+          "event": "runtime_status",
+          "index": 6,
+          "ns": 300002101
+        },
+        "stop_body": [],
+        "timeout_result": false,
+        "trace_schema": 2,
+        "wait_empty": [
+          {
+            "args": [
+              15,
+              15,
+              1
+            ],
+            "event": "wait_empty",
+            "index": 3,
+            "ns": 300002001
+          }
+        ],
+        "wait_empty_detail": [
+          {
+            "args": [
+              770,
+              1,
+              65537
+            ],
+            "cause": "wake",
+            "event": "wait_empty_detail",
+            "exceptional_revents": false,
+            "index": 5,
+            "ns": 300002001,
+            "pidfd_revents": 1,
+            "primary": 15,
+            "relay": 15,
+            "scope_first": true,
+            "suppression_revents": 1,
+            "terminal_observed": true,
+            "terminal_suppressed": true,
+            "wait_empty_index": 3,
+            "wake_readable": true,
+            "wake_revents": 1
+          }
+        ],
+        "within_open": {
+          "args": [
+            300002000,
+            300,
+            13
+          ],
+          "event": "within_open",
+          "index": 2,
+          "ns": 2002
+        }
+      }
+    },
+    {
+      "name": "v2-kernel-exceptional-wake-retained",
+      "result": {
+        "begin": {
+          "args": [
+            0,
+            0,
+            0
+          ],
+          "event": "begin",
+          "index": 0,
+          "ns": 1000
+        },
+        "classification": "primary-handler-before-deadline",
+        "clock_bracket_ns": 2,
+        "clock_domain": {
+          "args": [
+            900,
+            901,
+            902
+          ],
+          "event": "clock_domain",
+          "index": 1,
+          "ns": 1001
+        },
+        "command_expire": [],
+        "deadline_ns": 300002000,
+        "events": 7,
+        "handler_ns": 100000000,
+        "handler_ns_minus_deadline": -200002000,
+        "picked_status": [],
+        "relay_forward": [],
+        "runtime_status": {
+          "args": [
+            3,
+            0,
+            0
+          ],
+          "event": "runtime_status",
+          "index": 6,
+          "ns": 300002101
+        },
+        "stop_body": [],
+        "timeout_result": false,
+        "trace_schema": 2,
+        "wait_empty": [
+          {
+            "args": [
+              15,
+              15,
+              1
+            ],
+            "event": "wait_empty",
+            "index": 4,
+            "ns": 300002001
+          }
+        ],
+        "wait_empty_detail": [
+          {
+            "args": [
+              2,
+              0,
+              2097152
+            ],
+            "cause": "wake",
+            "event": "wait_empty_detail",
+            "exceptional_revents": true,
+            "index": 5,
+            "ns": 300002001,
+            "pidfd_revents": 0,
+            "primary": 15,
+            "relay": 15,
+            "scope_first": true,
+            "suppression_revents": 0,
+            "terminal_observed": false,
+            "terminal_suppressed": false,
+            "wait_empty_index": 4,
+            "wake_readable": false,
+            "wake_revents": 32
+          }
+        ],
+        "within_open": {
+          "args": [
+            300002000,
+            300,
+            13
+          ],
+          "event": "within_open",
+          "index": 2,
+          "ns": 2002
+        }
+      }
+    },
+    {
+      "name": "v2-two-pairs",
+      "result": {
+        "begin": {
+          "args": [
+            0,
+            0,
+            0
+          ],
+          "event": "begin",
+          "index": 0,
+          "ns": 1000
+        },
+        "classification": "primary-handler-before-deadline",
+        "clock_bracket_ns": 2,
+        "clock_domain": {
+          "args": [
+            900,
+            901,
+            902
+          ],
+          "event": "clock_domain",
+          "index": 1,
+          "ns": 1001
+        },
+        "command_expire": [],
+        "deadline_ns": 300002000,
+        "events": 9,
+        "handler_ns": 100000000,
+        "handler_ns_minus_deadline": -200002000,
+        "picked_status": [],
+        "relay_forward": [],
+        "runtime_status": {
+          "args": [
+            3,
+            0,
+            0
+          ],
+          "event": "runtime_status",
+          "index": 8,
+          "ns": 300002101
+        },
+        "stop_body": [],
+        "timeout_result": false,
+        "trace_schema": 2,
+        "wait_empty": [
+          {
+            "args": [
+              15,
+              15,
+              1
+            ],
+            "event": "wait_empty",
+            "index": 4,
+            "ns": 300002001
+          },
+          {
+            "args": [
+              15,
+              15,
+              1
+            ],
+            "event": "wait_empty",
+            "index": 6,
+            "ns": 300002001
+          }
+        ],
+        "wait_empty_detail": [
+          {
+            "args": [
+              2,
+              0,
+              65536
+            ],
+            "cause": "wake",
+            "event": "wait_empty_detail",
+            "exceptional_revents": false,
+            "index": 5,
+            "ns": 300002001,
+            "pidfd_revents": 0,
+            "primary": 15,
+            "relay": 15,
+            "scope_first": true,
+            "suppression_revents": 0,
+            "terminal_observed": false,
+            "terminal_suppressed": false,
+            "wait_empty_index": 4,
+            "wake_readable": true,
+            "wake_revents": 1
+          },
+          {
+            "args": [
+              770,
+              1,
+              65537
+            ],
+            "cause": "wake",
+            "event": "wait_empty_detail",
+            "exceptional_revents": false,
+            "index": 7,
+            "ns": 300002001,
+            "pidfd_revents": 1,
+            "primary": 15,
+            "relay": 15,
+            "scope_first": true,
+            "suppression_revents": 1,
+            "terminal_observed": true,
+            "terminal_suppressed": true,
+            "wait_empty_index": 6,
+            "wake_readable": true,
+            "wake_revents": 1
+          }
+        ],
+        "within_open": {
+          "args": [
+            300002000,
+            300,
+            13
+          ],
+          "event": "within_open",
+          "index": 2,
+          "ns": 2002
+        }
+      }
+    },
+    {
+      "name": "v2-no-empty-no-detail",
+      "result": {
+        "begin": {
+          "args": [
+            0,
+            0,
+            0
+          ],
+          "event": "begin",
+          "index": 0,
+          "ns": 1000
+        },
+        "classification": "primary-handler-before-deadline",
+        "clock_bracket_ns": 2,
+        "clock_domain": {
+          "args": [
+            900,
+            901,
+            902
+          ],
+          "event": "clock_domain",
+          "index": 1,
+          "ns": 1001
+        },
+        "command_expire": [],
+        "deadline_ns": 300002000,
+        "events": 5,
+        "handler_ns": 100000000,
+        "handler_ns_minus_deadline": -200002000,
+        "picked_status": [],
+        "relay_forward": [],
+        "runtime_status": {
+          "args": [
+            3,
+            0,
+            0
+          ],
+          "event": "runtime_status",
+          "index": 4,
+          "ns": 300002101
+        },
+        "stop_body": [],
+        "timeout_result": false,
+        "trace_schema": 2,
+        "wait_empty": [],
+        "wait_empty_detail": [],
+        "within_open": {
+          "args": [
+            300002000,
+            300,
+            13
+          ],
+          "event": "within_open",
+          "index": 2,
+          "ns": 2002
+        }
+      }
+    },
+    {
+      "name": "v2-control-no-empty",
+      "result": {
+        "begin": {
+          "args": [
+            0,
+            0,
+            0
+          ],
+          "event": "begin",
+          "index": 0,
+          "ns": 1000
+        },
+        "classification": "fd-admission-control",
+        "clock_bracket_ns": 2,
+        "clock_domain": {
+          "args": [
+            900,
+            901,
+            902
+          ],
+          "event": "clock_domain",
+          "index": 1,
+          "ns": 1001
+        },
+        "events": 3,
+        "runtime_status": {
+          "args": [
+            0,
+            0,
+            0
+          ],
+          "event": "runtime_status",
+          "index": 2,
+          "ns": 2000
+        },
+        "trace_schema": 2,
+        "wait_empty": [],
+        "wait_empty_detail": []
+      }
+    },
+    {
+      "name": "v1-legacy-empty-without-v2-detail",
+      "result": {
+        "classification": "primary-handler-before-deadline",
+        "clock_bracket_ns": 2,
+        "command_expire": [],
+        "deadline_ns": 300002000,
+        "events": 6,
+        "handler_ns": 100000000,
+        "handler_ns_minus_deadline": -200002000,
+        "picked_status": [],
+        "relay_forward": [],
+        "stop_body": [],
+        "timeout_result": false,
+        "wait_empty": [
+          {
+            "args": [
+              15,
+              15,
+              1
+            ],
+            "event": "wait_empty",
+            "index": 4,
+            "ns": 300002001
+          }
+        ]
+      }
+    }
+  ],
+  "synthetic_accepted_count": 10,
+  "v1_archive_sha256": "22545d8e93e6bb287c970530710cbd6059f8d09e2fd3a334db829116a96b2b45"
+}

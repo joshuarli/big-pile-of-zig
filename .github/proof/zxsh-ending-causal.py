@@ -94,27 +94,127 @@ def run(tool, path, armed):
     }
 
 
-def parse_trace(raw, status, control=False):
-    lines = raw.splitlines()
-    if len(lines) < 4 or lines[0] != MAGIC.decode().strip() or lines[1] != "zxsh-ending-timing v1 CLOCK_MONOTONIC":
+# Exact event registry from the isolated recorder, before and after the
+# diagnostic-only wait observation. Never infer a schema from received bytes.
+V1_EVENTS = frozenset("""
+    begin clock_domain within_open primary_handler escalation_handler
+    command_spawn_begin command_spawn_end command_wait_begin wait_wake_selected
+    relay_checkpoint relay_forward wait_term wait_empty command_expire_begin
+    command_expire_end command_canceled within_expired within_unwind timeout_result
+    begin_unwind stop_body answer_begin answer_after_deadline_check
+    answer_committed fail_for_shutdown outcome_decided picked_status runtime_status
+""".split())
+# Linux x86-64 POLLIN plus the three kernel-returned unrequested conditions.
+# Neither OUT nor an arbitrary u16 bit is a legal result of these POLLIN polls.
+POLL_IN = 0x01
+POLL_EXCEPTIONAL = 0x08 | 0x10 | 0x20  # ERR, HUP, NVAL
+POLL_READ_RESULTS = POLL_IN | POLL_EXCEPTIONAL
+ASYNC_HANDLER = {"primary_handler", "escalation_handler"}
+U64_MAX = (1 << 64) - 1
+
+
+def wait_details(rows):
+    details = []
+    pending = None
+    for row in rows:
+        kind = row["event"]
+        if kind == "wait_empty":
+            if pending is not None:
+                raise ValueError("previous wait_empty lacks its v2 detail")
+            primary, relay, scope_first = row["args"]
+            if not 0 <= primary <= 255 or not 0 <= relay <= 255 or scope_first not in (0, 1):
+                raise ValueError("invalid wait_empty signal/scope")
+            pending = row
+        elif kind == "wait_empty_detail":
+            if pending is None or row["ns"] != pending["ns"]:
+                raise ValueError("orphan or different-timestamp wait_empty_detail")
+            bits, suppression, poll = row["args"]
+            cause = bits & 0xff
+            terminal_observed = bool(bits & 0x100)
+            terminal_suppressed = bool(bits & 0x200)
+            if bits & ~0x3ff or cause not in (2, 3):
+                raise ValueError("invalid final empty wait cause/flags")
+            # An observed term would have ended waitChecking unless it was
+            # suppressed. Both flags are sticky across the same waitChecking.
+            if terminal_observed != terminal_suppressed or bool(suppression) != terminal_suppressed:
+                raise ValueError("inconsistent terminal observation/suppression")
+            if suppression & ~POLL_READ_RESULTS or poll > 0xffffffff:
+                raise ValueError("invalid suppression/poll result width or bits")
+            pidfd_revents, wake_revents = poll & 0xffff, (poll >> 16) & 0xffff
+            if (pidfd_revents | wake_revents) & ~POLL_READ_RESULTS:
+                raise ValueError("invalid POLLIN poll result bits")
+            if (cause == 2 and wake_revents == 0) or (cause == 3 and poll != 0):
+                raise ValueError("inconsistent final empty wait cause/revents")
+            details.append({
+                **row,
+                "wait_empty_index": pending["index"],
+                "primary": pending["args"][0],
+                "relay": pending["args"][1],
+                "scope_first": bool(pending["args"][2]),
+                "cause": "wake" if cause == 2 else "deadline",
+                "terminal_observed": terminal_observed,
+                "terminal_suppressed": terminal_suppressed,
+                "suppression_revents": suppression,
+                "pidfd_revents": pidfd_revents,
+                "wake_revents": wake_revents,
+                # HUP/ERR/NVAL are real outcomes, not evidence that the signal
+                # wake byte was readable. Preserve them without upgrading cause.
+                "wake_readable": bool(wake_revents & POLL_IN),
+                "exceptional_revents": bool((suppression | pidfd_revents | wake_revents) & POLL_EXCEPTIONAL),
+            })
+            pending = None
+        elif pending is not None and kind not in ASYNC_HANDLER:
+            # Handler reservations may interleave the pair; no synchronous
+            # evaluation event may. Pair by reservation order and same clock.
+            raise ValueError("wait_empty detail interrupted by a synchronous event")
+    if pending is not None:
+        raise ValueError("unpaired final wait_empty")
+    return details
+
+
+def parse_trace(raw, status, control=False, *, schema=1):
+    # Legacy quiet-host bundle still pins v1 products/decoder. A new bundle
+    # must explicitly pin its v2 producer+decoder and pass schema=2; neither
+    # parser mode accepts the other header.
+    if type(schema) is not int or schema not in (1, 2) or not isinstance(raw, str):
+        raise ValueError("invalid requested trace schema or trace value")
+    if schema == 2:
+        if not raw.isascii() or "\r" in raw or not raw.endswith("\n"):
+            raise ValueError("v2 trace requires exact ASCII LF records")
+        lines = raw[:-1].split("\n")
+    else:
+        lines = raw.splitlines()
+    if len(lines) < 4 or lines[0] != MAGIC.decode().strip() or lines[1] != f"zxsh-ending-timing v{schema} CLOCK_MONOTONIC":
         raise ValueError("missing admitted trace header")
     if not raw.endswith("\n"):
         raise ValueError("unterminated trace")
     footer = lines[-1].split("\t")
     if len(footer) != 8 or footer[0] != "end":
         raise ValueError("missing exact trace footer")
+    if schema == 2 and any(not value.isascii() or not value.isdigit() or (len(value) > 1 and value[0] == "0") for value in footer[1:]):
+        raise ValueError("noncanonical v2 footer integer")
     count, overflow, incomplete, clock_invalid, signal_invalid, primary, escalation = map(int, footer[1:])
     if not 0 < count <= 256 or any((overflow, incomplete, clock_invalid, signal_invalid)):
         raise ValueError(f"unsealed/incomplete trace: {footer}")
+    if schema == 2 and (not 0 <= primary <= 255 or not 0 <= escalation <= 255):
+        raise ValueError("invalid sealed signal range")
+    allowed = V1_EVENTS if schema == 1 else V1_EVENTS | {"wait_empty_detail"}
     rows = []
     for i, line in enumerate(lines[2:-1]):
         fields = line.split("\t")
         if len(fields) != 6 or int(fields[0]) != i:
             raise ValueError("nonsequential trace index")
+        if schema == 2 and any(not value.isascii() or not value.isdigit() or (len(value) > 1 and value[0] == "0") for value in fields[:2] + fields[3:]):
+            raise ValueError("noncanonical v2 row integer")
         ns = int(fields[1])
         if ns <= 0:
             raise ValueError("invalid timestamp")
-        rows.append({"index": i, "ns": ns, "event": fields[2], "args": list(map(int, fields[3:]))})
+        if fields[2] not in allowed:
+            raise ValueError("unknown event for requested trace schema")
+        args = list(map(int, fields[3:]))
+        if schema == 2 and (ns > U64_MAX or any(not 0 <= value <= U64_MAX for value in args)):
+            raise ValueError("event timestamp or argument outside u64")
+        rows.append({"index": i, "ns": ns, "event": fields[2], "args": args})
     if len(rows) != count:
         raise ValueError("reservation denominator mismatch")
     def one(kind):
@@ -136,14 +236,24 @@ def parse_trace(raw, status, control=False):
         raise ValueError("post-seal signal inventory mismatch")
     if handlers and handlers[0]["args"][0] != primary or second and second[0]["args"][0] != escalation:
         raise ValueError("post-seal signal value mismatch")
+    schema_fields = {
+        "trace_schema": 2,
+        "begin": begin,
+        "clock_domain": domain,
+        "runtime_status": final,
+        "wait_empty": [e for e in rows if e["event"] == "wait_empty"],
+        "wait_empty_detail": wait_details(rows),
+    } if schema == 2 else {}
     if control:
         if primary or escalation or any(e["event"] == "within_open" for e in rows):
             raise ValueError("unexpected control signal or deadline")
-        return {"events": count, "clock_bracket_ns": after - before, "classification": "fd-admission-control"}
+        return {"events": count, "clock_bracket_ns": after - before, "classification": "fd-admission-control", **schema_fields}
     within = one("within_open")
     actual_deadline, millis, _ = within["args"]
     if millis != 300 or actual_deadline - 300_000_000 < begin["ns"] or actual_deadline - 300_000_000 > within["ns"]:
         raise ValueError("within deadline does not match exact 300ms source/evaluator clock")
+    if schema == 2:
+        schema_fields["within_open"] = within
     if escalation:
         classification = "escalated-unexpected"
     elif not handlers:
@@ -165,6 +275,7 @@ def parse_trace(raw, status, control=False):
         "stop_body": [e for e in rows if e["event"] == "stop_body"],
         "picked_status": [e for e in rows if e["event"] == "picked_status"],
         "command_expire": [e for e in rows if e["event"] in ("command_expire_begin", "command_expire_end")],
+        **schema_fields,
     }
 
 
