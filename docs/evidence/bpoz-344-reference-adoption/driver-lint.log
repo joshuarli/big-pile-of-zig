@@ -1,0 +1,25 @@
+warn[lint.organize-top-level-consts]: top-level constant should be grouped after imports
+  $ADOPTION_EVIDENCE/scripts/zxsh-reference.xsh:345:1
+  const labels = ["passed", "failed", "skipped", "timed_out"]
+  ----------------------------------------------------------- move this safe immutable binding before top-level functions
+warn[lint.inferred-require-target]: schema target is supplied by the checked boundary
+  $ADOPTION_EVIDENCE/scripts/zxsh-reference.xsh:382:73
+        normalized_detail(json.get(doc, ["reason", "detail"], "").require(Str)?)
+                                                                          --- the same concrete schema is independently known here
+help: infer the validation target
+warn[lint.prefer-is-empty]: prefer `is_empty()` over comparing a length with zero
+  $ADOPTION_EVIDENCE/scripts/zxsh-reference.xsh:391:5
+      [label for label in counted if (counts.get(label) ?? 0) != (finished.counts.get(label) ?? 0)].len() == 0
+      -------------------------------------------------------------------------------------------------------- this only asks whether the value is empty; write `.is_empty()`
+help: test emptiness directly -> [label for label in counted if (counts.get(label) ?? 0) != (finished.counts.get(label) ?? 0)].is_empty()
+warn[lint.redundant-propagation]: `?` on a statement that already propagates its failure
+  $ADOPTION_EVIDENCE/scripts/zxsh-reference.xsh:514:89
+    compare_events(exact_file(first, "first.jsonl")?, exact_file(second, "second.jsonl")?)?
+                                                                                          - a statement-position `Result[Unit]` propagates without `?`
+help: remove `?`
+warn[lint.redundant-parens]: parentheses do not change how this expression parses
+  $ADOPTION_EVIDENCE/scripts/zxsh-reference.xsh:390:198
+  …ess finished.run_id == started.run_id and selected == outcomes.keys() and finished.completed == outcomes.len() and finished.selected == outcomes.len() and (
+                                                                                                                                                              ^ remove these parentheses
+help: remove the parentheses -> [label for label in counted if (counts.get(label) ?? 0) != (finished.counts.get(label) ?? 0)].len() == 0
+xsht lint: 1 file in 0.16s (thread time by stage: discover 0.00s, load 0.01s, check 0.08s, lint 0.08s)

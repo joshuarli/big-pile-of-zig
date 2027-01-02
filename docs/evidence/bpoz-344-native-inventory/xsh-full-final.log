@@ -1,0 +1,5 @@
+zxsh-inventory: linux-x86-64-musl tests.tsv: 18939 rows
+
+real	0m42.710s
+user	3m22.647s
+sys	0m38.558s

@@ -1,0 +1,9 @@
+err: validation: $EVIDENCE_DIR/inputs/ledger-controls/valid-subset.jsonl does not cover the full native inventory
+executable: $PINNED_XSH
+at $EVIDENCE_DIR/scripts/zxsh-reference.xsh:702:9-703:1
+call path:
+  1. proc main at $EVIDENCE_DIR/scripts/zxsh-reference.xsh:726:1-726:7
+
+real	0m49.968s
+user	3m21.397s
+sys	0m36.551s

@@ -1,0 +1,8 @@
+wrong-revision Python rejected; XSH rc 3
+empty-build Python rejected; XSH rc 3
+missing-toolchain Python rejected; XSH rc 3
+relative Python rejected; XSH rc 3
+tmp Python rejected; XSH rc 3
+traversal Python rejected; XSH rc 3
+symlink Python rejected; XSH rc 3
+non-schema numeric reason detail: old Python stringifies, existing XSH typed parser rejects; not valid producer data

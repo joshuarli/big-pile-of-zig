@@ -1,0 +1,388 @@
+{
+  "archive": {
+    "artifact_id": 17962940897,
+    "artifact_name": "zxsh-reference-first",
+    "counts": {
+      "cancelled": 0,
+      "failed": 1,
+      "not_executed": 0,
+      "passed": 18584,
+      "skipped": 354,
+      "timed_out": 0
+    },
+    "event_file": {
+      "bytes": 9607294,
+      "git_blob": "aefe589718a38c143ee5cec18efb942d173a1946",
+      "path": "$EVIDENCE_DIR/inputs/archived-first.jsonl",
+      "sha256": "181a11fb902679fe6dd32ae4dd3b84e3704551f18672a84d93bd7f45bef84e75"
+    },
+    "event_member": "srv/zxsh-reference/first.jsonl",
+    "github_repository": "joshuarli/big-pile-of-zig",
+    "head_sha": "d8197ae8256d3dcd7c5edcd29c5b8a5e6dffd879",
+    "local": {
+      "bytes": 48601123,
+      "git_blob": "73d700031ae0ac18059ef8b725c58a5e8fc6b182",
+      "path": "$REFERENCE_ARCHIVE",
+      "sha256": "5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5"
+    },
+    "official_digest": "sha256:5ef7711bdd2defc8432443b31e52dde3505d8524bd6763ed753c272448b0c5d5",
+    "products_match_exact_local_and_canonical": true,
+    "run_id": 52070968462,
+    "selected": 18939
+  },
+  "base": {
+    "commit": "2b98056309d8693a67d193a61508981a69eaa6f3",
+    "official_driver_blob": "b0225fc884b537d06e3d4e4899a5b87a068c239c",
+    "original_driver": {
+      "bytes": 24313,
+      "git_blob": "b0225fc884b537d06e3d4e4899a5b87a068c239c",
+      "path": "$EVIDENCE_DIR/receipts/original-reference.xsh",
+      "sha256": "d7265d41f839d94fd20cb389f348f3694cd6e82ac31fcd7094e19beaf854d06b"
+    },
+    "tree": "acf380396ba1a6b63a2fb7454495661b0a799753"
+  },
+  "controls": {
+    "existing_compare": "matching, differences, nine invalid ledgers and CI compare entry point passed unchanged",
+    "full_selection_guard": {
+      "no_output_created": true,
+      "python_rejected_subset_using_frozen_actual_discovered_inventory": true,
+      "xsh_rejected_subset_using_actual_xsht_list_json": true
+    },
+    "lint": {
+      "caller_integration_warning_count": 5,
+      "new_findings": 0,
+      "old_warning_count": 5,
+      "preview_warning_count": 5,
+      "test_warning_count": 0
+    },
+    "malformed_ledger_differential": {
+      "count": 12,
+      "fixture": {
+        "bytes": 1048,
+        "git_blob": "6768c05864e7096ff63590f3c4bfa34c2a665d7e",
+        "path": "$EVIDENCE_DIR/inputs/ledger-controls/valid-subset.jsonl",
+        "sha256": "7c57520b05fe6e726b2c2568f7911cf3c6671479cc960e97645d2ca08c53130c"
+      },
+      "python_rejected": 12,
+      "xsh_rejected": 12
+    },
+    "native_preview_rejection_tests": {
+      "b293_xsh_passed": true,
+      "count": 9,
+      "work_xsh_passed": true
+    },
+    "observed_distinction": "Malformed non-schema numeric reason.detail is stringified by old Python, rejected by existing typed XSH load_ledger. Actual pinned Rust xsht reason_with(detail: &str) uses json_string(detail), so valid producer data unchanged. Preview also rejects nonregular or symlink product files, invalid typed provenance and unresolved scratch traversals more strictly; active caller remains unchanged until review.",
+    "provenance_differential": {
+      "count": 7,
+      "python_rejected": 7,
+      "xsh_rejected": 7
+    }
+  },
+  "disposition": "verified-private-preview-only; no active caller adoption, source or release qualification",
+  "independent_root_replay": {
+    "existing_comparator_controls": "pass",
+    "matches_original": true,
+    "preview_controls": "9/9",
+    "reference_sha256": "ca2db37c641af1b448b529f0eb84599d01cafcce689f3115432c57b1925d87ca",
+    "strict_release_qualified": false,
+    "tests_sha256": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d"
+  },
+  "logs": {
+    "existing-compare-controls.log": {
+      "bytes": 97,
+      "git_blob": "66ffc4db91cb4a174b1356212f4075978baa4673",
+      "path": "$EVIDENCE_DIR/receipts/existing-compare-controls.log",
+      "sha256": "658f49b8a02a1fd37d01bc05c6796379dd4cc0356973075451a3dafcc9c1ddb0"
+    },
+    "integration-existing-compare.log": {
+      "bytes": 97,
+      "git_blob": "66ffc4db91cb4a174b1356212f4075978baa4673",
+      "path": "$EVIDENCE_DIR/receipts/integration-existing-compare.log",
+      "sha256": "658f49b8a02a1fd37d01bc05c6796379dd4cc0356973075451a3dafcc9c1ddb0"
+    },
+    "integration-lint.log": {
+      "bytes": 2682,
+      "git_blob": "dc508cfa938962fd732b161e8a9a9c3050ba4c97",
+      "path": "$EVIDENCE_DIR/receipts/integration-lint.log",
+      "sha256": "11b842c7fcede3eb9e46090af8acf2a52ce7c3655648fb89163d10153a78a6ff"
+    },
+    "integration-preview-controls.log": {
+      "bytes": 98,
+      "git_blob": "c9d484029b98d659fdf8b435db966ca5f9946956",
+      "path": "$EVIDENCE_DIR/receipts/integration-preview-controls.log",
+      "sha256": "48dfed1529f3d6d481af08ab71b096ffdd7f75bb154cd4a7f2b1904c2e0eafcd"
+    },
+    "native-b293-controls.log": {
+      "bytes": 98,
+      "git_blob": "c9d484029b98d659fdf8b435db966ca5f9946956",
+      "path": "$EVIDENCE_DIR/receipts/native-b293-controls.log",
+      "sha256": "48dfed1529f3d6d481af08ab71b096ffdd7f75bb154cd4a7f2b1904c2e0eafcd"
+    },
+    "native-work-xsh-controls.log": {
+      "bytes": 98,
+      "git_blob": "c9d484029b98d659fdf8b435db966ca5f9946956",
+      "path": "$EVIDENCE_DIR/receipts/native-work-xsh-controls.log",
+      "sha256": "48dfed1529f3d6d481af08ab71b096ffdd7f75bb154cd4a7f2b1904c2e0eafcd"
+    },
+    "negative-oracle.log": {
+      "bytes": 485,
+      "git_blob": "34cfb8c201aae65acb8838b3699e50a84b52eb9a",
+      "path": "$EVIDENCE_DIR/receipts/negative-oracle.log",
+      "sha256": "c08ea2d4826d996aeaa9fc39e8d0784cd0756fc9f8e77b9f534e1950d53c91cf"
+    },
+    "original-lint.log": {
+      "bytes": 2647,
+      "git_blob": "8111bd53451b83e36551576827bbee570be998c0",
+      "path": "$EVIDENCE_DIR/receipts/original-lint.log",
+      "sha256": "124e1f07081185e2d882d144cd7e5719f00e562ebb77d1e5e9c29c60261790a6"
+    },
+    "preview-check.log": {
+      "bytes": 106,
+      "git_blob": "b90a17e0e780e44c4b628f3a68ab107a5d84b5cc",
+      "path": "$EVIDENCE_DIR/receipts/preview-check.log",
+      "sha256": "7f3900b1b7f687546c3c2ac06df0e5d0eb9045791331698f6594d979e48970d5"
+    },
+    "preview-lint.log": {
+      "bytes": 2622,
+      "git_blob": "c209bf2c67f0fa6f4b5e5f9bf7906bffc5d51eba",
+      "path": "$EVIDENCE_DIR/receipts/preview-lint.log",
+      "sha256": "21fa2e5cab9abf140866909795307656158d3f2b0b3ed076b7dba3d6efef9d72"
+    },
+    "provenance-oracle.log": {
+      "bytes": 375,
+      "git_blob": "17fca620ea778e9f2b7b1de9d90a7aaca85a160d",
+      "path": "$EVIDENCE_DIR/receipts/provenance-oracle.log",
+      "sha256": "aab67f71710014a2be6f48bf91cc24079ddd6f5655f9ce87dead16cfd30cba00"
+    },
+    "python-full.log": {
+      "bytes": 620,
+      "git_blob": "e122affa367d2d7ca54fda8edfdbbe2bce81d634",
+      "path": "$EVIDENCE_DIR/receipts/python-full.log",
+      "sha256": "0e7a2f2ba049b2e731424839e7cbe1675b249e48bd2d3b1cf181c258c9551a74"
+    },
+    "test-lint.log": {
+      "bytes": 103,
+      "git_blob": "e1ba2ea9bbc957e05f90067925c0b24cd2c867b5",
+      "path": "$EVIDENCE_DIR/receipts/test-lint.log",
+      "sha256": "2a4636116bd542c5231074cf8a586524dda5ab7e21a1d23c2278b98f6facf366"
+    },
+    "xsh-actual-subset-rejection.log": {
+      "bytes": 529,
+      "git_blob": "180c498514294889f36fea214b57b6b1affddfd1",
+      "path": "$EVIDENCE_DIR/receipts/xsh-actual-subset-rejection.log",
+      "sha256": "af4de8f0af0fa85bc10f182f27d6e971d7506d866d3a26000d3827819faa5362"
+    },
+    "xsh-full-final.log": {
+      "bytes": 101,
+      "git_blob": "3d5b726c800c37e7a1f93a05e585fd29b13e3ec2",
+      "path": "$EVIDENCE_DIR/receipts/xsh-full-final.log",
+      "sha256": "0a5a1d896d9708d15058d62ae6b051a7cbc272fd59c8435efe92839f42c9b109"
+    },
+    "xsh-full.log": {
+      "bytes": 101,
+      "git_blob": "7bf02a9895cc661c4053c7a8c94a843d84bcf536",
+      "path": "$EVIDENCE_DIR/receipts/xsh-full.log",
+      "sha256": "dfa439997bd912d7306babaff0ee5a0aeedec0e984223ead5b162d1c5fe2d13b"
+    }
+  },
+  "original_receipt_sha256": "9515652e7a163837f98e830019626bfa7cf4ed23b879208ec762826aed6e5cb7",
+  "outputs": {
+    "committed_tests": {
+      "bytes": 1668113,
+      "git_blob": "591834f76a56640ff6cf6a6f50c30cb811718e71",
+      "path": "$EVIDENCE_DIR/inputs/committed-tests.tsv",
+      "sha256": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d"
+    },
+    "protected_native_count_unmodified": 17774,
+    "python": {
+      "reference.json": {
+        "bytes": 2782,
+        "git_blob": "12b005545066ed31843f54fb4c5e6917e47cdbe2",
+        "path": "$EVIDENCE_DIR/python-out/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/reference.json",
+        "sha256": "ca2db37c641af1b448b529f0eb84599d01cafcce689f3115432c57b1925d87ca"
+      },
+      "tests.tsv": {
+        "bytes": 1668113,
+        "git_blob": "591834f76a56640ff6cf6a6f50c30cb811718e71",
+        "path": "$EVIDENCE_DIR/python-out/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/tests.tsv",
+        "sha256": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d"
+      }
+    },
+    "receipt_diff_from_canonical_only": "events_sha256",
+    "tests_and_receipt_bytes_identical": true,
+    "tests_equal_canonical_bytes": true,
+    "xsh": {
+      "reference.json": {
+        "bytes": 2782,
+        "git_blob": "12b005545066ed31843f54fb4c5e6917e47cdbe2",
+        "path": "$EVIDENCE_DIR/xsh-preview-final/reference.json",
+        "sha256": "ca2db37c641af1b448b529f0eb84599d01cafcce689f3115432c57b1925d87ca"
+      },
+      "tests.tsv": {
+        "bytes": 1668113,
+        "git_blob": "591834f76a56640ff6cf6a6f50c30cb811718e71",
+        "path": "$EVIDENCE_DIR/xsh-preview-final/tests.tsv",
+        "sha256": "f5d5c6d88bf21c38c26df5f8f7c2aeadbd6f71e9ce69441bfdc45e620488a56d"
+      }
+    }
+  },
+  "path_notation": "Paths are relocatable placeholders, original raw receipt SHA256 retained. Hashes refer to original exact bytes; published logs have only local path prefixes remapped.",
+  "preview": {
+    "driver": {
+      "bytes": 29307,
+      "git_blob": "9be176874f24351a9fdfd57af59ead1cb2c1149e",
+      "path": "$EVIDENCE_DIR/scripts/zxsh-reference.xsh",
+      "sha256": "5202c2c6c04769e106cf33175d55d2e2bbc1254ac88acf8d32a8270b20dafcde"
+    },
+    "patch": {
+      "bytes": 10205,
+      "git_blob": "6ad3e7133278fc8f12a9a1003eaf93629e479fc8",
+      "path": "$EVIDENCE_DIR/inventory-preview.patch",
+      "sha256": "30c2b75be8602934a5786c0cb1abdbc094755ca2ceea4739e14c761e4b876418"
+    },
+    "tests": {
+      "bytes": 3507,
+      "git_blob": "91b5f03b987fbbfbcadefc87e234ebfc42f8edf7",
+      "path": "$EVIDENCE_DIR/scripts/test-zxsh-native-inventory-preview.xsh",
+      "sha256": "64435fe4c0b68856f851caf947c1006c0c5282f9a70f5ec75bf3fa286c602f68"
+    }
+  },
+  "proposed_caller_integration": {
+    "driver": {
+      "bytes": 29221,
+      "git_blob": "b3958dc8c47dc437abd8b41a758e5ab18e6f9348",
+      "path": "$EVIDENCE_DIR/integration/scripts/zxsh-reference.xsh",
+      "sha256": "e302334d73bd826de4ffdcdb84646edf5860c44141a00377cd04cb3d27313a3a"
+    },
+    "patch": {
+      "bytes": 2985,
+      "git_blob": "8657ef7e5471bb5e4fe1e460e481a88b799aee38",
+      "path": "$EVIDENCE_DIR/inventory-caller-integration.patch",
+      "sha256": "b1b66a372a731be25c63cc12d91da42414ad80c161ab5b6f281b841297119bdc"
+    },
+    "status": "separate proposed diff, applies/type-checks/self-checks/compare-and-preview controls pass; actual inventory/provenance runner not exercised, no activation. Stages privately; compares prior tests and three hashes before replacing reference receipt; leaves equal tests.tsv untouched."
+  },
+  "provenance_input": {
+    "archived_event_sha256": "181a11fb902679fe6dd32ae4dd3b84e3704551f18672a84d93bd7f45bef84e75",
+    "canonical_event_sha256": "c1cbc5e7d90c113105311a1a7fbd2bf662657d167dcbcdf4dd0dedf30ee84aee",
+    "canonical_reference": {
+      "bytes": 2782,
+      "git_blob": "b5f45051eeedbee20fa6068af67b32e9cb25efe5",
+      "path": "$EVIDENCE_DIR/inputs/committed-reference.json",
+      "sha256": "0045f09e21b9617f18dcf81e703e912646d4032e4ec63458f130644fe556d59c"
+    },
+    "file": {
+      "bytes": 1884,
+      "git_blob": "dfeefd6c310e8643efddce6a1af7156e539670e1",
+      "path": "$EVIDENCE_DIR/inputs/provenance-input.json",
+      "sha256": "c82d7442139e3abaf18aa6acd64c43c73c4e6614a952518e75437820082eb29d"
+    },
+    "origin": "committed reference.json provenance object used as explicit identical input-shape control for the independently archived ledger, not claimed as provenance of archived execution"
+  },
+  "published_log_sha256": {
+    "existing-compare-controls.log": "658f49b8a02a1fd37d01bc05c6796379dd4cc0356973075451a3dafcc9c1ddb0",
+    "integration-existing-compare.log": "658f49b8a02a1fd37d01bc05c6796379dd4cc0356973075451a3dafcc9c1ddb0",
+    "integration-lint.log": "e8d75fde27c9ab899834da23808f7c02604fdee4f0df934d616c8e38e43be1d1",
+    "integration-preview-controls.log": "48dfed1529f3d6d481af08ab71b096ffdd7f75bb154cd4a7f2b1904c2e0eafcd",
+    "native-b293-controls.log": "48dfed1529f3d6d481af08ab71b096ffdd7f75bb154cd4a7f2b1904c2e0eafcd",
+    "native-work-xsh-controls.log": "48dfed1529f3d6d481af08ab71b096ffdd7f75bb154cd4a7f2b1904c2e0eafcd",
+    "negative-oracle.log": "c08ea2d4826d996aeaa9fc39e8d0784cd0756fc9f8e77b9f534e1950d53c91cf",
+    "original-lint.log": "47f7a7d58aadd25b7d88da9149656b8b2a7e8dd6a12ef25e49fd64be366d3ddf",
+    "preview-check.log": "7f3900b1b7f687546c3c2ac06df0e5d0eb9045791331698f6594d979e48970d5",
+    "preview-lint.log": "3f036095716e49e7a22bd4d2e41b2f72f16da5305961cb8833b732c4195b61d9",
+    "provenance-oracle.log": "aab67f71710014a2be6f48bf91cc24079ddd6f5655f9ce87dead16cfd30cba00",
+    "python-full.log": "0e7a2f2ba049b2e731424839e7cbe1675b249e48bd2d3b1cf181c258c9551a74",
+    "test-lint.log": "2a4636116bd542c5231074cf8a586524dda5ab7e21a1d23c2278b98f6facf366",
+    "xsh-actual-subset-rejection.log": "09b35f3d0351fcb1b313b04019d7c79d63c05f0ed98e12b2c027110bee73de43",
+    "xsh-full-final.log": "0a5a1d896d9708d15058d62ae6b051a7cbc272fd59c8435efe92839f42c9b109",
+    "xsh-full.log": "dfa439997bd912d7306babaff0ee5a0aeedec0e984223ead5b162d1c5fe2d13b"
+  },
+  "python_oracle": {
+    "native_module": {
+      "bytes": 5758,
+      "git_blob": "d8cb9851ad45dbe15736bcd62c10c48e96cf7ab5",
+      "path": "$EVIDENCE_DIR/oracle/zxsh_native.py",
+      "sha256": "762a59be1f55b5d2b72e375329b8c311a8121c3c88647be4c2d60c6d479f9511"
+    },
+    "runner": "unchanged native_inventory, check_linux_scratch, reference_worktree via runpy; NativeScope output under python-out only",
+    "source": {
+      "bytes": 28919,
+      "git_blob": "0eb2d309f45c1acfa19a3e8c1d9e39ed7560a043",
+      "path": "$EVIDENCE_DIR/oracle/zxsh-inventory.py",
+      "sha256": "d5c9cc5a1b7fbc264c922dce7e0e9d284148de12260ad5ab8f693f5912eff7ea"
+    }
+  },
+  "reproduce": {
+    "compare_to_old": "cmp $EVIDENCE_DIR/independent-preview-NEW/tests.tsv $EVIDENCE_DIR/python-out/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/tests.tsv && cmp $EVIDENCE_DIR/independent-preview-NEW/reference.json $EVIDENCE_DIR/python-out/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/reference.json",
+    "existing_compare_argv": [
+      "$PINNED_XSH",
+      "$EVIDENCE_DIR/scripts/test-zxsh-reference-compare.xsh"
+    ],
+    "negative_argv": [
+      "$PINNED_XSH",
+      "$EVIDENCE_DIR/scripts/test-zxsh-native-inventory-preview.xsh",
+      "$EVIDENCE_DIR"
+    ],
+    "python_reproduction_code": "import runpy,json,pathlib\nw=pathlib.Path('$EVIDENCE_DIR')\nrepo=pathlib.Path('$B293_CHECKOUT')\nrevision='b29303014216eda9e3ec3625f37d1b89d9003c34'\no=runpy.run_path(str(w/\"oracle/zxsh-inventory.py\"))\nprovenance=json.loads((w/\"inputs/provenance-input.json\").read_text())\nscope=o[\"NativeScope\"](w/\"independent-python-NEW\",\"linux-x86-64-musl\",revision)\nxsht=repo/\"target/x86_64-unknown-linux-musl/verification/xsht\"\no[\"check_linux_scratch\"](provenance[\"environment\"])\nworktree=o[\"reference_worktree\"](xsht,scope)\no[\"native_inventory\"](xsht,worktree,w/\"inputs/archived-first.jsonl\",scope,provenance)",
+    "xsh_argv": [
+      "$PINNED_XSH",
+      "$EVIDENCE_DIR/scripts/zxsh-reference.xsh",
+      "inventory-preview",
+      "$B293_CHECKOUT",
+      "$EVIDENCE_DIR/independent-preview-NEW",
+      "b29303014216eda9e3ec3625f37d1b89d9003c34",
+      "$EVIDENCE_DIR/inputs/archived-first.jsonl",
+      "$EVIDENCE_DIR/inputs/provenance-input.json"
+    ]
+  },
+  "runtimes": {
+    "independent_pinned_work_xsh": {
+      "bytes": 32149608,
+      "git_blob": "fc2e1ed3a091ea41ae5dec689eda0162c1d4de8e",
+      "path": "$PINNED_XSH",
+      "sha256": "e5aba37fe0a5d0673f47422f4be63c1d586c615d1b9896cdec93ffca3526fc69"
+    },
+    "reference_xsh": {
+      "bytes": 64915008,
+      "git_blob": "4ef452f4d40a06c8c53a7767b133e68df33dcac7",
+      "path": "$B293_CHECKOUT/target/x86_64-unknown-linux-musl/verification/xsh",
+      "sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc"
+    },
+    "reference_xsht": {
+      "bytes": 73826888,
+      "git_blob": "1078cb9d6c83831252b2b9583e0eaa06e903ed78",
+      "path": "$B293_CHECKOUT/target/x86_64-unknown-linux-musl/verification/xsht",
+      "sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c"
+    }
+  },
+  "schema": "BPOZ-344-native-inventory-preview-receipt-v1",
+  "scope_limits": "Discovery only, no xsht test execution, no source or canonical inventory writes, no release qualification, no GitHub push/dispatch. Preview and caller integration are separate; opening a PR touching scripts/zxsh-reference.xsh triggers existing reference workflow.",
+  "source_checkout": {
+    "host": "native Linux x86_64",
+    "original_python_reference_worktree": "passed exact Git + native static-musl readelf/nm checks",
+    "path": "$B293_CHECKOUT",
+    "products": {
+      "xsh": {
+        "bytes": 64915008,
+        "git_blob": "4ef452f4d40a06c8c53a7767b133e68df33dcac7",
+        "path": "$B293_CHECKOUT/target/x86_64-unknown-linux-musl/verification/xsh",
+        "sha256": "f9686660f7979bb1007248a260c663f24ce8d44f6965281bf6f90ced1f7737bc"
+      },
+      "xsh-test-helper": {
+        "bytes": 1058368,
+        "git_blob": "53778e78a995316a3704f8b9ff1e58e9ac633fb1",
+        "path": "$B293_CHECKOUT/target/x86_64-unknown-linux-musl/verification/xsh-test-helper",
+        "sha256": "dae281e5b2e8028673de55191186ac8995d98ffb05a71364546f5fe786bc24c1"
+      },
+      "xsht": {
+        "bytes": 73826888,
+        "git_blob": "1078cb9d6c83831252b2b9583e0eaa06e903ed78",
+        "path": "$B293_CHECKOUT/target/x86_64-unknown-linux-musl/verification/xsht",
+        "sha256": "31195b588f95abbe7d0a9678a82fcfe165e9e5ca032b5eac3f4054b7f39a0b6c"
+      }
+    },
+    "revision": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "tracked_clean": true,
+    "tree": "0bc50ffddcef2dda4f770373a394a0fd36e72438"
+  }
+}

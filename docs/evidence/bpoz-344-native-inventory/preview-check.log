@@ -1,0 +1,1 @@
+xsht check: 2 files in 0.10s (thread time by stage: discover 0.01s, load 0.06s, check 0.03s, lower 0.02s)
