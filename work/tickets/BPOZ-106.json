@@ -5,11 +5,11 @@
     "repo": "joshuarli/big-pile-of-zig",
     "id": "BPOZ-106"
   },
-  "title": "libs/sys lacks XSH's partition writers, block-device discovery and supervisor loop",
+  "title": "Complete Linux storage/device adapters, partition writes and the supervisor loop",
   "priority": "P3",
   "state": "open",
-  "problem": "libs/sys carries wire layouts and validation for device storage commands but no partition writers, fake-fixture replay or block-device discovery, and the Landlock/PID1 helpers do not fork, exec or own the supervisor's wait loop. At f08f543d zxsh still refuses the calls that need them, among them `linux.blockdev_info`, `linux.block_signatures`, `linux.mkswap`, `linux.loop_attach` and `linux.mount` in core/tests/test-storage.xsh and tests/xsh/stdlib/linux_block_control.xsh. Where: libs/sys/README.md (Differences from XSH); libs/sys/src.",
-  "recommendation": "Implement the operations the zxsh target's Linux scenarios call, cross-compiled and fixture-tested from macOS, and close runtime evidence on a real Linux host with the named capability.",
+  "problem": "libs/sys has read-only block discovery, regular-file/fixture partition and signature plans, caller-owned swap layout writing (#241), and a pure shallow blkid decoder (#254). These do not qualify all fake-device replay, live writes/synchronization/kernel reread or ZXSH command integration. Landlock/PID1 helpers still do not fork, exec or own the supervisor wait loop. Frozen b2930301 frontier (blob f1ae4534753a529210016d3caeb568a071dfe762 at BPOZ 14db78d6; not a fresh measurement): core/tests/test-storage.xsh records linux.block_signatures, linux.blockdev_info, linux.blockdev_reread_partition_table, linux.fstrim, linux.mkswap, and an undiagnostic failure (10 of 44 IDs outside the protected ledger); tests/xsh/stdlib/linux_block_control.xsh has seven of ten IDs outside protection and an undiagnostic label. Individual causes require fresh exact-case receipts. Where: libs/sys/README.md (Differences from XSH), libs/sys/src.",
+  "recommendation": "Implement remaining adapters, fixture replay and supervisor contracts against the current canonical target, preserving the landed pure/fixture code. Qualify with real authorized Linux capability when needed; never infer live-device support from regular-file or pure tests.",
   "scope": [
     "libs/sys/README.md",
     "libs/sys/src"

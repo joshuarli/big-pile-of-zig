@@ -1,0 +1,31 @@
+{
+  "base": {
+    "sha": "8d0c4f4cdf386be9dad710eab229c4c917406924",
+    "tree": "13ab7f954ea8a583ee83fd650feedfcd0a0d4456"
+  },
+  "ci_run": 53276811612,
+  "disposition": "source-only-pass",
+  "fleet_run": 53276811639,
+  "head": {
+    "sha": "1116ea1e8ab5877ea9042477ceadc5e2d16101bf",
+    "tree": "adcd0e64ad154cc938a261909c24e70c366a1c9f"
+  },
+  "integration_tree": "adcd0e64ad154cc938a261909c24e70c366a1c9f",
+  "merge_authorized": false,
+  "native_ids": 276,
+  "protected": 231,
+  "replay_run": 53280648368,
+  "schema": "bpoz.zxsh-source-integration.v1",
+  "scope_sha256": "ced286e943b28bff2d8de1f38aa0712be7ae2bcf20094a99b32873b3b621568b",
+  "source_run": 53277256868,
+  "strict_release_qualified": false,
+  "owner_decision_date": "2027-01-02",
+  "checker_sha256": "861feda862c8f6284f5922978c38cbb8faf6722c8b559b3a7dba9dd7f2dc70a5",
+  "actual_merge_commit": "14db78d67a42d568c990494b21276637d1c2cfaa",
+  "actual_merge_tree": "adcd0e64ad154cc938a261909c24e70c366a1c9f",
+  "actual_merge_verified": true,
+  "original_artifact": 18458188472,
+  "original_zip_sha256": "638cda0f38bb9caa8f2201e8c8b1667dd8959a03321dd7ea3452cfe390630f0a",
+  "replay_artifact": 18458681533,
+  "replay_zip_sha256": "411c097b04fb3ef754c7a2dabcf4d48f664e97748a3d113477ce0657f91686b7"
+}
