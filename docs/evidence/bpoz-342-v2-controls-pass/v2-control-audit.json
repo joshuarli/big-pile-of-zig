@@ -1,0 +1,304 @@
+{
+  "actual_controls": {
+    "deadline-control": {
+      "exit_observed_ns": 527380910148,
+      "launch_ns": 527075930295,
+      "raw_sha256": "12d98c60eacac23883466200db26b749373769cee34a055d97d055aafdc0e0b0",
+      "status": 0,
+      "stderr": "",
+      "stdout": "diagnostic-v2-deadline\n",
+      "validation": {
+        "begin": {
+          "args": [
+            0,
+            0,
+            0
+          ],
+          "event": "begin",
+          "index": 0,
+          "ns": 527077680851
+        },
+        "classification": "no-primary-handler",
+        "clock_bracket_ns": 200,
+        "clock_domain": {
+          "args": [
+            527077680621,
+            527077680791,
+            527077680821
+          ],
+          "event": "clock_domain",
+          "index": 1,
+          "ns": 527077680901
+        },
+        "command_expire": [
+          {
+            "args": [
+              0,
+              0,
+              14
+            ],
+            "event": "command_expire_begin",
+            "index": 68,
+            "ns": 527378836208
+          },
+          {
+            "args": [
+              0,
+              0,
+              14
+            ],
+            "event": "command_expire_end",
+            "index": 69,
+            "ns": 527379051717
+          }
+        ],
+        "deadline_ns": 527377706801,
+        "events": 78,
+        "handler_ns": null,
+        "handler_ns_minus_deadline": null,
+        "picked_status": [
+          {
+            "args": [
+              256,
+              256,
+              0
+            ],
+            "event": "picked_status",
+            "index": 76,
+            "ns": 527379142636
+          }
+        ],
+        "relay_forward": [],
+        "runtime_status": {
+          "args": [
+            0,
+            0,
+            0
+          ],
+          "event": "runtime_status",
+          "index": 77,
+          "ns": 527379229309
+        },
+        "stop_body": [],
+        "timeout_result": true,
+        "trace_schema": 2,
+        "wait_empty": [
+          {
+            "args": [
+              0,
+              0,
+              1
+            ],
+            "event": "wait_empty",
+            "index": 66,
+            "ns": 527378830970
+          }
+        ],
+        "wait_empty_detail": [
+          {
+            "args": [
+              3,
+              0,
+              0
+            ],
+            "cause": "deadline",
+            "event": "wait_empty_detail",
+            "exceptional_revents": false,
+            "index": 67,
+            "ns": 527378830970,
+            "pidfd_revents": 0,
+            "primary": 0,
+            "relay": 0,
+            "scope_first": true,
+            "suppression_revents": 0,
+            "terminal_observed": false,
+            "terminal_suppressed": false,
+            "wait_empty_index": 66,
+            "wake_readable": false,
+            "wake_revents": 0
+          }
+        ],
+        "within_open": {
+          "args": [
+            527377706801,
+            300,
+            1
+          ],
+          "event": "within_open",
+          "index": 2,
+          "ns": 527077708974
+        }
+      },
+      "validation_sha256": "27d82bc514d2e7d89c397996b044cb2113d19376130345faa3a12ce861700863"
+    },
+    "fd-control": {
+      "exit_observed_ns": 527074869844,
+      "launch_ns": 527070550431,
+      "raw_sha256": "963249cdc7c8a60d574879b5ed4e8a25b437058d80d2a7b8ba1d42791789f642",
+      "status": 0,
+      "stderr": "",
+      "stdout": "diagnostic-fd-closed\n",
+      "validation": {
+        "begin": {
+          "args": [
+            0,
+            0,
+            0
+          ],
+          "event": "begin",
+          "index": 0,
+          "ns": 527072930139
+        },
+        "classification": "fd-admission-control",
+        "clock_bracket_ns": 481,
+        "clock_domain": {
+          "args": [
+            527072929488,
+            527072929949,
+            527072929969
+          ],
+          "event": "clock_domain",
+          "index": 1,
+          "ns": 527072930179
+        },
+        "events": 12,
+        "runtime_status": {
+          "args": [
+            0,
+            0,
+            0
+          ],
+          "event": "runtime_status",
+          "index": 11,
+          "ns": 527074046676
+        },
+        "trace_schema": 2,
+        "wait_empty": [],
+        "wait_empty_detail": []
+      },
+      "validation_sha256": "fa7d397e535f39b95ec519ea70be4aab7d9f7b1c4bd6d36f79aac02fa6622277"
+    }
+  },
+  "all_streamed_products": {
+    "xsh-test-helper": {
+      "bytes": 4720504,
+      "entry": 16962160,
+      "machine": "ELF64 AMD64",
+      "program_header_types": [
+        6,
+        1,
+        1,
+        1,
+        7,
+        1685382480,
+        1685382481
+      ],
+      "pt_dynamic": false,
+      "pt_interp": false,
+      "sha256": "a5aaacee5192731bff2dca4be3fc6b1f9be81c82f6a10669c072a25bb35c5bd6"
+    },
+    "zxsh": {
+      "bytes": 80086272,
+      "entry": 21333776,
+      "machine": "ELF64 AMD64",
+      "program_header_types": [
+        6,
+        1,
+        1,
+        1,
+        1,
+        7,
+        1685382482,
+        1685382480,
+        1685382481
+      ],
+      "pt_dynamic": false,
+      "pt_interp": false,
+      "sha256": "a18dce6f517e48e6a1417f8448d2f3b9e82abcc8136070e02c65f61fd781b1dd"
+    },
+    "zxsht": {
+      "bytes": 96624552,
+      "entry": 22759184,
+      "machine": "ELF64 AMD64",
+      "program_header_types": [
+        6,
+        1,
+        1,
+        1,
+        1,
+        7,
+        1685382482,
+        1685382480,
+        1685382481
+      ],
+      "pt_dynamic": false,
+      "pt_interp": false,
+      "sha256": "932352a82612cf2195d47f962b200de9c06ab011ab541e829110b61d3ac23b31"
+    }
+  },
+  "artifact_lock_candidate": {
+    "archive_sha256": "b30508d74b69d4c0294e98c5382e6bef76dbe08179a6ece9f80787302843a610",
+    "artifact_bytes": 59133435,
+    "artifact_id": 18456354734,
+    "artifact_sha256": "3deb0f0dfd7db7d3bc97cad9a5dcc165ce12f246ce0b292e66a8da9ae84d9f2c",
+    "decoder": "9c0584a7f730e827a6c9089619e8569617cbad7c",
+    "product_sha256": "a18dce6f517e48e6a1417f8448d2f3b9e82abcc8136070e02c65f61fd781b1dd",
+    "results_sha256": "82c8b6df547b68f25fd75738c90bde9a9b8d3af52563845d77606fd33ad47abb",
+    "source": "9c22281502587aab300345c9d3dd87a36737416a",
+    "state": "V2_RECORD_CONTROLS_PASSED_RELEASE_HOLD",
+    "summary_sha256": "fa82fae611745164d344920b01f04ddbb2494db8ccbea18d92fcb191f72e109c",
+    "tree": "3fc0390210f98e781a804faca507ae640e4c2c5f"
+  },
+  "decoder_controls_sha256": "0cb572423a20c22711aae265182e2fb629c5b425046c17f324ff899d86bf8f8c",
+  "fixture": "oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f",
+  "head": "0f28ae5970ab10c3bebcd5c4175d28fe2186bc01",
+  "job": 164991079488,
+  "original_executions": 0,
+  "product_manifest": {
+    "cpu": "x86-64-v3+aes+pclmul+adx",
+    "native_tests": false,
+    "optimize": "ReleaseSafe",
+    "sha256": {
+      "xsh-test-helper": "a5aaacee5192731bff2dca4be3fc6b1f9be81c82f6a10669c072a25bb35c5bd6",
+      "zxsh": "a18dce6f517e48e6a1417f8448d2f3b9e82abcc8136070e02c65f61fd781b1dd",
+      "zxsht": "932352a82612cf2195d47f962b200de9c06ab011ab541e829110b61d3ac23b31"
+    },
+    "target": "x86_64-linux-musl",
+    "version": "experimental-9c22281502587aab300345c9d3dd87a36737416a",
+    "xsh": "b29303014216eda9e3ec3625f37d1b89d9003c34",
+    "zig": "0.17.1"
+  },
+  "results_regular_files": 22,
+  "run": 53277124441,
+  "scope": "independently authenticated exact diagnostic-only v2 record controls, not release or causal proof",
+  "source_decoder_blob": "3f1ac9c054b537e94fc42b3f6ad0eebcd8595c52",
+  "state": "V2_RECORD_CONTROLS_PASSED_RELEASE_HOLD",
+  "strict_release": "HOLD; no original case, no quiet cohort yet",
+  "summary": {
+    "cap_eff": "0000000000000000",
+    "decoder_blob": "3f1ac9c054b537e94fc42b3f6ad0eebcd8595c52",
+    "decoder_source": "9c0584a7f730e827a6c9089619e8569617cbad7c",
+    "diagnostic_tree": "3fc0390210f98e781a804faca507ae640e4c2c5f",
+    "fixture": "oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f",
+    "host": [
+      "Linux",
+      "ef591209a903",
+      "7.0.0-1024-azure",
+      "#25-Ubuntu SMP PREEMPT Wed Dec  2 14:21:04 UTC 2026",
+      "x86_64"
+    ],
+    "original_executions": 0,
+    "product_sha256": "a18dce6f517e48e6a1417f8448d2f3b9e82abcc8136070e02c65f61fd781b1dd",
+    "qualification": "negative/positive record controls only; release HOLD",
+    "seccomp": "2",
+    "sources": {
+      "acf": "acf287828320630b8c121a94069d80538362580b",
+      "diagnostic": "9c22281502587aab300345c9d3dd87a36737416a",
+      "f95": "f95f0d4047e7d72aabe1813d836346b7701e498c",
+      "rust": "b29303014216eda9e3ec3625f37d1b89d9003c34"
+    },
+    "state": "V2_RECORD_CONTROLS_PASSED_RELEASE_HOLD",
+    "uid": 1001
+  },
+  "zip_member_count": 9
+}

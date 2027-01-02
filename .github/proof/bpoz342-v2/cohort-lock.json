@@ -1,1 +1,13 @@
-null
+{
+  "archive_sha256": "b30508d74b69d4c0294e98c5382e6bef76dbe08179a6ece9f80787302843a610",
+  "artifact_bytes": 59133435,
+  "artifact_id": 18456354734,
+  "artifact_sha256": "3deb0f0dfd7db7d3bc97cad9a5dcc165ce12f246ce0b292e66a8da9ae84d9f2c",
+  "decoder": "9c0584a7f730e827a6c9089619e8569617cbad7c",
+  "product_sha256": "a18dce6f517e48e6a1417f8448d2f3b9e82abcc8136070e02c65f61fd781b1dd",
+  "results_sha256": "82c8b6df547b68f25fd75738c90bde9a9b8d3af52563845d77606fd33ad47abb",
+  "source": "9c22281502587aab300345c9d3dd87a36737416a",
+  "state": "V2_RECORD_CONTROLS_PASSED_RELEASE_HOLD",
+  "summary_sha256": "fa82fae611745164d344920b01f04ddbb2494db8ccbea18d92fcb191f72e109c",
+  "tree": "3fc0390210f98e781a804faca507ae640e4c2c5f"
+}
