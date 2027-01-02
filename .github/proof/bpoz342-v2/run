@@ -1,0 +1,69 @@
+#!/bin/sh
+# Single portable invocation: ./bpoz342/run
+set -eu
+umask 077
+bundle=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+out=$(pwd -P)
+fixture=oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f
+work=$(mktemp -d "$out/.bpoz342.XXXXXXXX")
+receipt="$work/evidence"
+mkdir "$receipt"
+stem="bpoz342-results-$(date -u +%Y%m%dT%H%M%SZ)-$(basename "$work" | cut -d. -f3)"
+archive="$out/$stem.tar.gz"
+finish() {
+    status=$?
+    trap - EXIT
+    set +e
+    printf '%s\n' "$status" >"$receipt/driver.status"
+    if tar -czf "$work/receipt.tar.gz" -C "$work" evidence &&
+       mv "$work/receipt.tar.gz" "$archive" &&
+       (cd "$out" && sha256sum "$stem.tar.gz" >"$stem.tar.gz.sha256"); then
+        printf 'BPOZ-342 result: %s (status %s; release HOLD)\n' "$archive" "$status"
+        rm -rf -- "$work"
+    else
+        printf >&2 'Could not package receipts; preserved directory: %s\n' "$work"
+        status=1
+    fi
+    exit "$status"
+}
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+{
+    printf 'fixture=%s\n' "$fixture"
+    uname -smr
+    printf 'uid=%s gid=%s\n' "$(id -u)" "$(id -g)"
+    cat /proc/loadavg
+    grep -E '^(Cpus_allowed_list|CapEff|Seccomp):' /proc/self/status
+} >"$receipt/host.log" 2>&1
+{
+    test "$(uname -sm)" = 'Linux x86_64'
+    test "$(id -u)" -ne 0
+    (cd "$bundle"; sha256sum -c SHA256SUMS)
+    cp "$bundle/SHA256SUMS" "$bundle/inputs.json" "$receipt/"
+    cp -R "$bundle/provenance" "$receipt/provenance"
+    command -v docker >/dev/null
+    # No Docker credentials in the bundle. Use the existing native local
+    # Docker context and reject remote execution or an emulated product.
+    docker context inspect --format '{{(index .Endpoints "docker").Host}}' >"$receipt/docker.endpoint"
+    case "$(cat "$receipt/docker.endpoint")" in unix://*) ;; *) exit 1 ;; esac
+    case "${DOCKER_HOST:-}" in ''|unix://*) ;; *) exit 1 ;; esac
+    docker info --format '{{.OSType}}/{{.Architecture}}' >"$receipt/daemon.arch"
+    case "$(cat "$receipt/daemon.arch")" in linux/x86_64|linux/amd64) ;; *) exit 1 ;; esac
+    test -z "${DOCKER_DEFAULT_PLATFORM:-}" || test "$DOCKER_DEFAULT_PLATFORM" = linux/amd64
+    test "$(docker context show)" != ""
+    if ! docker image inspect "$fixture" >/dev/null 2>&1; then
+        docker pull --platform linux/amd64 "$fixture"
+    fi
+    docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Id}}{{range .RepoDigests}} {{.}}{{end}}' "$fixture" >"$receipt/fixture.image"
+    grep -q '^linux/amd64 sha256:' "$receipt/fixture.image"
+    tr ' ' '\n' <"$receipt/fixture.image" | grep -Fx "$fixture"
+    case "$bundle:$receipt" in *,*) exit 1 ;; esac
+    printf 'Docker: native AMD64, private PID namespace, cap-free nonroot diagnostic, no network, bound exact OCI digest\n' >"$receipt/fixture.envelope"
+} >"$receipt/admission.log" 2>&1
+docker run --rm --init --pull=never --platform linux/amd64 --network none \
+    --user "$(id -u):$(id -g)" \
+    --mount "type=bind,source=$bundle,target=/bundle,readonly" \
+    --mount "type=bind,source=$receipt,target=/receipt" \
+    --workdir /bundle --env LC_ALL=C --env "BPOZ342_FIXTURE=$fixture" \
+    "$fixture" python3.15 -I -B /bundle/quiet.py >"$receipt/run.log" 2>&1

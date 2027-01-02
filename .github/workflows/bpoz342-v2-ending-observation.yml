@@ -1,0 +1,159 @@
+name: BPOZ-342 v2 ending record controls and held causal observation
+
+# Inert on review branches. The control ref is one build + two synthetic
+# record controls, no original-case run. The cohort ref is separate and
+# refuses before artifact acquisition without a reviewed exact control lock.
+on:
+  push:
+    branches:
+      - proof/bpoz342-v2-controls
+      - proof/bpoz342-v2-cohort
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: bpoz342-v2-ending-observation
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+env:
+  ACF: acf287828320630b8c121a94069d80538362580b
+  ACF_TREE: ca0fd33bce7c82e5914357bf9a029991d834e684
+  F95: f95f0d4047e7d72aabe1813d836346b7701e498c
+  RUST: b29303014216eda9e3ec3625f37d1b89d9003c34
+  DIAGNOSTIC: 9c22281502587aab300345c9d3dd87a36737416a
+  DIAGNOSTIC_TREE: 3fc0390210f98e781a804faca507ae640e4c2c5f
+  DECODER: 9c0584a7f730e827a6c9089619e8569617cbad7c
+  DECODER_TREE: b24087da1aa113b905e637d6713123cc39ea2500
+  DECODER_BLOB: 3f1ac9c054b537e94fc42b3f6ad0eebcd8595c52
+  LEGACY_DECODER: dc65b64a030b7ccf765994a236aa577d86599997
+  FIXTURE: oci.17166969.xyz/xsh/test@sha256:b95d844cc19c1534c80a0ee1908537fca29b9f972cf1dce8d36491669491d80f
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 52
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+          path: driver
+          sparse-checkout: |
+            .github/proof/bpoz342-v2
+      - name: Refuse unapproved cohort before checkout or download
+        if: github.ref == 'refs/heads/proof/bpoz342-v2-cohort'
+        run: |
+          jq -e --arg rev "$DIAGNOSTIC" --arg tree "$DIAGNOSTIC_TREE" --arg decoder "$DECODER" '
+            .state=="V2_RECORD_CONTROLS_PASSED_RELEASE_HOLD" and .source==$rev and .tree==$tree and .decoder==$decoder
+            and (.artifact_id|type=="number") and .artifact_id>0 and (.artifact_bytes|type=="number") and .artifact_bytes>0
+            and ([.artifact_sha256,.archive_sha256,.product_sha256,.results_sha256,.summary_sha256]|all(type=="string" and test("^[0-9a-f]{64}$")))
+          ' driver/.github/proof/bpoz342-v2/cohort-lock.json
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+          ref: ${{ env.ACF }}
+          path: acf
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/zxsh-experimental.py
+            /scripts/zxsh_endings/
+            /apps/zxsh/compat/pins.json
+            /apps/zxsh/compat/inventory/linux-x86-64-musl/b29303014216eda9e3ec3625f37d1b89d9003c34/reference.json
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+          ref: ${{ env.DECODER }}
+          path: decoder
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/proof/zxsh-ending-causal.py
+            /.github/proof/test-zxsh-ending-causal-decoder.py
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.ref == 'refs/heads/proof/bpoz342-v2-controls'
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+          ref: ${{ env.LEGACY_DECODER }}
+          path: legacy
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/proof/zxsh-ending-causal.py
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.ref == 'refs/heads/proof/bpoz342-v2-controls'
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+          ref: ${{ env.DIAGNOSTIC }}
+          path: source
+      - name: Authenticate source/decoder and build diagnostic-only product (no original executions)
+        if: github.ref == 'refs/heads/proof/bpoz342-v2-controls'
+        timeout-minutes: 36
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash driver/.github/proof/bpoz342-v2/prepare.sh controls
+      - name: Authenticate immutable reviewed controls artifact and original three comparison products
+        if: github.ref == 'refs/heads/proof/bpoz342-v2-cohort'
+        timeout-minutes: 9
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash driver/.github/proof/bpoz342-v2/prepare.sh cohort
+      - name: Execute only the admitted mode inside the exact stock fixture
+        timeout-minutes: 8
+        run: |
+          result=0
+          ./bpoz342-v2/run || result=$?
+          mapfile -t receipts < <(find . -maxdepth 1 -name 'bpoz342-results-*.tar.gz' -type f)
+          test "${#receipts[@]}" -eq 1
+          sha256sum -c "${receipts[0]}.sha256"
+          if test "$GITHUB_REF" = refs/heads/proof/bpoz342-v2-controls; then
+            cp "${receipts[0]}" control-artifact/controls-results.tar.gz
+            sha256sum control-artifact/controls-results.tar.gz > control-artifact/controls-results.tar.gz.sha256
+            if tar -tzf "${receipts[0]}" | grep -Fx evidence/summary.json >/dev/null; then
+              tar -xOzf "${receipts[0]}" evidence/summary.json > control-artifact/controls-summary.json
+              jq -e --arg rev "$DIAGNOSTIC" --arg decoder "$DECODER" --arg blob "$DECODER_BLOB" \
+                --arg product "$(jq -er .product_sha256 control-artifact/diagnostic.json)" \
+                '.state=="V2_RECORD_CONTROLS_PASSED_RELEASE_HOLD" and .original_executions==0
+                and .sources.diagnostic==$rev and .decoder_source==$decoder and .decoder_blob==$blob
+                and .product_sha256==$product' control-artifact/controls-summary.json
+            else
+              exit 1
+            fi
+            test "$result" -eq 0
+          else
+            if tar -tzf "${receipts[0]}" | grep -Fx evidence/summary.json >/dev/null; then
+              tar -xOzf "${receipts[0]}" evidence/summary.json
+            fi
+            # A failed/quiet/nonreproducing diagnostic is never a release pass.
+            test "$result" -ne 0
+            exit "$result"
+          fi
+      - name: Retain distinct candidate archive and controls receipts (never publish)
+        if: always() && github.ref == 'refs/heads/proof/bpoz342-v2-controls'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bpoz342-v2-record-controls-never-publish
+          path: control-artifact/
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 30
+      - name: Retain raw run or refusal receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bpoz342-v2-native-receipts-hold
+          path: |
+            bpoz342-results-*.tar.gz
+            bpoz342-results-*.tar.gz.sha256
+            .bpoz342.*/evidence/
+          include-hidden-files: true
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 30
